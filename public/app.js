@@ -187,7 +187,14 @@ function why(r, max = 3) { const k = r.s; let v = WHY.get(k); if (!v || v.max !=
 function defText(pr, s) {
   const r = pr.rank?.rank; if (!r) return '';
   const good = s.side === 'over' ? r >= pr.rank.of - 5 : r <= 6, bad = s.side === 'over' ? r <= 6 : r >= pr.rank.of - 5;
-  return `Defesa do ${pr.opp}: <b>${r}ª de ${pr.rank.of}</b> contra ${POSLB[pr.p.pos].toLowerCase()}s em ${(STATLB[pr.rank.k] || pr.rank.k).toLowerCase()}${good ? ' · <span class="pos">favorável</span>' : bad ? ' · <span class="neg">difícil</span>' : ''}`;
+  return `Defesa do ${pr.opp}: <b>${r}ª de ${pr.rank.of}</b> contra ${({ G: 'armadores', F: 'alas', C: 'pivôs' })[pr.p.pos] ?? POSLB[pr.p.pos].toLowerCase() + 's'} em ${(STATLB[pr.rank.k] || pr.rank.k).toLowerCase()}${good ? ' · <span class="pos">favorável</span>' : bad ? ' · <span class="neg">difícil</span>' : ''}`;
+}
+/* acerto por nível da defesa adversária nesta temporada (29/11): fracas = as 10 que mais cedem à posição, fortes = as 10
+   que menos cedem, parecidas = até 4 posições da defesa de hoje */
+function tierText(s) {
+  const h = s.hits; if (!h.DF || !(h.DF[1] || h.DP[1] || h.DT[1])) return '';
+  const f = x => x[1] ? `<b>${x[0]}/${x[1]}</b>` : '–';
+  return `<p class="deftxt">Contra defesas fracas ${f(h.DF)} · parecidas com a de hoje ${f(h.DP)} · fortes ${f(h.DT)}</p>`;
 }
 /* movimento do mercado desde a abertura, a favor do lado (+) ou contra (−), em fração da média */
 function steamOf(pr, side) {
@@ -317,7 +324,7 @@ function dots(pr, side, line, n = 10) {
   const v = pr.vals.slice(0, n).reverse(); const mx = Math.max(...v, line) || 1;
   return `<div class="dots" aria-label="Últimos ${n} jogos">${v.map(x => { const h = side === 'over' ? x > line : x < line; return `<i class="${h ? 'h' : 'm'}" style="height:${Math.max(18, x / mx * 100)}%" title="${x}"></i>`; }).join('')}</div>`;
 }
-function dvpTag(pr, s) { const r = pr.rank?.rank; if (!r) return ''; const cls = s.fav ? 'good' : ((s.side === 'over' && r <= 10) || (s.side === 'under' && r >= 21)) ? 'bad' : ''; return `<span class="tag ${cls}" title="Defesa do ${pr.opp} contra ${POSLB[pr.p.pos].toLowerCase()}s em ${STATLB[pr.rank.k] || pr.rank.k}: ${r}º de ${pr.rank.of}">DEF ${r}º</span>`; }
+function dvpTag(pr, s) { const r = pr.rank?.rank; if (!r) return ''; const cls = s.fav ? 'good' : ((s.side === 'over' && r <= 10) || (s.side === 'under' && r >= 21)) ? 'bad' : ''; return `<span class="tag ${cls}" title="Defesa do ${pr.opp} contra ${({ G: 'armadores', F: 'alas', C: 'pivôs' })[pr.p.pos] ?? POSLB[pr.p.pos].toLowerCase() + 's'} em ${STATLB[pr.rank.k] || pr.rank.k}: ${r}º de ${pr.rank.of}">DEF ${r}º</span>`; }
 function alerts(pr, side) {
   const a = [], c = pr.ctx;
   if ((pr.game.b2b || []).includes(pr.p.team)) a.push(['Back-to-back', 'warn']);
@@ -356,6 +363,7 @@ function card({ pr, e, s }) {
   <div class="hits">${hitCell('L5', s.hits.L5, F.sample === 'L5')}${hitCell('L10', s.hits.L10, F.sample === 'L10')}${hitCell('L20', s.hits.L20, F.sample === 'L20')}${hitCell('H2H', s.hits.H2H, F.sample === 'H2H')}${s.hits.WO ? hitCell('sem ' + lastName(pr.ctx.wo.q.name), s.hits.WO, false) : hitCell('Temp.', s.hits.CUR, F.sample === 'CUR')}</div>
   <div class="dotsrow"><span>últ. 10</span>${dots(pr, s.side, e.line)}<span>${s.streak >= 3 ? s.streak + ' seguidos' : 'hoje'}${s.hits.PS?.[1] ? ` · temp. passada ${s.hits.PS[0]}/${s.hits.PS[1]}` : ''}</span></div>
   ${pr.rank?.rank ? `<p class="deftxt">${defText(pr, s)}</p>` : ''}
+  ${tierText(s)}
   ${whyList({ pr, e, s }, 2, 1)}
   ${tags.length ? `<div class="pc-tags">${tags.join('')}</div>` : ''}
   <div class="pc-foot"><button class="editbtn" data-edit="${pr.id}" data-side="${s.side}">Minha linha</button><button class="editbtn" data-tip="${pr.id}" data-side="${s.side}">Registrar</button><span class="grow"></span><button class="addbtn" data-add="${pr.id}" data-side="${s.side}" aria-pressed="${on}">${on ? 'No bilhete' : '+ Múltipla'}</button></div>
@@ -1257,6 +1265,7 @@ function whyBox(pr, e, s) {
   return `<div class="dbox"><h3>Por que sim, por que não${help('porque')}</h3>
     <div class="why3">${hrow('Temporada', s.hits.CUR)}${hrow('Últimos 10', s.hits.L10)}${hrow('Contra o ' + pr.opp, s.hits.H2H)}</div>
     ${pr.rank?.rank ? `<p class="deftxt">${defText(pr, s)}</p>` : ''}
+    ${s.hits.DF ? `<div class="why3 tiers" title="Jogos desta temporada, pela defesa do adversário contra a posição dele nessa estatística">${hrow('Contra defesas fracas', s.hits.DF)}${hrow('Parecidas com a de hoje', s.hits.DP)}${hrow('Contra defesas fortes', s.hits.DT)}</div>` : ''}
     <div class="whycols"><div><h4>A favor</h4>${W.pro.length ? `<ul class="why">${W.pro.map(t => `<li class="y"><span aria-hidden="true">✓</span>${esc(t)}</li>`).join('')}</ul>` : '<p class="muted">Nada que se destaque.</p>'}</div>
     <div><h4>Contra</h4>${W.con.length ? `<ul class="why">${W.con.map(t => `<li class="n"><span aria-hidden="true">!</span>${esc(t)}</li>`).join('')}</ul>` : '<p class="muted">Nenhum alerta.</p>'}</div></div></div>`;
 }

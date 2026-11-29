@@ -79,6 +79,7 @@ function fullAlert(x: any, r: any) {
   if (r) {
     L.push(`${GRADE[r.gr] ?? r.gr ?? ''}${r.nt != null ? ` · Nota <b>${r.nt}</b>` : ''}  ${bar(+x.p)} <b>${pc(+x.p)}</b>${need(odd)}${r.q != null ? ` <i>(mercado ${pc(r.q)})</i>` : ''}`);
     L.push('', `📊 L5 ${hitTxt(r.l5)} · L10 ${hitTxt(r.l10)} · L20 ${hitTxt(r.l20)}`, `📅 Temp. ${hitTxt(r.ss)} · Temp. passada ${hitTxt(r.tp)} · vs ${esc(r.o)} ${hitTxt(r.hh)}`);
+    if (r.dn) L.push(`🧱 Contra defesas: fracas ${hitTxt(r.dn[0])} · <u>parecidas com a de hoje</u> ${hitTxt(r.dn[1])} · fortes ${hitTxt(r.dn[2])}`);
   } else L.push(`Chance ${x.strategy_id === 'foco' ? 'pelo preço justo' : 'do modelo'} <b>${pc(+x.p)}</b>${need(odd)}`);
   const sq = x.sq?.length ? x.sq : r?.sq;
   if (sq?.length) L.push(sqLine(sq, line, x.side), `🔢 <code>${sq.slice(0, 10).join('-')}</code>`);

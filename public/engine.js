@@ -340,6 +340,17 @@ export function buildProps(slate, opts = {}) {
       const mfAvg = sum(fac.map(f => f.mf * f.v)) / wsum, pfAvg = sum(fac.map(f => f.pf * f.v)) / wsum, ufAvg = sum(fac.map(f => f.uf * f.v)) / wsum;
       const mainK = fac.slice().sort((a, b) => b.v - a.v)[0].k;
       const rk = { ...dvpRank(slate, opp, p.pos, mainK), k: mainK };
+      // níveis de defesa (29/11, ideia da Propedia): jogos DESTA temporada contra as 10 defesas que mais cedem (fracas),
+      // as 10 que menos cedem (fortes) e as parecidas com a de hoje (até 4 posições de distância), no mesmo ranking acima
+      // (posição do jogador e estatística principal do mercado). Índices em ctx.logs/vals.
+      const tier = { fra: [], par: [], for: [] };
+      if (rk.rank) ctx.logs.forEach((g, i) => {
+        if (g[L.cur] !== 1) return;
+        const r = dvpRank(slate, g[L.opp], p.pos, mainK).rank; if (!r) return;
+        if (r > rk.of - 10) tier.fra.push(i);
+        if (r <= 10) tier.for.push(i);
+        if (Math.abs(r - rk.rank) <= 4) tier.par.push(i);
+      });
       // mercado: consenso sem margem na linha das casas → média implícita (vale para qualquer linha)
       let mkt = null;
       if (book) {
@@ -355,7 +366,7 @@ export function buildProps(slate, opts = {}) {
         id: p.id + '-' + mk, p, mk, game, opp, ctx, vals, pvals, woVals, proj, d, dist, refLine, mkt, _df: {}, model,
         book: book || null, line: book ? book.line : refLine, lineSource: book ? 'book' : 'ref',
         factors: { base: sum(fac.map(f => f.r)) * ctx.exp, mf: mfAvg, pf: pfAvg, uf: ufAvg, paceRatio, per36: sum(fac.map(f => f.r)) * 36 },
-        rank: rk
+        rank: rk, tier
       });
     }
   }
@@ -402,6 +413,8 @@ export function evaluate(pr, ov, opts = {}) {
     if (pr.pvals?.length) hits.PS = cnt(pr.pvals);
     // sem o colega que está fora hoje (histórico real, até 2 temporadas)
     if (pr.ctx.wo) hits.WO = cnt(pr.woVals || v.filter((_, i) => pr.ctx.wo.set.has(String(logs[i][L.gid]))));
+    // por nível da defesa adversária (fracas, parecidas com a de hoje, fortes), só nesta temporada
+    if (pr.tier) { hits.DF = cnt(pr.tier.fra.map(i => v[i])); hits.DP = cnt(pr.tier.par.map(i => v[i])); hits.DT = cnt(pr.tier.for.map(i => v[i])); }
     const pNoPush = p / Math.max(1e-9, 1 - F.push);
     res[side] = {
       side, p, pModel, pMkt, pPush: F.push, odd, book, ev, fair: p > 0 ? 1 / pNoPush : null,

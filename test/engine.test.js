@@ -28,3 +28,16 @@ test('A+ só com odd', () => {
 });
 
 test('mediana', () => { assert.equal(median([3, 1, 2]), 2); assert.equal(median([4, 1, 2, 3]), 2.5); });
+
+test('níveis de defesa (29/11): fracas, parecidas e fortes só com jogos desta temporada', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { buildProps, evaluate } = await import('../public/engine.js');
+  const slate = JSON.parse(readFileSync(new URL('./fixtures/slate-nop-gsw.json', import.meta.url), 'utf8'));
+  const P = buildProps(slate).filter(p => p.rank?.rank);
+  assert.ok(P.length);
+  for (const pr of P.slice(0, 20)) {
+    const h = evaluate(pr, null, { w: .4 }).over.hits;
+    assert.ok(h.DF && h.DP && h.DT);
+    for (const k of ['DF', 'DP', 'DT']) assert.ok(h[k][1] <= h.CUR[1] && h[k][0] <= h[k][1]);
+  }
+});

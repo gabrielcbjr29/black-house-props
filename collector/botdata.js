@@ -122,6 +122,8 @@ export function buildBotData(slate, { w = .4, full = false, kalshi = null, novig
       _v: () => ({ ps: POSLB[pr.p.pos] || '', ...(pr.p.num ? { nu: pr.p.num } : {}), v10: pr.vals.slice(0, 10).map((v, i) => [v, pr.ctx.logs[i][L.opp]]) }) };
     const kk = KAL && ALV.mk.includes(pr.mk) ? KAL.get(kNorm(pr.p.name) + '|' + pr.mk) : null, ka = kk ? kalshiAt(kk, e.line, pr.mk) : null;
     if (ka) row.kp = r3(row.s === 'o' ? ka.p : 1 - ka.p);
+    // acerto por nível da defesa adversária nesta temporada: [fracas, parecidas com a de hoje, fortes], cada um [acertos, jogos]
+    if (s.hits?.DF && (s.hits.DF[1] || s.hits.DP[1] || s.hits.DT[1])) row.dn = [s.hits.DF, s.hits.DP, s.hits.DT];
     const tr = trendOK(row); if (tr) row.tr = 1;
     // Foco: odd da 99play no lado (o9) e o EV pelo preço justo (Kalshi, senão Novig): pz = chance, zs = fonte, ez = EV
     const b9 = pr.book?.books?.['99play'], o9 = b9 ? (row.s === 'o' ? b9.o : b9.u) : null;

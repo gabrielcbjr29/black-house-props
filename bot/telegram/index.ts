@@ -67,7 +67,7 @@ const TG = async (m: string, body: any) => {
   return r;
 };
 
-type Row = { id: string; n: string; t: string; o: string; home: boolean; g: string; h: string; m: string; s: 'o' | 'u'; l: number; p: number; q: number | null; d: number | null; b: string | null; k: number; e: number | null; gr: string; l10: [number, number] | null; l20: [number, number] | null; ss?: [number, number] | null; hh?: [number, number] | null; dv?: { r: number; of: number; ps: string; k: string } | null; pj: number; st: string; rl: string | null; nt?: number; sc: number; wy?: string[]; wn?: string[]; cd?: number; mb?: number; mn?: number; l5?: [number, number] | null; sk?: number; ed?: number; tp?: [number, number] | null; wo?: { q: string; h: [number, number]; a: number; x: number } | null; c9?: number; rf?: number; sq?: number[]; kp?: number; mv?: [number, number, string]; tr?: number; o9?: number; pz?: number; zs?: string; ez?: number; fc?: number };
+type Row = { id: string; n: string; t: string; o: string; home: boolean; g: string; h: string; m: string; s: 'o' | 'u'; l: number; p: number; q: number | null; d: number | null; b: string | null; k: number; e: number | null; gr: string; l10: [number, number] | null; l20: [number, number] | null; ss?: [number, number] | null; hh?: [number, number] | null; dv?: { r: number; of: number; ps: string; k: string } | null; pj: number; st: string; rl: string | null; nt?: number; sc: number; wy?: string[]; wn?: string[]; cd?: number; mb?: number; mn?: number; l5?: [number, number] | null; sk?: number; ed?: number; tp?: [number, number] | null; wo?: { q: string; h: [number, number]; a: number; x: number } | null; c9?: number; rf?: number; sq?: number[]; kp?: number; mv?: [number, number, string]; tr?: number; dn?: [number, number][]; o9?: number; pz?: number; zs?: string; ez?: number; fc?: number };
 type MStat = [number, number, number[], number | null];
 type MPlayer = { n: string; t: string; o: string; home: boolean; h: string; g: string; st: string; gp: number; s: Record<string, MStat>; h2h: Record<string, number>[] };
 type Data = { date: string; gen: string; demo: boolean; w: number; mdl?: Record<string, MPlayer>; games: { id: string; a: string; h: string; t: string; utc?: string; sp: number | null; to: number | null; lv?: number | null }[]; injuries: { n: string; t: string; st: string; no: string }[]; rows: Row[]; trend?: Row[] };
@@ -1208,6 +1208,9 @@ export function selo(r: Row, aud: any = AUD, curto = false) {
   return L.length ? '\n' + L.join('\n') : '';
 }
 const hora = (r: Row) => { const u = GUTC.get(r.g); return u ? `<tg-time unix="${Math.floor(Date.parse(u) / 1000)}" format="t">${r.h}</tg-time>` : r.h; };
+// acerto por nível da defesa adversária nesta temporada (29/11, ideia da Propedia): fracas = as 10 que mais cedem,
+// fortes = as 10 que menos cedem, parecidas = até 4 posições da defesa de hoje
+const dnTxt = (r: Row) => r.dn ? `\n🧱 Contra defesas: fracas ${hitTxt(r.dn[0])} · <u>parecidas com a de hoje</u> ${hitTxt(r.dn[1])} · fortes ${hitTxt(r.dn[2])}` : '';
 // Foco (29/11): EV pelo preço justo (Kalshi ou Novig) na odd da 99play
 const ZS: Record<string, string> = { K: 'Kalshi', N: 'Novig' };
 const ezTxt = (r: Row) => r.ez == null ? '' : `\n💎 EV justo <b>${r.ez >= 0 ? '+' : ''}${(r.ez * 100).toFixed(1).replace('.', ',')}%</b> · ${ZS[r.zs ?? ''] ?? 'bolsa'} ${pc(r.pz!)} na odd da 99play${r.o9 ? ` <code>@${n2(r.o9)}</code>` : ''}`;
@@ -1227,6 +1230,7 @@ ${seq(r) ? `${sqLine(r.sq, r.l, r.s)}\n🔢 <code>${seq(r)}</code>\n` : ''}${r.s
     const good = over ? r.dv.r >= r.dv.of - 5 : r.dv.r <= 6, bad = over ? r.dv.r <= 6 : r.dv.r >= r.dv.of - 5;
     def = `\n🛡️ Defesa ${r.o}: ${r.dv.r}ª/${r.dv.of} contra ${r.dv.ps} em ${esc(r.dv.k)}${good ? ' · <b>favorável</b>' : bad ? ' · <i>difícil</i>' : ''}`;
   }
+  def += dnTxt(r);
   const wo = woTxt(r);
   // por que sim / por que não (sem repetir o que as linhas acima já mostram), num bloco que abre ao tocar
   const dup = /^(Bateu em|Defesa do|Contra o |Sem |Temporada passada|\d+ jogos seguidos)/;
@@ -1266,6 +1270,7 @@ function listCard(r: Row, i: number) {
     const good = over ? r.dv.r >= r.dv.of - 5 : r.dv.r <= 6, bad = over ? r.dv.r <= 6 : r.dv.r >= r.dv.of - 5;
     def = `\n🛡️ Defesa ${r.o}: ${r.dv.r}ª/${r.dv.of} contra ${r.dv.ps} em ${esc(r.dv.k)}${good ? ' · <b>favorável</b>' : bad ? ' · <i>difícil</i>' : ''}`;
   }
+  def += dnTxt(r);
   // por que sim / por que não (sem repetir o que as linhas acima já mostram)
   const dup = /^(Bateu em|Defesa do|Contra o )/;
   const wy = (r.wy ?? []).filter(t => !dup.test(t)).slice(0, 2).map(t => `✅ ${esc(t)}`);

@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Matriz de acerto · Black House</title>
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark light">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap">
+<script>try{const t=JSON.parse(localStorage.getItem("garrafao:theme"));if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="stylesheet" href="styles.css">
+<style>
+/* Matriz de acerto (29/11, ideia da Propedia): jogo × estatística, cada jogador e quantas vezes ele passou de cada marco.
+   Só estatística: nenhuma chance do modelo. Dados: data/slate.json (jogos de cada jogador e linhas da 99play). */
+.mx { padding-top: 20px; padding-bottom: 96px; }
+.mx h1 { font-size: clamp(26px, 4vw, 38px); margin: 0 0 4px; letter-spacing: -.01em; }
+.mx .sub { color: var(--muted); margin: 0 0 16px; font-size: 14px; max-width: 70ch; }
+.mx-jogos { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 12px; scrollbar-width: thin; }
+.mx-jogo { flex: 0 0 auto; text-align: left; font: 700 13px var(--f); color: var(--ink-2); background: var(--surface); border: 1px solid var(--line-2, var(--line)); border-radius: 12px; padding: 8px 12px; cursor: pointer; min-height: 44px; }
+.mx-jogo small { display: block; font-weight: 600; color: var(--muted); font-size: 11px; }
+.mx-jogo[aria-pressed="true"] { border-color: var(--green); box-shadow: inset 0 -3px 0 var(--green); color: var(--ink); }
+.mx-fil { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 8px 12px; align-items: center; margin-bottom: 12px; }
+.mx-fil > span { font-size: 11.5px; font-weight: 700; color: var(--muted); letter-spacing: .04em; }
+.mx-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.mx-chip { font: 700 13px var(--f); color: var(--ink-2); background: var(--surface); border: 1px solid var(--line-2, var(--line)); border-radius: 999px; padding: 7px 13px; cursor: pointer; min-height: 36px; }
+.mx-chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.mx-bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
+.mx-bar input, .mx-bar select { font: 600 15px var(--f); color: var(--ink); background: var(--surface); border: 1px solid var(--line-2, var(--line)); border-radius: 10px; padding: 9px 12px; min-height: 42px; }
+.mx-bar input { flex: 1 1 240px; min-width: 0; }
+.mx-leg { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted); margin: 0 0 8px; align-items: center; }
+.mx-leg i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; vertical-align: -1px; margin-right: 4px; }
+.mx-tw { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.mx-t { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 760px; font-variant-numeric: tabular-nums; }
+.mx-t th { font-size: 11px; font-weight: 800; color: var(--muted); letter-spacing: .04em; text-align: center; padding: 10px 6px; border-bottom: 1px solid var(--line); background: var(--surface-2); position: sticky; top: 0; }
+.mx-t th button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 4px 6px; border-radius: 6px; letter-spacing: inherit; }
+.mx-t th button[aria-sort] { color: var(--gold, var(--warn)); }
+.mx-t th:first-child, .mx-t td:first-child { position: sticky; left: 0; z-index: 1; text-align: left; background: var(--surface); }
+.mx-t th:first-child { z-index: 2; background: var(--surface-2); }
+.mx-t td { padding: 7px 6px; border-bottom: 1px solid var(--line); text-align: center; }
+.mx-t tr:last-child td { border-bottom: 0; }
+.mx-p { display: flex; flex-direction: column; min-width: 150px; color: var(--ink); text-decoration: none; }
+.mx-p b { font-size: 14px; } .mx-p small { color: var(--muted); font-size: 11.5px; }
+.mx-p:hover b { text-decoration: underline; }
+.mx-st { font-size: 10.5px; font-weight: 800; color: var(--warn); margin-left: 4px; }
+.mx-ln b { color: var(--gold, var(--warn)); font-size: 15px; } .mx-ln small { display: block; color: var(--muted); font-size: 11px; }
+.mx-mu b { font-size: 13.5px; } .mx-mu small { color: var(--muted); font-size: 11px; } .mx-mu .f { color: var(--green); } .mx-mu .d { color: var(--bad); }
+.mx-c { min-width: 64px; }
+.mx-c b { display: block; font-size: 14px; } .mx-c small { font-size: 10.5px; opacity: .8; }
+.b5 { background: color-mix(in srgb, var(--green) 34%, var(--surface)); color: var(--ink); }
+.b4 { background: color-mix(in srgb, var(--green) 17%, var(--surface)); }
+.b3 { background: color-mix(in srgb, var(--gold, var(--warn)) 16%, var(--surface)); }
+.b2 { background: color-mix(in srgb, var(--bad) 14%, var(--surface)); }
+.b1 { background: color-mix(in srgb, var(--bad) 28%, var(--surface)); }
+.b0 { color: var(--muted); }
+.mx-c.ln { outline: 2px solid var(--gold, var(--warn)); outline-offset: -2px; }
+.mx-nota { color: var(--muted); font-size: 12.5px; margin-top: 10px; max-width: 80ch; }
+.mx-vazio { padding: 40px 16px; text-align: center; color: var(--muted); }
+.mx button:focus-visible, .mx a:focus-visible, .mx input:focus-visible, .mx select:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+@media (max-width: 640px) { .mx-fil { grid-template-columns: minmax(0, 1fr); gap: 4px; } .mx-fil > span { margin-top: 6px; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./#props" aria-label="Início">
+      <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="8" fill="#2DB46E"/><path d="M17 5.5 28 13.5V28H6V13.5Z" fill="#000"/><path d="M12.6 28v-7.6h8.8V28M12.6 20.4a4.4 4.4 0 0 1 8.8 0" fill="none" stroke="#fff" stroke-width="2"/></svg>
+      <div><b>Black House</b><small>props NBA</small></div>
+    </a>
+    <nav class="topnav" aria-label="Seções">
+      <a href="./#props" title="Props"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h6"/></svg><span>Props</span></a><a href="./#tendencias" title="Tendências"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg><span>Tendências</span></a><a href="./#jogos" title="Jogos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3v18M5.6 5.6c3.5 3 3.5 9.8 0 12.8M18.4 5.6c-3.5 3-3.5 9.8 0 12.8"/></svg><span>Jogos</span></a><a href="./#defesa" title="Defesa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/></svg><span>Defesa</span></a><a href="./#multipla" title="Múltipla"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span>Múltipla</span></a><a href="./#placar" title="Placar do método"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16M6 16l4-5 4 3 5-7"/><circle cx="19" cy="7" r="1.6"/></svg><span>Placar</span></a><a href="jogador.html" title="Jogador"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 12h4a2 2 0 0 0 0-4M21 12h-4a2 2 0 0 1 0-4"/></svg><span>Jogador</span></a><a href="matriz.html" title="Matriz de acerto" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg><span>Matriz</span></a><a href="radar.html" title="Radar +EV"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12l6-6"/></svg><span>Radar</span></a><a href="./#banca" title="Banca"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h18v12H3zM3 7l3-4h12l3 4M16 13h2"/></svg><span>Banca</span></a><a href="./#guia" title="Guia"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 0 1 5 1c0 1.8-2.5 2.2-2.5 3.8M12 17.2v.3"/></svg><span>Guia</span></a>
+    </nav>
+    <div class="top-meta"><span class="data-pill live" id="pill">Carregando…</span></div>
+  </div>
+</header>
+<main class="wrap mx">
+  <h1>Matriz de acerto</h1>
+  <p class="sub" id="sub">Escolha um jogo e uma estatística: todos os jogadores dos dois times e quantas vezes cada um passou de cada número.</p>
+  <div class="mx-jogos" id="jogos" aria-label="Jogos"></div>
+  <div class="mx-fil">
+    <span>ESTATÍSTICA</span><div class="mx-chips" id="stat"></div>
+    <span>JANELA</span><div class="mx-chips" id="jan"></div>
+    <span>LOCAL</span><div class="mx-chips" id="loc"></div>
+  </div>
+  <div class="mx-bar"><input id="q" placeholder="Buscar jogador" aria-label="Buscar jogador" autocomplete="off">
+    <select id="pos" aria-label="Posição"><option value="">Todas as posições</option><option value="G">Armadores</option><option value="F">Alas</option><option value="C">Pivôs</option></select></div>
+  <p class="mx-leg"><span><i class="b5"></i>80–100%</span><span><i class="b4"></i>60–79%</span><span><i class="b3"></i>40–59%</span><span><i class="b2"></i>20–39%</span><span><i class="b1"></i>0–19%</span><span>A fração mostra a amostra por trás do %. Borda dourada = marco da linha da 99play.</span></p>
+  <div class="mx-tw"><table class="mx-t" id="t"><tbody><tr><td class="mx-vazio">Carregando…</td></tr></tbody></table></div>
+  <p class="mx-nota">Temporada = jogos desta temporada; contra o adversário = os jogos guardados contra o time de hoje (inclui a temporada passada). Matchup = posição da defesa adversária contra a posição do jogador na estatística (1 = a que menos cede, 30 = a que mais cede). Só jogadores com 12+ minutos de média nos últimos 10. Acerto alto não é valor: a casa já põe a linha olhando isso. Toque no nome para abrir a aba Jogador.</p>
+</main>
+<nav class="botnav" aria-label="Seções" style="grid-template-columns:repeat(6,1fr)">
+  <a href="./#props"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h6"/></svg>Props</a>
+  <a href="./#jogos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3v18"/></svg>Jogos</a>
+  <a href="jogador.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 12h4a2 2 0 0 0 0-4M21 12h-4a2 2 0 0 1 0-4"/></svg>Jogador</a>
+  <a href="matriz.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>Matriz</a>
+  <a href="radar.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12l6-6"/></svg>Radar</a>
+  <a href="./#banca"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7h18v12H3zM3 7l3-4h12l3 4M16 13h2"/></svg>Banca</a>
+</nav>
+<script type="module">
+import { BASE, L, dvpRank } from './engine.js';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// estatísticas: partes (BASE do engine), marcos (N+ = N ou mais), estatística do ranking de defesa e o mercado da 99play
+const ST = {
+  PTS: { k: ['pts'], m: [5, 10, 15, 20, 25, 30, 35, 40] }, REB: { k: ['reb'], m: [2, 4, 6, 8, 10, 12, 14] }, AST: { k: ['ast'], m: [2, 4, 6, 8, 10, 12] },
+  '3PM': { k: ['tpm'], m: [1, 2, 3, 4, 5, 6] }, PRA: { k: ['pts', 'reb', 'ast'], m: [10, 15, 20, 25, 30, 35, 40, 45, 50] }, PR: { k: ['pts', 'reb'], m: [10, 15, 20, 25, 30, 35, 40] },
+  PA: { k: ['pts', 'ast'], m: [10, 15, 20, 25, 30, 35, 40] }, RA: { k: ['reb', 'ast'], m: [4, 6, 8, 10, 12, 14, 16, 18] },
+  '3PA': { k: ['tpa'], m: [2, 4, 6, 8, 10, 12] }, FTA: { k: ['fta'], m: [1, 2, 3, 4, 6, 8, 10] }, '2PA': { k: ['twoa'], m: [4, 6, 8, 10, 12, 14, 16] },
+  STL: { k: ['stl'], m: [1, 2, 3] }, BLK: { k: ['blk'], m: [1, 2, 3] }, SB: { k: ['stl', 'blk'], m: [1, 2, 3, 4] },
+};
+const STLB = { PTS: 'Pontos', REB: 'Rebotes', AST: 'Assist.', '3PM': '3PM', PRA: 'PRA', PR: 'P+R', PA: 'P+A', RA: 'R+A', '3PA': '3 tent.', FTA: 'LL tent.', '2PA': '2 tent.', STL: 'Roubos', BLK: 'Tocos', SB: 'R+T' };
+const JAN = { cur: 'Temporada', l10: 'Últimos 10', l5: 'Últimos 5', h2h: 'Contra o adversário' }, LOC = { all: 'Todos', home: 'Casa', away: 'Fora' };
+const POS = { G: 'armador', F: 'ala', C: 'pivô' };
+const S = { g: 'all', st: 'PTS', jan: 'cur', loc: 'all', q: '', pos: '', sort: null };
+try { Object.assign(S, JSON.parse(localStorage.getItem('mx:f') || '{}'), { g: 'all', q: '' }); } catch { }
+let SL = null, LN = {};
+const hora = iso => iso ? new Date(iso).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }) : '';
+const val = (g, k) => k.reduce((s, x) => s + BASE[x](g), 0);
+const band = p => p == null ? 'b0' : p >= .8 ? 'b5' : p >= .6 ? 'b4' : p >= .4 ? 'b3' : p >= .2 ? 'b2' : 'b1';
+const pc = p => p == null ? '—' : Math.round(p * 100) + '%';
+const chips = (el, obj, key) => { $(el).innerHTML = Object.entries(obj).map(([k, v]) => `<button class="mx-chip" data-k="${key}" data-v="${esc(k)}" aria-pressed="${S[key] === k}">${esc(v)}</button>`).join(''); };
+
+function linhas(p, opp, home) {
+  let g = p.logs.filter(x => x[L.min] > 0);
+  if (S.loc !== 'all') g = g.filter(x => (x[L.home] === 1) === (S.loc === 'home'));
+  if (S.jan === 'h2h') return g.filter(x => x[L.opp] === opp).slice(0, 10);
+  const cur = g.filter(x => x[L.cur] === 1);
+  return S.jan === 'cur' ? cur : cur.slice(0, S.jan === 'l10' ? 10 : 5);
+}
+function render() {
+  localStorage.setItem('mx:f', JSON.stringify({ st: S.st, jan: S.jan, loc: S.loc, pos: S.pos }));
+  chips('#stat', STLB, 'st'); chips('#jan', JAN, 'jan'); chips('#loc', LOC, 'loc');
+  document.querySelectorAll('.mx-jogo').forEach(b => b.setAttribute('aria-pressed', b.dataset.g === S.g));
+  const T = ST[S.st], games = SL.games.filter(g => S.g === 'all' || g.id === S.g);
+  const team = new Map(); for (const g of games) { team.set(g.home, { opp: g.away, home: true, g }); team.set(g.away, { opp: g.home, home: false, g }); }
+  const q = S.q.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const rows = [];
+  for (const p of SL.players) {
+    const tm = team.get(p.team); if (!tm || p.status === 'out') continue;
+    if (S.pos && p.pos !== S.pos) continue;
+    if (q && !p.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q)) continue;
+    const pl = p.logs.filter(x => x[L.min] > 0), m10 = pl.slice(0, 10).reduce((s, x) => s + x[L.min], 0) / Math.max(1, Math.min(10, pl.length));
+    if (pl.length < 3 || m10 < 12) continue;
+    const G = linhas(p, tm.opp), v = G.map(x => val(x, T.k)), n = v.length;
+    const cel = T.m.map(m => ({ m, h: v.filter(x => x >= m).length, n }));
+    const ln = LN[p.id + '|' + S.st];
+    const rk = dvpRank(SL, tm.opp, p.pos, T.k[0]);
+    rows.push({ p, tm, n, cel, ln, lnH: ln != null && n ? v.filter(x => x > ln).length : null, rk, avg: n ? v.reduce((a, b) => a + b, 0) / n : 0, m10 });
+  }
+  const si = S.sort ?? Math.floor(T.m.length / 2);
+  const key = r => si === 'ln' ? (r.lnH == null ? -1 : r.lnH / (r.n || 1)) : si === 'nome' ? 0 : si === 'mu' ? (r.rk.rank ?? 0) : (r.n ? r.cel[si].h / r.n : -1) + (r.n ? r.avg / 1e4 : 0);
+  rows.sort(si === 'nome' ? (a, b) => a.p.name.localeCompare(b.p.name) : (a, b) => key(b) - key(a));
+  const th = (k, lb) => `<th scope="col"><button data-sort="${k}"${String(si) === String(k) ? ' aria-sort="descending"' : ''}>${lb}${String(si) === String(k) ? ' ▾' : ''}</button></th>`;
+  const head = `<thead><tr>${th('nome', 'JOGADOR')}${th('ln', 'LINHA 99')}${th('mu', 'MATCHUP')}${T.m.map((m, i) => th(i, m + '+')).join('')}</tr></thead>`;
+  if (!rows.length) { $('#t').innerHTML = head + `<tbody><tr><td class="mx-vazio" colspan="${3 + T.m.length}">Ninguém nesse filtro.</td></tr></tbody>`; return; }
+  const body = rows.map(r => {
+    const mk = r.ln != null ? Math.ceil(r.ln) : null, fav = r.rk.rank ? (r.rk.rank > r.rk.of - 10 ? 'f' : r.rk.rank <= 10 ? 'd' : '') : '';
+    const st = r.p.status === 'questionable' ? '<span class="mx-st">DÚVIDA</span>' : r.p.status === 'doubtful' ? '<span class="mx-st">PROVÁVEL FORA</span>' : '';
+    return `<tr><td><a class="mx-p" href="jogador.html?p=${encodeURIComponent(r.p.id)}&t=${encodeURIComponent(r.p.team)}"><b>${esc(r.p.name)}${st}</b><small>${esc(r.p.team)} ${r.tm.home ? 'x' : '@'} ${esc(r.tm.opp)} · ${POS[r.p.pos] ?? ''} · ${Math.round(r.m10)} min</small></a></td>
+      <td class="mx-ln">${r.ln != null ? `<b>${String(r.ln).replace('.', ',')}</b><small>${r.n ? `${r.lnH}/${r.n} acima` : ''}</small>` : '<small>—</small>'}</td>
+      <td class="mx-mu">${r.rk.rank ? `<b class="${fav}">${r.rk.rank}ª</b><small> de ${r.rk.of}</small>` : '—'}</td>
+      ${r.cel.map(c => { const p = c.n ? c.h / c.n : null; return `<td class="mx-c ${band(p)}${mk === c.m ? ' ln' : ''}"><b>${pc(p)}</b><small>${c.n ? c.h + '/' + c.n : ''}</small></td>`; }).join('')}</tr>`;
+  }).join('');
+  $('#t').innerHTML = head + '<tbody>' + body + '</tbody>';
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.k) { S[b.dataset.k] = b.dataset.v; if (b.dataset.k === 'st') S.sort = null; render(); }
+  else if (b.dataset.g) { S.g = b.dataset.g; render(); }
+  else if (b.dataset.sort != null) { const k = b.dataset.sort; S.sort = /^\d+$/.test(k) ? +k : k; render(); }
+});
+$('#q').addEventListener('input', e => { S.q = e.target.value; render(); });
+$('#pos').addEventListener('change', e => { S.pos = e.target.value; render(); });
+(async () => {
+  try { SL = await fetch('data/slate.json', { cache: 'no-store' }).then(r => r.json()); }
+  catch { $('#t').innerHTML = '<tbody><tr><td class="mx-vazio">Não consegui ler os dados agora.</td></tr></tbody>'; return; }
+  for (const l of SL.lines || []) if (l.books?.['99play'] && l.line != null) LN[l.pid + '|' + l.mk] = l.line;
+  const d = new Date(SL.meta.date + 'T12:00:00Z').toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' });
+  $('#sub').textContent = `${d} · ${SL.games.length} ${SL.games.length === 1 ? 'jogo' : 'jogos'}. Escolha um jogo e uma estatística: todos os jogadores dos dois times e quantas vezes cada um passou de cada número.`;
+  $('#pill').textContent = Object.keys(LN).length ? 'Linhas da 99play' : 'Sem linhas da 99play ainda';
+  const gs = SL.games.slice().sort((a, b) => String(a.timeUTC).localeCompare(String(b.timeUTC)));
+  $('#jogos').innerHTML = `<button class="mx-jogo" data-g="all"><small>Rodada inteira</small>Todos · ${gs.length} jogos</button>` + gs.map(g => `<button class="mx-jogo" data-g="${esc(g.id)}"><small>${hora(g.timeUTC)}</small>${esc(g.away)} @ ${esc(g.home)}</button>`).join('');
+  $('#pos').value = S.pos || '';
+  render();
+})();
+</script>
+</body>
+</html>
