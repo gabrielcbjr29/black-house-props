@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Black House · leitor 99play
 // @namespace    blackhouse
-// @version      1.7
+// @version      1.8
 // @description  Enquanto uma aba da 99play estiver aberta, lê as linhas de jogador da NBA (com a escada de marcos e o duplo/triplo-duplo) e manda para o Black House: de hora em hora, a cada 15 min nas 3h antes dos jogos e na hora em que você pedir no bot. Desde a 1.4 também lê, de 30 em 30 min, as linhas de futebol (chutes, chutes ao gol, defesas, 1º tempo e faltas; time e jogo) e manda para o Black House Futebol. Também lê, sem clicar em nada, a odd total do Criar Aposta que a 99play mostra quando você monta o bilhete.
 // @match        https://99play.io/*
 // @match        https://99play.im/*
@@ -139,7 +139,7 @@
     try {
       const ev = await get('GetEvents?' + qs({ eventCount: '0', sportId: '66', champIds: Object.keys(CHAMPS).join(',') }));
       const now = Date.now(), comp = Object.fromEntries((ev.competitors || []).map(c => [c.id, c.name]));
-      const events = (ev.events || []).filter(e => CHAMPS[e.champId] && Date.parse(e.startDate) > now && Date.parse(e.startDate) < now + 36 * 3600e3);
+      const events = (ev.events || []).filter(e => CHAMPS[e.champId] && Date.parse(e.startDate) > now && Date.parse(e.startDate) < now + 48 * 3600e3);
       const lines = [];
       for (const e of events) {
         try {
@@ -190,7 +190,7 @@
   const due = () => { const a = Date.now() - last(); return perto() ? a > 15 * 60e3 : a > 60 * 60e3 || (new Date().getMinutes() >= 35 && a > 50 * 60e3); };
   // "Ler 99play agora" no bot: o leitor confere o pedido a cada minuto
   async function pedido() {
-    try { const j = await of(API + '?pedido=1').then(r => r.json()); const t = Date.parse(j?.pedido || ''); if (t && t > last() && Date.now() - t < 15 * 60e3) await ler('pedido no bot'); } catch { /* sem rede: tenta no próximo minuto */ }
+    try { const j = await of(API + '?pedido=1').then(r => r.json()); const t = Date.parse(j?.pedido || ''); if (t && t > last() && Date.now() - t < 15 * 60e3) { await ler('pedido no bot'); await lerFut(); } } catch { /* sem rede: tenta no próximo minuto */ }
   }
   const start = () => {
     setTimeout(() => { if (Date.now() - last() > 50 * 60e3) ler(); else show(`última leitura ${hhmm(last())} ✓`); }, 8000);

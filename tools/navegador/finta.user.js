@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Black House · Finta (Criador de Aposta)
 // @namespace    blackhouse
-// @version      1.2
+// @version      1.3
 // @description  Na Finta, lê sem clicar em nada a odd total que o Criador de Aposta mostra quando você monta o bilhete e manda para o Black House (para comparar com a 99play e calibrar o /combo). Desde a 1.1 também lê, de 30 em 30 min, as linhas de futebol (chutes, no gol, faltas, desarmes e defesas do jogador; time e jogo) para o Black House Futebol.
 // @match        https://finta.win/*
 // @match        https://*.finta.win/*
@@ -102,7 +102,7 @@
     try {
       const lob = await getJ('/rs/finta/public/lobby'), now = Date.now();
       const games = (Array.isArray(lob.games) ? lob.games : Object.values(lob.games || {}))
-        .filter(x => x.sport === 'Football' && ligaDe(x.league) && Date.parse(x.starts_at) > now && Date.parse(x.starts_at) < now + 36 * 3600e3);
+        .filter(x => x.sport === 'Football' && ligaDe(x.league) && Date.parse(x.starts_at) > now && Date.parse(x.starts_at) < now + 48 * 3600e3);
       const lines = []; let erros = 0;
       for (const g of games) {
         try {
