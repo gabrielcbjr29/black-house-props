@@ -8,6 +8,7 @@
 //   ?placar=1                 placar público agregado para o app (função SQL placar_json; CORS; cache 60 s)
 //   ?veredito=1               veredito pelo fechamento (CLV) por método, estratégia, lado e faixa de valor: só números
 //                             agregados das entradas do papel (public/clv.js; CORS; cache 120 s)
+import { autorizado, safeEq } from '../_shared/auth.ts';
 import { veredito } from '../../public/clv.js';
 const APP = 'https://gabrielcbjr29.github.io/black-house-props/data/';
 const ODD_EST = 1.87;
@@ -350,7 +351,7 @@ async function settle() {
   let gabarito: any = null;
   if (n) {
     const secret = await cfg('WEBHOOK_SECRET');
-    gabarito = await fetch(`https://brtexfomhlvltdsuezsi.supabase.co/functions/v1/telegram-bot?morning=${secret}`).then(r => r.json()).catch(e => ({ erro: String(e) }));
+    gabarito = await fetch(`https://brtexfomhlvltdsuezsi.supabase.co/functions/v1/telegram-bot?morning=1`, { headers: { 'x-bh-key': secret ?? '' } }).then(r => r.json()).catch(e => ({ erro: String(e) }));
   }
   return { ok: true, conferidas: n, gabarito };
 }
@@ -373,10 +374,10 @@ Deno.serve(async (req: Request) => {
       return json({ gen: new Date().toISOString(), ...veredito(rows ?? [], { nomes }) }, 200, { ...CORS, 'Cache-Control': 'public, max-age=120' });
     }
     const secret = await cfg('WEBHOOK_SECRET');
-    if (u.searchParams.get('record') && u.searchParams.get('record') === secret) return json(await record(u.searchParams.get('silent') === '1'));
-    if (u.searchParams.get('settle') && u.searchParams.get('settle') === secret) return json(await settle());
+    if (autorizado(req, u, 'record', secret)) return json(await record(u.searchParams.get('silent') === '1'));
+    if (autorizado(req, u, 'settle', secret)) return json(await settle());
     // prévia: manda o alerta completo de uma entrada de hoje (a de maior EV, ou &k=<pid>-<mk>-<lado>) marcado como TESTE
-    if (u.searchParams.get('preview') && u.searchParams.get('preview') === secret) {
+    if (autorizado(req, u, 'preview', secret)) {
       const bot = await getJ('bot.json'), k = u.searchParams.get('k');
       const ps: any[] = await sb(`strategy_picks?date=eq.${bot.date}&select=*&order=edge.desc.nullslast&limit=200`) ?? [];
       const x = ps.find(p => !k || `${p.pid}-${p.mk}-${p.side}` === k); if (!x) return json({ ok: false, erro: 'sem entrada' });
@@ -385,7 +386,7 @@ Deno.serve(async (req: Request) => {
     }
     if (u.searchParams.get('stats')) return json(await sb('strategy_stats?select=*&order=lucro.desc.nullslast'));
     const rep = await cfg('REPORT_TOKEN');
-    if (rep && u.searchParams.get('csv') === rep) {
+    if (rep && safeEq(u.searchParams.get('csv'), rep)) {
       const rows: any[] = await sbAll('strategy_picks?select=*,strategies(name)&order=date.asc,strategy_id.asc,id.asc');
       const head = ['data', 'estrategia', 'jogador', 'time', 'adversario', 'mercado', 'lado', 'linha', 'odd', 'fonte_odd', 'chance_modelo', 'valor_esperado', 'nota', 'resultado', 'status', 'lucro_u', 'linha_fechamento', 'clv_linha'];
       const q = (x: unknown) => { const t = x == null ? '' : String(x); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };

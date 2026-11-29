@@ -57,3 +57,14 @@ export function normName(s) {
   return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
     .replace(/\b(jr|sr|ii|iii|iv|v)\b\.?/g, '').replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim();
 }
+
+/* token OIDC da rodada do GitHub Actions (permissão id-token: write no workflow): chave sem secret para as funções
+   do Supabase que conferem quem chamou (29/11: foto da 99play na c99-ingest). Fora do Actions devolve {}. */
+export async function oidcHeaders(aud) {
+  const u = process.env.ACTIONS_ID_TOKEN_REQUEST_URL, t = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+  if (!u || !t) return {};
+  try {
+    const r = await fetch(u + '&audience=' + encodeURIComponent(aud), { headers: { Authorization: 'Bearer ' + t } }).then(r => r.json());
+    return r?.value ? { Authorization: 'Bearer ' + r.value } : {};
+  } catch { return {}; }
+}

@@ -11,6 +11,7 @@
 // Instalação (uma vez): abra  <url-da-função>?setup=<WEBHOOK_SECRET>  no navegador.
 
 import { normName as nName } from '../../public/ladder99.js';
+import { autorizado, safeEq } from '../_shared/auth.ts';
 import { correlOf } from '../../public/correl.js';
 import { readCaption, parseEntry, oddsOf } from '../../public/gabarito.js';
 const APP_URL = 'https://gabrielcbjr29.github.io/black-house-props/';
@@ -751,7 +752,7 @@ async function gabAuth(req: Request, token: string) {
   const bearer = (req.headers.get('authorization') ?? '').match(/^Bearer\s+(.+)$/i)?.[1];
   if (bearer && await oidcOk(bearer)) return true;
   const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('gab:' + token)));
-  return req.headers.get('x-bh-auth') === [...h].map(b => b.toString(16).padStart(2, '0')).join('');
+  return safeEq(req.headers.get('x-bh-auth'), [...h].map(b => b.toString(16).padStart(2, '0')).join(''));
 }
 async function gabAdd(chatId: number | string, title: string | undefined, owner: number | string) {
   await sb('canais?on_conflict=chat_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ chat_id: +chatId, title: title ?? null, owner: +owner, ativo: true }) });
@@ -1824,7 +1825,7 @@ async function canalCb(cq: any) {
 }
 async function canalFn(action: string, qs: string): Promise<any> {
   const secret = (await cfg()).secret;
-  return fetch(`${FN('canal')}?${action}=${encodeURIComponent(secret)}${qs ? '&' + qs : ''}`).then(r => r.json()).catch(e => ({ ok: false, erro: String(e) }));
+  return fetch(`${FN('canal')}?${action}=1${qs ? '&' + qs : ''}`, { headers: { 'x-bh-key': secret } }).then(r => r.json()).catch(e => ({ ok: false, erro: String(e) }));
 }
 // links rastreados para quem mandou o link: refs do canal dele (o administrador usa os refs do bot)
 async function shareLinksText(codes: string[], chatId: number) {
@@ -2258,15 +2259,15 @@ Deno.serve(async (req: Request) => {
   if (!TOKEN || !SECRET) return new Response('Falta configurar TELEGRAM_BOT_TOKEN e WEBHOOK_SECRET (tabela bot_config ou segredos da função).', { status: 500 });
   if (url.searchParams.get('gab')) return gabHttp(req, url, TOKEN);
   if (req.method === 'GET') {
-    if (url.searchParams.get('push') && url.searchParams.get('push') === SECRET) {
+    if (autorizado(req, url, 'push', SECRET)) {
       const r = await pushDaily(url.searchParams.get('force') === '1', +(url.searchParams.get('min') || 0), +(url.searchParams.get('lead') || 0)).catch(e => ({ ok: false, erro: String(e) }));
       return new Response(JSON.stringify(r), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
     }
-    if (url.searchParams.get('morning') && url.searchParams.get('morning') === SECRET) {
+    if (autorizado(req, url, 'morning', SECRET)) {
       const r = await morningPush(url.searchParams.get('force') === '1').catch(e => ({ ok: false, erro: String(e) }));
       return new Response(JSON.stringify(r), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
     }
-    if (url.searchParams.get('record') && url.searchParams.get('record') === SECRET) {
+    if (autorizado(req, url, 'record', SECRET)) {
       CACHE = null;
       const r = await data().then(async d => {
         const today = etDate();
@@ -2276,7 +2277,7 @@ Deno.serve(async (req: Request) => {
       return new Response(JSON.stringify(r), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
     }
     const rep = (await cfg()).report;
-    if (rep && url.searchParams.get('csv') === rep) {
+    if (rep && safeEq(url.searchParams.get('csv'), rep)) {
       const rows: any[] = await sb('top_picks?select=*&order=date.asc,list.asc,rank.asc&limit=10000').catch(() => []) ?? [];
       const head = ['data', 'lista', 'posicao', 'jogador', 'time', 'adversario', 'mercado', 'lado', 'linha', 'odd', 'fonte_odd', 'chance_modelo', 'nota', 'resultado', 'status', 'lucro_u', 'linha_ref'];
       const q = (x: unknown) => { const t = x == null ? '' : String(x); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
@@ -2284,7 +2285,7 @@ Deno.serve(async (req: Request) => {
         ({ aberta: 'Aberta', green: 'Green', red: 'Red', void: 'Anulada' } as Record<string, string>)[r.status] ?? r.status, r.status === 'aberta' ? '' : r.profit ?? '', r.ref_line ?? '']);
       return new Response([head, ...body].map(l => l.map(q).join(',')).join('\n'), { headers: { 'Content-Type': 'text/csv; charset=utf-8' } });
     }
-    if (url.searchParams.get('setup') !== SECRET) return new Response('ok');
+    if (!autorizado(req, url, 'setup', SECRET)) return new Response('ok');
     // dentro do Supabase a função vê só /telegram-bot; o endereço público tem /functions/v1 na frente
     const base = Deno.env.get('SUPABASE_URL');
     const self = base ? `${base}/functions/v1/telegram-bot` : `https://${url.host}${url.pathname}`;
@@ -2298,7 +2299,7 @@ Deno.serve(async (req: Request) => {
     const info = await TG('getWebhookInfo', {});
     return new Response(JSON.stringify({ ok: !!hook.ok, webhook: hook, endereco: info.result?.url, erro_recente: info.result?.last_error_message ?? null, comandos: cmds.ok, bot: me.result?.username ? '@' + me.result.username : null }, null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
   }
-  if (req.headers.get('x-telegram-bot-api-secret-token') !== SECRET) return new Response('forbidden', { status: 403 });
+  if (!safeEq(req.headers.get('x-telegram-bot-api-secret-token'), SECRET)) return new Response('forbidden', { status: 403 });
   const update = await req.json().catch(() => null);
   if (update) await handle(update).catch(e => console.error(e));
   return new Response('ok');

@@ -139,7 +139,7 @@ function verHTML(P) {
     <tbody>${row('Tudo', V.total)}${V.tipos.map(x => row(x.k, x)).join('')}</tbody></table></div>
     <div class="foot">CLV = quanto a chance implícita da odd andou a nosso favor até o jogo (pontos). Com poucas centenas de entradas o green/red ainda é sorte; o CLV mostra antes se o método pega valor. "Cedo demais" = menos de 30 leituras.</div></div>`;
 }
-const legTxt = l => `<span class="leg">${esc(l.name)} <small>· ${MK[l.mk] ?? l.mk} ${l.side === 'o' ? 'mais' : 'menos'} ${n1(l.line)} · @${n2(l.odd)}</small> ${l.real == null ? '' : `<small class="${(l.side === 'o' ? l.real > l.line : l.real < l.line) ? 'ok' : 'ko'}">fez ${l.real}</small>`}</span>`;
+const legTxt = l => `<span class="leg">${esc(l.name)} <small>· ${esc(MK[l.mk] ?? l.mk)} ${l.side === 'o' ? 'mais' : 'menos'} ${n1(l.line)} · @${n2(l.odd)}</small> ${l.real == null ? '' : `<small class="${(l.side === 'o' ? l.real > l.line : l.real < l.line) ? 'ok' : 'ko'}">fez ${l.real}</small>`}</span>`;
 function fechCell(p) {
   const c = p.clv, l = p.legs[0];
   if (p.kind === 'simples') {

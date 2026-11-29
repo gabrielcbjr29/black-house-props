@@ -18,6 +18,7 @@
 //   ?resultados=<canal>&t=<token>[&fmt=csv][&dias=N]  (painel e planilha do canal) entradas com resultado e fechamento/CLV;
 //                              token por canal (o dono vê os links em /canais → canal → 📊 Resultados)
 import { updateClosing, postClv, legVerdict } from '../../public/clv.js';
+import { autorizado, safeEq } from '../_shared/auth.ts';
 import { gradeFut, findEvents } from '../../public/futebol.js';
 const APP = 'https://gabrielcbjr29.github.io/black-house-props/data/';
 const MK2STAT: Record<string, string> = { PTS: 'pts', REB: 'reb', AST: 'ast', '3PM': 'tpm', PRA: 'pts+reb+ast', PR: 'pts+reb', PA: 'pts+ast', RA: 'reb+ast', FGM: 'fgm', FGA: 'fga', '2PM': 'twom', '2PA': 'twoa', '3PA': 'tpa', FTM: 'ftm', FTA: 'fta', STL: 'stl', BLK: 'blk', SB: 'stl+blk', TOV: 'tov', PF: 'pf' };
@@ -525,7 +526,8 @@ Deno.serve(async (req: Request) => {
   const u = new URL(req.url);
   try {
     const secret = await cfg('WEBHOOK_SECRET');
-    const ok = (k: string) => !!secret && u.searchParams.get(k) === secret;
+    // 29/11: a chave vai no cabeçalho x-bh-key (?run=1); o formato antigo (?run=<segredo>) continua valendo
+    const ok = (k: string) => autorizado(req, u, k, secret);
     if (ok('run')) return json(await run());
     if (ok('relink')) return json(await relink(u.searchParams.get('msg'), u.searchParams.get('id'), u.searchParams.get('code') ?? '', u.searchParams.get('photo'), u.searchParams.get('ch'), u.searchParams.get('cid')));
     if (ok('casa')) return json(await setCasa(u.searchParams.get('id') ?? '', u.searchParams.get('c') ?? '99'));
@@ -544,7 +546,7 @@ Deno.serve(async (req: Request) => {
     if (u.searchParams.has('resultados')) { // painel e planilha do canal: público só com o token daquele canal
       const cors = { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' };
       const cid = u.searchParams.get('resultados') ?? '';
-      if (!secret || u.searchParams.get('t') !== await tokOf(cid)) return new Response(JSON.stringify({ ok: false, erro: 'link inválido' }), { status: 403, headers: { ...cors, 'Content-Type': 'application/json' } });
+      if (!secret || !safeEq(u.searchParams.get('t'), await tokOf(cid))) return new Response(JSON.stringify({ ok: false, erro: 'link inválido' }), { status: 403, headers: { ...cors, 'Content-Type': 'application/json' } });
       const R = await resultados(cid, Math.min(400, Math.max(1, +(u.searchParams.get('dias') ?? 120) || 120)));
       if (!R) return new Response(JSON.stringify({ ok: false, erro: 'canal não encontrado' }), { status: 404, headers: { ...cors, 'Content-Type': 'application/json' } });
       if (u.searchParams.get('fmt') === 'csv') return new Response(toCSV(R), { headers: { ...cors, 'Content-Type': 'text/csv; charset=utf-8' } });

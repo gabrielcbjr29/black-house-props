@@ -1,7 +1,8 @@
 // Recebe as linhas de jogador da 99play lidas pelo navegador do app Claude no computador do usuário
 // (tarefa agendada) e guarda no banco. A coleta do GitHub lê a foto mais recente por GET ?latest=1.
 // POST: corpo {events, competitors, details} já filtrado (só NBA e mercados de jogador), com ?token=<C99_TOKEN>.
-const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'content-type' };
+import { safeEq, oidcOk, bearer } from '../_shared/auth.ts';
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'content-type, x-bh-key' };
 const json = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status, headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
 async function sb(path: string, init: RequestInit = {}) {
   const url = Deno.env.get('SUPABASE_URL'), key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
@@ -23,6 +24,8 @@ export async function ghDispatch(minGapMin = 8): Promise<string> {
   await sb('bot_config?on_conflict=key', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ key: 'GH_LAST', value: new Date().toISOString() }) }).catch(() => null);
   return 'ok';
 }
+// chave do leitor: cabeçalho x-bh-key (preferido) ou ?token= (os scripts do navegador e o link de instalação)
+const tokOk = (req: Request, url: URL, tok: string | null) => !!tok && (safeEq(req.headers.get('x-bh-key'), tok) || safeEq(url.searchParams.get('token'), tok));
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
   const url = new URL(req.url);
@@ -34,7 +37,7 @@ Deno.serve(async (req: Request) => {
       const script = /\/(leitor99|finta|bilhete365)\.user\.js$/.exec(url.pathname)?.[1];
       if (script) {
         const tok = (await sb('bot_config?key=eq.C99_TOKEN&select=value'))?.[0]?.value;
-        if (!tok || url.searchParams.get('token') !== tok) return new Response('token inválido', { status: 403 });
+        if (!tokOk(req, url, tok)) return new Response('token inválido', { status: 403 });
         const src = await fetch(`https://raw.githubusercontent.com/gabrielcbjr29/black-house-props/main/tools/navegador/${script}.user.js?t=` + Date.now()).then(r => r.text());
         const self = `https://brtexfomhlvltdsuezsi.supabase.co/functions/v1/c99-ingest/${script}.user.js?token=${encodeURIComponent(tok)}`;
         return new Response(src.replaceAll('__C99_TOKEN__', tok).replaceAll('__C99_SELF__', self), { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' } });
@@ -43,7 +46,7 @@ Deno.serve(async (req: Request) => {
       // bilhete pronto, com o que o script precisa para montar o cupom na casa (o usuário confirma a aposta)
       if (url.searchParams.get('bilhetes')) {
         const tok = await cfgVal('C99_TOKEN');
-        if (!tok || url.searchParams.get('token') !== tok) return json({ ok: false, erro: 'token' }, 403);
+        if (!tokOk(req, url, tok)) return json({ ok: false, erro: 'token' }, 403);
         const d = etDate(), y = etDate(-1);
         const ks: any[] = await sb('canais?ativo=eq.true&select=id,title') ?? [];
         // fora o gabarito (band 'gab'): são os posts do próprio dono no canal dele, onde o bot nunca edita nada
@@ -58,11 +61,14 @@ Deno.serve(async (req: Request) => {
       // hora da última leitura (leve, para o bot explicar a pauta vazia)
       if (url.searchParams.get('ultima')) { const r = await sb('c99_snapshots?select=taken_at,n_events,versao:payload->>versao&order=taken_at.desc&limit=1'); return json(r?.[0] ?? null); }
       if (!url.searchParams.get('latest')) return json({ ok: true });
+      // 29/11 (revisão de segurança): a foto inteira da 99play só sai com chave: o token OIDC da rodada do GitHub
+      // Actions (a coleta, sem secret) ou a chave do leitor. Antes saía para qualquer um que tivesse o endereço.
+      if (!(await oidcOk(bearer(req), 'black-house-c99')) && !tokOk(req, url, await cfgVal('C99_TOKEN'))) return json({ ok: false, erro: 'chave' }, 403);
       const r = await sb('c99_snapshots?select=taken_at,n_events,n_markets,payload&order=taken_at.desc&limit=1');
       return json(r?.[0] ?? { payload: null });
     }
     const tok = (await sb('bot_config?key=eq.C99_TOKEN&select=value'))?.[0]?.value;
-    if (!tok || url.searchParams.get('token') !== tok) return json({ ok: false, erro: 'token' }, 403);
+    if (!tokOk(req, url, tok)) return json({ ok: false, erro: 'token' }, 403);
     // bilhete automático: o script devolve o share code do bilhete que o usuário apostou; a função canal troca o
     // link do post pelo bilhete pronto (com o ref do dono), como quando o dono manda o link no privado do bot
     if (url.searchParams.get('bilhete')) {
@@ -73,7 +79,7 @@ Deno.serve(async (req: Request) => {
       if (post.band === 'gab') return json({ ok: false, erro: 'post do gabarito: o bot não mexe no canal do dono' }, 400);
       if (post.share_code) return json({ ok: false, erro: 'o post já tem bilhete pronto' }, 409);
       const secret = await cfgVal('WEBHOOK_SECRET'); if (!secret) return json({ ok: false, erro: 'sem segredo' }, 500);
-      const r = await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/canal?relink=${encodeURIComponent(secret)}&id=${id}&code=${encodeURIComponent(code)}`);
+      const r = await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/canal?relink=1&id=${id}&code=${encodeURIComponent(code)}`, { headers: { 'x-bh-key': secret } });
       return json(await r.json().catch(() => ({ ok: false, erro: 'canal ' + r.status })), r.ok ? 200 : 502);
     }
     const raw = await req.text();

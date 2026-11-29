@@ -3,7 +3,7 @@
 // As duas integrações do código do site (24games1 e 24games2) trazem as mesmas linhas e odds.
 // O leitor no PC do usuário guarda GetEvents + GetEventDetails (só mercados de jogador) no Supabase;
 // aqui viram {pid, mk, line, books: {'99play': {o, u}}}. Jogo que já começou mantém a última foto antes do início.
-import { getJSON, normName } from './http.js';
+import { getJSON, normName, oidcHeaders } from './http.js';
 import { TEAM_BY_NAME } from './oddsapi.js';
 
 export const C99_INTEGRATION = '24games1'; // usado pelo leitor (tools/c99-reader.js)
@@ -61,7 +61,9 @@ export async function fetch99({ slate, state, now = new Date(), log = console.lo
   if (S.date !== date) { S.date = date; S.events = {}; }
   const ours = new Map(slate.games.map(g => [[g.away, g.home].sort().join('|'), g]));
   let snap = null;
-  try { snap = await get(C99_SNAPSHOT_URL, { timeout: 30000 }); } catch (e) { log(`  99play: foto indisponível (${e.message})`); }
+  // 29/11: a foto só sai com chave (token OIDC da rodada do Actions; fora do Actions, C99_TOKEN no ambiente)
+  const headers = { ...(await oidcHeaders('black-house-c99')), ...(process.env.C99_TOKEN ? { 'x-bh-key': process.env.C99_TOKEN } : {}) };
+  try { snap = await get(C99_SNAPSHOT_URL, { timeout: 30000, headers }); } catch (e) { log(`  99play: foto indisponível (${e.message})`); }
   const p = snap?.payload, age = snap?.taken_at ? (now.getTime() - Date.parse(snap.taken_at)) / 3600e3 : Infinity;
   let used = 0;
   if (p && age <= maxAgeH) {
