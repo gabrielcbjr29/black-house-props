@@ -1,7 +1,7 @@
 // Dados prontos para o bot do Telegram (public/data/bot.json).
 // O modelo roda aqui, na coleta; o bot só filtra e formata, então responde rápido.
-import { buildProps, evaluate, bestPrice, GRADE_ORDER, bhScore, reasons, inOddRange, L, POSLB, OFF_MK, lavada } from '../public/engine.js';
-import { STRATEGIES, strategyCtx, MIN_MK } from './strategies.js';
+import { buildProps, evaluate, bestPrice, GRADE_ORDER, bhScore, reasons, inOddRange, L, POSLB, OFF_MK, lavada, devig, impliedMu, makeDist, overProb } from '../public/engine.js';
+import { STRATEGIES, strategyCtx, MIN_MK, FOCO } from './strategies.js';
 import { kalshiAt, norm as kNorm, ALV } from '../scripts/alavanca.mjs';
 
 const POS_PT = { G: 'armadores', F: 'alas', C: 'pivôs' };
@@ -43,13 +43,36 @@ export function minSig(pr) {
   if (dx <= -4 && m10 >= 20) return { side: 'under', dx };
   return null;
 }
+// ---------- Foco (29/11, pedido do dono: "sequência boa, matchup bom e EV positivo ao nosso lado") ----------
+// Sequência + matchup = a regra da Tendência (trendOK). O EV NÃO vem do Modelo BH: na Tendência, as entradas com EV+
+// pelo modelo fizeram −18,9% (47) e as com EV ≤ 0, +6,8% (75); o Placar da verdade também mostra a 99play sem margem
+// errando menos que o modelo. O EV vem de um preço justo de fora: a Kalshi na linha (kp) e, sem ela, a Novig (bolsa
+// sem margem dos EUA), na odd da 99play. Sem preço justo o EV não é medido: a entrada fica "na fila" (só sequência e
+// matchup), fora do Foco. Medido pelo fechamento (CLV) como as outras estratégias.
+const nvKey = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
+/* chance sem margem da Novig numa linha: a mesma linha direto; outra linha (até 1 de distância) pela média implícita */
+export function novigAt(list, line, side, d) {
+  if (!list?.length) return null;
+  const x = list.slice().sort((a, b) => Math.abs(a.line - line) - Math.abs(b.line - line))[0];
+  if (Math.abs(x.line - line) > 1) return null;
+  const dv = devig(x.o, x.u); if (!dv) return null;
+  let pO = dv.pO;
+  if (x.line !== line) { if (!d) return null; try { pO = overProb(makeDist(impliedMu(dv.pO, x.line, d), d), line); } catch { return null; } }
+  return side === 'o' ? pO : 1 - pO;
+}
+export const focoOK = r => !!r.tr && r.ez != null && r.ez > FOCO.evMin;
+/* foco.json (app): linhas com sequência + matchup do dia; fc = 1 quando o EV pelo preço justo é positivo */
+export function focoFile(bot) {
+  const L = [...(bot.rows ?? []), ...(bot.trend ?? [])].filter(r => r.tr)
+    .map(r => ({ id: r.id, m: r.m, s: r.s, l: r.l, o9: r.o9 ?? r.d ?? null, pz: r.pz ?? null, zs: r.zs ?? null, ez: r.ez ?? null, fc: r.fc ? 1 : 0 }));
+  return { date: bot.date, gen: bot.gen, list: L.sort((a, b) => (b.fc - a.fc) || ((b.ez ?? -9) - (a.ez ?? -9))) };
+}
 // full: todas as linhas (sem cortar nota baixa nem B fraco), para o PDF do dia; o bot.json usa o corte
 // kalshi = public/data/kalshi.json do dia (escada da bolsa). Vira kp: chance da Kalshi para o lado da linha (só informação).
-// finta = leitura da Finta (collector/finta.js): só "mais de", linha principal e escada. Vira fo (odd da Finta na mesma
-// linha do over) nas linhas do bot e a lista fin: os overs da Finta com valor pela nossa chance (19/11).
-export function buildBotData(slate, { w = .4, full = false, kalshi = null, finta = null } = {}) {
-  const FIN = new Map(); for (const f of finta?.lines ?? []) if (f.mk !== 'DD') { const k = f.pid + '|' + f.mk; (FIN.get(k) ?? FIN.set(k, []).get(k)).push(f); }
-  const fin = [];
+// 29/11: a Finta saiu da NBA (pedido do dono: só 99play). Sem fo, sem a lista fin.
+// novig = public/data/novig.json do dia (Novig sem margem): segunda fonte do preço justo do Foco.
+export function buildBotData(slate, { w = .4, full = false, kalshi = null, novig = null } = {}) {
+  const NV = new Map(); if (novig?.date === slate.meta?.date) for (const l of novig.lines ?? []) { const k = nvKey(l.name) + '|' + l.mk; (NV.get(k) ?? NV.set(k, []).get(k)).push(l); }
   const kFresh = kalshi?.list?.length && kalshi.date === slate.meta?.date
     && !(kalshi.gen && slate.meta?.generatedAt && Math.abs(Date.parse(slate.meta.generatedAt) - Date.parse(kalshi.gen)) / 36e5 >= 3);
   const KAL = kFresh ? new Map(kalshi.list.map(k => [kNorm(k.name) + '|' + k.mk, k])) : null;
@@ -62,21 +85,6 @@ export function buildBotData(slate, { w = .4, full = false, kalshi = null, finta
     if (pr.p.status === 'out' || pr.p.status === 'doubtful' || OFF_MK.has(pr.mk)) continue;
     const e = evaluate(pr, null, { w });
     const mi = minSig(pr);
-    const fl = FIN.get(pr.p.id + '|' + pr.mk);
-    if (fl && !full) {
-      const g0 = gById[pr.game.id], b9 = pr.book?.books?.['99play'];
-      for (const f of fl) {
-        let p; try { p = evaluate(pr, { line: f.line }, { w }).over.p; } catch { continue; }
-        const fe = p * f.o - 1, v10 = (pr.vals ?? []).slice(0, 10);
-        // cauda da escada é onde o modelo mais erra: valor de 3% a 30%, chance de 25%+ e, na linha alternativa,
-        // pelo menos 3 dos últimos 10 acima dela
-        const hit10 = v10.length ? v10.filter(x => x > f.line).length / v10.length : 0;
-        if (fe < .03 || fe > .30 || p < .25 || f.o < 1.3 || f.o > 8 || (pr.ctx?.exp ?? 0) < 18 || (f.alt && hit10 < .3)) continue;
-        fin.push({ id: pr.p.id, n: pr.p.name, t: pr.p.team, o: pr.p.team === g0.home ? g0.away : g0.home, g: pr.game.id, h: brTime(g0.timeUTC), m: pr.mk, l: f.line,
-          fo: f.o, alt: f.alt, p: r3(p), fe: r3(fe), st: pr.p.status, mn: Math.round(pr.ctx.exp ?? 0),
-          h10: v10.length ? [v10.filter(x => x > f.line).length, v10.length] : null, ...(b9 ? { l9: pr.book.line, o9: b9.o ?? null } : {}) });
-      }
-    }
     for (const side of [e.best, e.best === 'over' ? 'under' : 'over']) {
     const s = e[side], isBest = side === e.best, miHere = !!mi && mi.side === side;
     // regra de tendência (sequência + matchup + defesa + odd): pode puxar o outro lado ou um lado de nota baixa.
@@ -115,7 +123,14 @@ export function buildBotData(slate, { w = .4, full = false, kalshi = null, finta
     const kk = KAL && ALV.mk.includes(pr.mk) ? KAL.get(kNorm(pr.p.name) + '|' + pr.mk) : null, ka = kk ? kalshiAt(kk, e.line, pr.mk) : null;
     if (ka) row.kp = r3(row.s === 'o' ? ka.p : 1 - ka.p);
     const tr = trendOK(row); if (tr) row.tr = 1;
-    if (fl && row.s === 'o') { const f = fl.find(x => x.line === row.l); if (f) row.fo = f.o; } // odd da Finta no mesmo over
+    // Foco: odd da 99play no lado (o9) e o EV pelo preço justo (Kalshi, senão Novig): pz = chance, zs = fonte, ez = EV
+    const b9 = pr.book?.books?.['99play'], o9 = b9 ? (row.s === 'o' ? b9.o : b9.u) : null;
+    if (o9 > 1) row.o9 = o9;
+    if (tr && o9 > 1 && FOCO.mk.includes(pr.mk)) {
+      let pz = row.kp ?? null, zs = pz != null ? 'K' : null;
+      if (pz == null) { pz = novigAt(NV.get(nvKey(pr.p.name) + '|' + pr.mk), e.line, row.s, pr.d); if (pz != null) zs = 'N'; }
+      if (pz != null) { row.pz = r3(pz); row.zs = zs; row.ez = r3(pz * o9 - 1); if (focoOK(row)) row.fc = 1; }
+    }
     if (miHere) row.mi = Math.round(mi.dx * 10) / 10; // Método Minutos: diferença de minutos (previstos − média L10)
     // o lado que o modelo não escolheu (ou de nota baixa) fica numa lista à parte (só a estratégia Tendência usa; listas e alertas não mudam)
     if (isBest && gradeOk) rows.push(row);
@@ -166,6 +181,5 @@ export function buildBotData(slate, { w = .4, full = false, kalshi = null, finta
         h2h: logs.filter(x => x[L.opp] === (g.home === p.team ? g.away : g.home)).slice(0, 10).map(x => Object.fromEntries(Object.keys(ST).map(k => [k, ST[k](x)]))) };
     }
   }
-  fin.sort((a, b) => b.fe - a.fe);
-  return { v: 3, date: slate.meta.date, gen: slate.meta.generatedAt, demo: !!slate.meta.demo, w, games, injuries, rows, trend, mins, mdl, ...(finta ? { fin: fin.slice(0, 150), fg: finta.gen } : {}) };
+  return { v: 3, date: slate.meta.date, gen: slate.meta.generatedAt, demo: !!slate.meta.demo, w, games, injuries, rows, trend, mins, mdl };
 }

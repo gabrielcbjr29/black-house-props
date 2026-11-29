@@ -13,7 +13,6 @@ import { fetchInjuries, fetchGameOdds } from './espn.js';
 import { fetchLines } from './oddsapi.js';
 import { fetchSGO } from './sgo.js';
 import { fetchKalshi, DEFAULT_SERIES } from './kalshi.js';
-import { fetchFinta } from './finta.js';
 import { MODES, DEFAULT_BOOKS, loadState, saveState, mergeLines, novigLines } from './oddsplan.js';
 import { USAGE } from './http.js';
 import { dailySummary, sendTelegram, radarAlerts } from './notify.js';
@@ -21,7 +20,7 @@ import { buildSlate, buildResults, buildPrevSeason, idAliases } from './slate.js
 import { runBacktest } from './backtest.js';
 import { fetchBDLGames } from './bdl.js';
 import { fetchESPNDay, fetchESPNSummary } from './espnbox.js';
-import { buildBotData } from './botdata.js';
+import { buildBotData, focoFile } from './botdata.js';
 import { normName } from './http.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -250,7 +249,8 @@ async function main() {
   }
   const oddsLines = mergeLines(lists, kalshi);
   // Novig (21/11): preço de bolsa sem margem, separado do consenso; segunda opinião do Radar
-  try { const nv = novigLines(lists); await writeFile(join(dirname(OUT), 'novig.json'), JSON.stringify({ date, gen: new Date().toISOString(), lines: nv })); if (nv.length) log(`  Novig: ${nv.length} linhas`); } catch (e) { warnings.push('novig.json falhou: ' + e.message); }
+  let novig = null; // Foco (29/11): a Novig também é preço justo do bot
+  try { const nv = novigLines(lists); novig = { date, gen: new Date().toISOString(), lines: nv }; await writeFile(join(dirname(OUT), 'novig.json'), JSON.stringify(novig)); if (nv.length) log(`  Novig: ${nv.length} linhas`); } catch (e) { warnings.push('novig.json falhou: ' + e.message); }
   const srcs = [env.ODDS_API_KEY && 'The Odds API', env.SGO_API_KEY && 'SportsGameOdds', kalshi.length && 'Kalshi'].filter(Boolean);
   sources.odds = oddsLines.length ? `${srcs.join(' + ')} (${oddsLines.length} linhas)` : srcs.length ? `${srcs.join(' + ')}: nenhuma linha ainda` : 'sem fonte de odds: linhas de referência e linha digitada por você';
   await saveState(STATE, state);
@@ -285,13 +285,8 @@ async function main() {
   const prevSeason = buildPrevSeason(Object.values(prev.games), prevL);
   try { const txt = JSON.stringify(prevSeason); let old = ''; try { old = await readFile(PREV, 'utf8'); } catch { } if (old !== txt) await writeFile(PREV, txt); } catch (e) { warnings.push('prev.json falhou: ' + e.message); }
   // lista pronta para o bot do Telegram
-  // Finta (19/11): props de NBA (só "mais de") lidas do JSON público do site; vão para finta.json e para o bot
-  let finta = null;
-  if (slate.games?.length && env.FINTA !== '0') {
-    try { finta = await fetchFinta({ players: slate.players, log }); await writeFile(join(dirname(OUT), 'finta.json'), JSON.stringify({ date, ...finta })); }
-    catch (e) { warnings.push('Finta falhou: ' + e.message); finta = null; }
-  }
-  try { const bd = buildBotData({ ...slate, prev: prevSeason }, { w: +(env.BOT_W || .4), finta, kalshi: kalshi.length ? { date, gen: new Date().toISOString(), list: kalshi } : null }); await writeFile(join(dirname(OUT), 'bot.json'), JSON.stringify(bd)); log(`  bot.json: ${bd.rows.length} linhas`); }
+  // 29/11: a Finta saiu da NBA (pedido do dono: só 99play)
+  try { const bd = buildBotData({ ...slate, prev: prevSeason }, { w: +(env.BOT_W || .4), novig, kalshi: kalshi.length ? { date, gen: new Date().toISOString(), list: kalshi } : null }); await writeFile(join(dirname(OUT), 'bot.json'), JSON.stringify(bd)); await writeFile(join(dirname(OUT), 'foco.json'), JSON.stringify(focoFile(bd))); log(`  bot.json: ${bd.rows.length} linhas`); }
   catch (e) { warnings.push('bot.json falhou: ' + e.message); }
   // 7. resultados dos últimos dias: o app usa para liquidar as tips registradas (green/red/devolvida)
   const outros = await Promise.all([curL, prevL].map(l => loadHist(useESPN ? l : 'espn-' + l)));

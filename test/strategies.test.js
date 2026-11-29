@@ -5,7 +5,7 @@ import { STRATEGIES, MK_EST, pickStrategies, strategyCtx } from '../collector/st
 const base = { id: 'p1', n: 'A', t: 'DET', o: 'WAS', g: 'g1', mn: 30, st: 'ok', nt: 60, sc: 60, l10: [8, 10], k: 0, b: '99play', c9: 1, d: 1.85 };
 test('modelo por mercado: uma estratégia por mercado monitorado', () => {
   assert.deepEqual(MK_EST, ['2PA', '2PM', '3PA', '3PM', 'FGM', 'FTA', 'FTM', 'RA']);
-  assert.equal(new Set(STRATEGIES.map(s => s.id)).size, 33); // + Método Minutos e 19 do Modelo v2 (18/11) + Núcleo under (26/11)
+  assert.equal(new Set(STRATEGIES.map(s => s.id)).size, 34); // + Método Minutos e 19 do Modelo v2 (18/11) + Núcleo under (26/11) + Foco (29/11)
   // arquivadas em 17/11 e na revisão de 26/11 (as que deram prejuízo no papel e na auditoria)
   assert.deepEqual(STRATEGIES.filter(s => s.off).map(s => s.id).sort(), ['m-3pa', 'm-3pm', 'm-fgm', 'minutos', 'oport-forte', 'reserva-under', 'top10-forte',
     'v2-2pm', 'v2-3pa', 'v2-3pm', 'v2-ast', 'v2-fgm', 'v2-pa', 'v2-pra', 'v2-pts', 'v2-reb', 'v2-tov']);
@@ -95,4 +95,26 @@ test('Núcleo under (26/11): menos de em LL tentados, faltas, roubos+tocos e toc
     r('a', 'FTA', { p: .64 })];                    // mesmo jogador: uma só
   const P = pickStrategies({ date: 'x', rows }).picks.filter(x => x.strategy_id === 'nucleo-under');
   assert.deepEqual(P.map(x => x.pid + x.mk), ['aPF', 'bFTA', 'cSB'], 'ordem pela chance');
+});
+
+import { focoOK, novigAt, focoFile } from '../collector/botdata.js';
+test('Foco (29/11): sequência + matchup com EV positivo pelo preço justo; o EV do modelo não entra', () => {
+  const base = { id: '1', n: 'A', t: 'AAA', o: 'BBB', g: 'g1', m: 'PTS', s: 'u', l: 20.5, d: 1.9, b: '99play', c9: 1, tr: 1, p: .4, e: -.2, nt: 50,
+    l10: [8, 10], l5: [4, 5], o9: 1.9 };
+  assert.equal(focoOK({ ...base, ez: .05 }), true);
+  assert.equal(focoOK({ ...base, ez: -.01 }), false, 'EV justo negativo: fora');
+  assert.equal(focoOK({ ...base, ez: null }), false, 'sem preço justo: fica na fila');
+  assert.equal(focoOK({ ...base, tr: 0, ez: .2 }), false, 'sem sequência + matchup: fora');
+  const bot = { date: 'd', gen: 'g', rows: [{ ...base, ez: .05, pz: .55, zs: 'K', fc: 1 }], trend: [{ ...base, id: '2', m: 'AST', ez: null }] };
+  const st = pickStrategies(bot, []);
+  const f = st.picks.filter(p => p.strategy_id === 'foco');
+  assert.equal(f.length, 1); assert.equal(f[0].odd, 1.9); assert.equal(f[0].p, .55); assert.equal(f[0].edge, .05, 'grava o EV justo, não o do modelo');
+  const F = focoFile(bot); assert.deepEqual(F.list.map(x => [x.id, x.fc]), [['1', 1], ['2', 0]]);
+});
+test('Novig: mesma linha direto; linha vizinha pela média implícita; longe demais não vale', () => {
+  const L = [{ line: 20.5, o: 1.9, u: 1.9 }];
+  assert.ok(Math.abs(novigAt(L, 20.5, 'o', 1.5) - .5) < 1e-9);
+  const o21 = novigAt(L, 21.5, 'o', 1.5); assert.ok(o21 < .5 && o21 > .3, 'linha mais alta: over menos provável');
+  assert.equal(novigAt(L, 23.5, 'o', 1.5), null);
+  assert.equal(novigAt(L, 21.5, 'o', null), null, 'outra linha sem dispersão: não estima');
 });

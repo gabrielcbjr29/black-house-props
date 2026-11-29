@@ -1,23 +1,20 @@
 // ==UserScript==
-// @name         Black House · Finta (Criador de Aposta)
+// @name         Black House · Finta (futebol)
 // @namespace    blackhouse
-// @version      1.3
-// @description  Na Finta, lê sem clicar em nada a odd total que o Criador de Aposta mostra quando você monta o bilhete e manda para o Black House (para comparar com a 99play e calibrar o /combo). Desde a 1.1 também lê, de 30 em 30 min, as linhas de futebol (chutes, no gol, faltas, desarmes e defesas do jogador; time e jogo) para o Black House Futebol.
+// @version      1.4
+// @description  Na Finta, lê de 30 em 30 min as linhas de futebol (chutes, no gol, faltas, desarmes e defesas do jogador; time e jogo) e manda para o Black House Futebol. Não lê nada de NBA.
 // @match        https://finta.win/*
 // @match        https://*.finta.win/*
 // @updateURL    __C99_SELF__
 // @downloadURL  __C99_SELF__
 // @grant        GM_xmlhttpRequest
 // @grant        unsafeWindow
-// @connect      brtexfomhlvltdsuezsi.supabase.co
 // @connect      mccxlgtiulpknubdiyrz.supabase.co
 // @run-at       document-start
 // ==/UserScript==
-// 1.2 (28/11): a página da Finta proíbe (CSP connect-src) que a própria página mande dados para outros sites, então os envios
-// para o Black House saem pelo GM_xmlhttpRequest do Tampermonkey (o canal próprio dos scripts, com @connect só para os nossos
-// dois endereços). A leitura da Finta continua pelo fetch da própria página, no mesmo site.
-// As linhas da Finta já são lidas pela coleta (JSON público). Este script serve só para o preço do combo, que a Finta
-// calcula na hora em que você junta as seleções. Ele nunca clica, monta bilhete ou aposta: só lê o que a página recebe.
+// 1.4 (29/11): a Finta saiu da NBA (pedido do dono: NBA só na 99play). O script não lê mais o Criador de Aposta nem manda
+// nada para o Black House NBA; ficou só a leitura de futebol. Os envios saem pelo GM_xmlhttpRequest do Tampermonkey, porque a
+// página da Finta proíbe (CSP connect-src) que ela mesma mande dados para outros sites. Ele nunca clica, monta bilhete ou aposta.
 (() => {
   const TOKEN = '__C99_TOKEN__';
   const W = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
@@ -25,55 +22,7 @@
     method: 'POST', url, headers: { 'content-type': 'application/json' }, data: body, timeout: 90000,
     onload: r => resolve({ ok: r.status >= 200 && r.status < 300, status: r.status, json: async () => { try { return JSON.parse(r.responseText); } catch { return {}; } } }),
     onerror: () => reject(new Error('envio falhou')), ontimeout: () => reject(new Error('envio demorou')) }));
-  const API = 'https://brtexfomhlvltdsuezsi.supabase.co/functions/v1/c99-ingest';
-  // rotas com cara de preço do bilhete / criador de aposta (o resto da página é ignorado)
-  const RX = /\/bb\b|bet\s*builder|betbuilder|builder|criador|quote|cotac|price|pricing|slip|cupom|bilhete|combo|calcul/i;
-  const SKIP = /\/public\/(lobby|match)\b/i; // as linhas públicas a coleta já lê
-  const PRIV = /token|session|user|balance|saldo|email|cpf|phone|telefone|account|conta|wallet|cookie|auth|password|senha|pix/i;
-  const clean = (x, d = 0) => {
-    if (d > 8 || x == null) return x;
-    if (Array.isArray(x)) return x.slice(0, 60).map(v => clean(v, d + 1));
-    if (typeof x === 'object') { const o = {}; for (const [k, v] of Object.entries(x)) if (!PRIV.test(k)) o[k] = clean(v, d + 1); return o; }
-    return typeof x === 'string' ? x.slice(0, 300) : x;
-  };
-  let lastCap = '', lastCapAt = 0;
-  const capture = (url, reqBody, resText) => {
-    try {
-      if (!RX.test(url) || SKIP.test(url) || !resText || resText.length > 400000) return;
-      const res = JSON.parse(resText); const sig = url.split('?')[0] + resText.length + resText.slice(0, 200);
-      if (sig === lastCap && Date.now() - lastCapAt < 15000) return; lastCap = sig; lastCapAt = Date.now();
-      let req = null; try { req = typeof reqBody === 'string' ? JSON.parse(reqBody) : null; } catch { req = typeof reqBody === 'string' ? reqBody.slice(0, 2000) : null; }
-      const body = JSON.stringify({ casa: 'finta', fonte: url.split('?')[0].slice(0, 200), bruto: clean({ req, res }) }).slice(0, 300000);
-      post(API + '?captura=1&token=' + TOKEN, body).catch(() => {});
-    } catch { /* não é JSON: ignora */ }
-  };
   const of = W.fetch.bind(W);
-  W.fetch = async function (input, init) {
-    const r = await of.apply(this, arguments);
-    try { const url = typeof input === 'string' ? input : input?.url || ''; if (RX.test(url) && !SKIP.test(url)) r.clone().text().then(t => capture(url, init?.body, t)).catch(() => {}); } catch {}
-    return r;
-  };
-  const XP = W.XMLHttpRequest.prototype, xo = XP.open, xs = XP.send;
-  XP.open = function (m, url) { this.__bhUrl = String(url || ''); return xo.apply(this, arguments); };
-  XP.send = function (b) {
-    if (RX.test(this.__bhUrl || '') && !SKIP.test(this.__bhUrl || '')) this.addEventListener('load', () => { try { capture(this.__bhUrl, b, typeof this.response === 'string' ? this.response : JSON.stringify(this.response)); } catch {} });
-    return xs.apply(this, arguments);
-  };
-  // a Finta também mostra a odd total na tela (ex.: "Odds total 38.91"): lê o painel do Criador quando ele muda,
-  // junto com as seleções, como segunda fonte (caso o preço venha por WebSocket e não por fetch)
-  let lastTela = '';
-  const tela = () => {
-    try {
-      const txt = document.body?.innerText || ''; if (!/criador de aposta/i.test(txt)) return;
-      const m = /odds?\s*total\s*([\d.,]+)/i.exec(txt); if (!m) return;
-      const odd = parseFloat(m[1].replace(',', '.')); if (!(odd > 1)) return;
-      const bloco = txt.slice(Math.max(0, txt.search(/criador de aposta/i)), m.index + m[0].length).slice(0, 1500);
-      const sig = bloco.replace(/\s+/g, ' '); if (sig === lastTela) return; lastTela = sig;
-      post(API + '?captura=1&token=' + TOKEN, JSON.stringify({ casa: 'finta', fonte: 'tela', odd, bruto: { tela: sig } })).catch(() => {});
-    } catch { /* tela sem o painel */ }
-  };
-  const start = () => { new MutationObserver(() => { clearTimeout(window.__bhT); window.__bhT = setTimeout(tela, 800); }).observe(document.body, { childList: true, subtree: true, characterData: true }); };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 
   // ---------- futebol (1.1, 28/11): linhas para o Black House Futebol ----------
   // Lê o mesmo JSON público que a própria página da Finta usa (lobby e jogo), um jogo por segundo, de 30 em 30 min.

@@ -52,7 +52,7 @@ function stakeU(s) {
 
 /* ---------------- estado ---------------- */
 let SLATE = null, PROPS = [], BYID = {}, EVAL = {}, OVR = {}, RESULTS = null, BT = null;
-const DEF = { q: '', games: [], groups: [], markets: [], pos: [], side: 'best', src: 'all', minGrade: 'C', sample: 'L10', minHit: 0, minProb: 0, minEV: -20, oddMin: 1.01, oddMax: 10, oddOnly: false, mktOnly: false, dvp: false, noB2B: false, noDoubt: false, noBlow: false, projGap: false, woOnly: false, steam: false, roleUp: false, sort: 'score', view: 'lista', preset: 'all' };
+const DEF = { q: '', games: [], groups: [], markets: [], pos: [], side: 'best', src: 'all', minGrade: 'C', sample: 'L10', minHit: 0, minProb: 0, minEV: -20, oddMin: 1.01, oddMax: 10, oddOnly: false, mktOnly: false, dvp: false, noB2B: false, noDoubt: false, noBlow: false, projGap: false, woOnly: false, steam: false, roleUp: false, foco: false, sort: 'score', view: 'lista', preset: 'all' };
 let F = Object.assign({}, DEF, store.get('f2', {}));
 let SLIP = store.get('slip2', []);
 let TIPS = store.get('tips', []);
@@ -87,8 +87,13 @@ async function load() {
   fetch('data/prev.json').then(r => r.ok ? r.json() : null).catch(() => null).then(pv => { if (pv?.p && SLATE) { SLATE.prev = pv; rebuild(); route(); } });
   // aba Jogador (23/11): quem ganha com os desfalques de hoje (collector/jogador.js), mostrado nos cards de jogo
   getJSON('data/jogador/fora.json').then(f => { if (f?.times) { FORA = f.times; if (state.view === 'jogos') renderGames(); } });
+  // 🎯 Foco (29/11): sequência + matchup + EV positivo pelo preço justo (Kalshi/Novig), calculado na coleta
+  getJSON('data/foco.json').then(f => { if (f?.list && f.date === SLATE?.meta?.date) { FOCO = new Map(f.list.map(x => [`${x.id}|${x.m}|${x.s === 'o' ? 'over' : 'under'}`, x])); try { renderFigura(); } catch { } if (state.view === 'props') renderProps(); } });
 }
 let FORA = {};
+let FOCO = new Map(); // chave pid|mercado|lado → { pz, zs, ez, fc }
+const focoOf = (pr, s) => FOCO.get(`${pr.p.id}|${pr.mk}|${s.side}`);
+const ZSLB = { K: 'Kalshi', N: 'Novig' };
 const ganhoTxt = x => [['pts', 'pts'], ['reb', 'reb'], ['ast', 'ast']].filter(([k]) => (x[k] || 0) >= (k === 'pts' ? 1 : .5)).map(([k, l]) => `+${fmt(x[k])} ${l}`).join(', ');
 function quemGanha(t) {
   const f = FORA[t]; if (!f?.ganhos?.length) return '';
@@ -196,8 +201,10 @@ function filtered() {
   const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   const q = norm(F.q.trim());
   const rows = rowsAll().filter(({ pr, e, s }) => {
-    if (F.side === 'best' && s.side !== e.best) return false;
-    if (F.side !== 'best' && s.side !== F.side) return false;
+    // Foco: só as linhas do Foco (qualquer lado; a regra já escolheu o lado)
+    if (F.foco) { if (!focoOf(pr, s)?.fc) return false; }
+    else if (F.side === 'best' && s.side !== e.best) return false;
+    else if (F.side !== 'best' && s.side !== F.side) return false;
     if (q && !norm(pr.p.name).includes(q)) return false;
     if (F.games.length && !F.games.includes(pr.game.id)) return false;
     if (F.groups.length && !F.groups.includes(MARKETS[pr.mk].g)) return false;
@@ -232,7 +239,8 @@ function filtered() {
     stake: (a, b) => stakeU(b.s) - stakeU(a.s) || (b.s.ev ?? -9) - (a.s.ev ?? -9),
     hit: (a, b) => hitRate(b.s.hits[F.sample]) - hitRate(a.s.hits[F.sample]) || b.s.p - a.s.p,
     gap: (a, b) => b.s.gap / Math.max(b.e.line, 1) - a.s.gap / Math.max(a.e.line, 1), streak: (a, b) => b.s.streak - a.s.streak || b.s.p - a.s.p,
-    time: (a, b) => String(a.pr.game.timeUTC).localeCompare(String(b.pr.game.timeUTC)) || score(b) - score(a)
+    time: (a, b) => String(a.pr.game.timeUTC).localeCompare(String(b.pr.game.timeUTC)) || score(b) - score(a),
+    foco: (a, b) => (focoOf(b.pr, b.s)?.ez ?? -9) - (focoOf(a.pr, a.s)?.ez ?? -9)
   }[F.sort] || ((a, b) => score(b) - score(a));
   return rows.sort(srt);
 }
@@ -332,15 +340,17 @@ function stakeCell(s) { const u = stakeU(s); return s.odd ? (u ? `<b>${uFmt(u)}<
 
 function card({ pr, e, s }) {
   const p = pr.p, on = inSlip(pr.id, s.side), u = stakeU(s);
-  const tags = [...alerts(pr, s.side).map(([t, c]) => `<span class="tag ${c}">${esc(t)}</span>`)].filter(Boolean);
+  const fz = focoOf(pr, s);
+  const tags = [...(fz?.fc ? [`<span class="tag good">🎯 Foco · EV justo ${sgnPct(fz.ez)} (${ZSLB[fz.zs] ?? 'bolsa'} ${Math.round(fz.pz * 100)}%)</span>`] : []), ...alerts(pr, s.side).map(([t, c]) => `<span class="tag ${c}">${esc(t)}</span>`)].filter(Boolean);
   return `<article class="pcard${s.ev > 0 ? ' value' : ''} ${s.side}" style="--tc:${teamCol(p.team)}">
   <div class="pc-head">${jer(p)}<div class="pc-name"><button class="link" data-open="${pr.id}" data-side="${s.side}">${esc(p.name)}</button><span class="sub">${POSLB[p.pos]} ${matchLabel(pr)}, ${brTime(pr.game.timeUTC)}</span></div>${notaChip({ pr, e, s })}${gradeChip(s.grade)}</div>
   <div class="pc-line"><span class="side ${s.side}">${sideLb(s.side)}</span><span class="lnum">${fmt(e.line)}</span><span class="mk">${MARKETS[pr.mk].lb}</span>${srcTag(pr)}</div>
   ${valbar(s)}
   <div class="pc-kpis">
     <div><small>Odd</small>${s.odd ? `<b>${fmt(s.odd, 2)}</b><span class="book">${esc(s.book)}</span>` : `<b class="muted">—</b><span class="book">informe a sua</span>`}</div>
-    <div><small>EV${help('ev')}</small><b class="${s.ev == null ? 'muted' : s.ev >= 0 ? 'pos' : 'neg'}">${sgnPct(s.ev)}</b></div>
-    <div><small>Stake${help('stake')}</small>${s.odd ? (u ? `<b>${uFmt(u)}</b><span class="book">${money(u * CFG.unit)}</span>` : `<b class="muted">0u</b><span class="book">sem valor</span>`) : `<b class="muted">—</b>`}</div>
+    ${fz?.fc ? `<div><small>EV justo</small><b class="${fz.ez >= 0 ? 'pos' : 'neg'}" title="${ZSLB[fz.zs] ?? 'Bolsa'} ${Math.round(fz.pz * 100)}% · EV do modelo ${sgnPct(s.ev)}">${sgnPct(fz.ez)}</b></div>`
+      : `<div><small>EV${help('ev')}</small><b class="${s.ev == null ? 'muted' : s.ev >= 0 ? 'pos' : 'neg'}">${sgnPct(s.ev)}</b></div>`}
+    ${fz?.fc ? `<div><small>Stake</small><b>1u</b><span class="book">fixa no Foco</span></div>` : `<div><small>Stake${help('stake')}</small>${s.odd ? (u ? `<b>${uFmt(u)}</b><span class="book">${money(u * CFG.unit)}</span>` : `<b class="muted">0u</b><span class="book">sem valor</span>`) : `<b class="muted">—</b>`}</div>`}
     <div><small>Projeção${help('faixa')}</small><b>${fmt(e.muF)}</b><span class="book">${rangeOf(pr).join('–')}</span></div>
   </div>
   <div class="hits">${hitCell('L5', s.hits.L5, F.sample === 'L5')}${hitCell('L10', s.hits.L10, F.sample === 'L10')}${hitCell('L20', s.hits.L20, F.sample === 'L20')}${hitCell('H2H', s.hits.H2H, F.sample === 'H2H')}${s.hits.WO ? hitCell('sem ' + lastName(pr.ctx.wo.q.name), s.hits.WO, false) : hitCell('Temp.', s.hits.CUR, F.sample === 'CUR')}</div>
@@ -354,10 +364,12 @@ function card({ pr, e, s }) {
 /* visão Lista: uma linha por entrada, com o acerto do recorte em destaque e o minigráfico dos últimos 10 */
 function listRow({ pr, e, s }) {
   const p = pr.p, h = s.hits[F.sample] || s.hits.L10, r = h?.[1] ? h[0] / h[1] : null;
-  return `<button class="lrow ${s.side}${s.ev > 0 ? ' value' : ''}" data-open="${pr.id}" data-side="${s.side}" style="--tc:${teamCol(p.team)}">
+  // Foco: o EV mostrado é o do preço justo (Kalshi/Novig), não o do modelo
+  const fz = focoOf(pr, s), fc = !!fz?.fc, evx = fc ? fz.ez : s.ev, evLb = fc ? `🎯 EV justo ${sgnPct(fz.ez)}` : `EV ${sgnPct(s.ev)}`;
+  return `<button class="lrow ${s.side}${evx > 0 ? ' value' : ''}" data-open="${pr.id}" data-side="${s.side}" style="--tc:${teamCol(p.team)}">
     ${jer(p)}<span class="lr-name"><b>${esc(p.name)}</b><small>${matchLabel(pr)} · ${brTime(pr.game.timeUTC)}${p.status !== 'ok' ? ' · <span class="bad">' + (p.status === 'questionable' ? 'dúvida' : esc(p.status)) + '</span>' : ''}</small></span>
     <span class="lr-line"><span class="side ${s.side}">${s.side === 'over' ? 'Mais' : 'Menos'} ${fmt(e.line)}</span><small>${esc(MARKETS[pr.mk].lb)}</small></span>
-    <span class="lr-odd"><small>${s.odd && s.book && s.book !== '99play' && s.book !== 'Sua casa' ? `<span class="srcx" title="Odd de referência: não é da 99play">${esc(s.book)}</span>` : 'odd'}</small><b>${s.odd ? fmt(s.odd, 2) : '—'}</b>${s.ev != null ? `<small class="${s.ev >= 0 ? 'pos' : 'neg'}">EV ${sgnPct(s.ev)}</small>` : ''}</span>
+    <span class="lr-odd"><small>${s.odd && s.book && s.book !== '99play' && s.book !== 'Sua casa' ? `<span class="srcx" title="Odd de referência: não é da 99play">${esc(s.book)}</span>` : 'odd'}</small><b>${s.odd ? fmt(s.odd, 2) : '—'}</b>${evx != null ? `<small class="${evx >= 0 ? 'pos' : 'neg'}" title="${fc ? `${ZSLB[fz.zs] ?? 'Bolsa'} ${Math.round(fz.pz * 100)}% · EV do modelo ${sgnPct(s.ev)}` : ''}">${evLb}</small>` : ''}</span>
     <span class="lr-hit ${r == null ? '' : r >= .7 ? 'hi' : r < .5 ? 'lo' : 'md'}"><b>${r == null ? '—' : Math.round(r * 100) + '%'}</b><small>${h?.[1] ? h[0] + '/' + h[1] + ' ' + (F.sample === 'CUR' ? 'temp.' : F.sample) : ''}</small></span>
     <span class="lr-dots">${dots(pr, s.side, e.line)}</span>
     <span class="lr-nota">${notaChip({ pr, e, s })}</span>
@@ -389,6 +401,8 @@ function table(rows) {
 /* ---------------- PROPS ---------------- */
 const PRESETS = [
   { id: 'all', lb: 'Todas', d: '', f: {} },
+  // 29/11: o foco do sistema (pedido do dono): sequência + matchup + EV positivo pelo preço justo, na 99play
+  { id: 'foco', lb: '🎯 Foco', d: 'sequência + matchup + EV justo positivo', f: { foco: true, sort: 'foco' } },
   { id: 'top', lb: 'Top do dia', d: 'A ou A+, odds 1,40–3,50', f: { minGrade: 'A', oddMin: ODD_RANGE[0], oddMax: ODD_RANGE[1], sort: 'score' } },
   { id: 'value', lb: 'Valor', d: 'EV ≥ +5% com odd', f: { minEV: 5, oddOnly: true, sort: 'ev' } },
   { id: 'mkt', lb: 'Valor vs mercado', d: 'consenso das casas + EV ≥ 3%', f: { mktOnly: true, minEV: 3, oddOnly: true, sort: 'stake' } },
@@ -561,7 +575,9 @@ function renderSummary() {
 let FIG_KEY = '';
 function renderFigura() {
   const box = $('#figura'); if (!box) return;
-  const x = topPicks(1)[0];
+  // 29/11: a figurinha é o Foco nº 1 (maior EV justo) quando há; senão, o melhor do dia
+  const fz = FOCO.size ? rowsAll().filter(r => focoOf(r.pr, r.s)?.fc).sort((a, b) => focoOf(b.pr, b.s).ez - focoOf(a.pr, a.s).ez)[0] : null;
+  const x = fz ?? topPicks(1)[0];
   if (!x) { box.innerHTML = ''; box.hidden = true; FIG_KEY = ''; return; }
   const { pr, e, s } = x, p = pr.p, line = e.line, over = s.side === 'over';
   const key = [pr.id, s.side, line, s.odd, Math.round(s.p * 1000)].join('|');
@@ -577,7 +593,7 @@ function renderFigura() {
       <div class="fg-face fg-front">
         <span class="fg-big" aria-hidden="true">${esc(p.num ?? '')}</span>
         <svg class="fg-court" viewBox="0 0 50 22" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M17 22V3h16v19M31 3a6 6 0 0 1-12 0M3 22V14A23.75 23.75 0 0 1 47 14v8" fill="none" stroke="currentColor" stroke-width=".25"/></svg>
-        <div class="fg-head fg-z1"><span class="fg-selo" style="--tc:${teamCol(p.team)}">${esc(p.team)}</span><span class="fg-meta">Entrada do dia<br>contra ${esc(pr.opp)}, ${brTime(pr.game.timeUTC)}</span></div>
+        <div class="fg-head fg-z1"><span class="fg-selo" style="--tc:${teamCol(p.team)}">${esc(p.team)}</span><span class="fg-meta">${fz ? '🎯 Foco do dia' : 'Entrada do dia'}<br>contra ${esc(pr.opp)}, ${brTime(pr.game.timeUTC)}</span></div>
         <div class="fg-ring fg-z2"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="${R}" fill="none" stroke="var(--surface-2)" stroke-width="9"/><circle class="fg-arc" cx="50" cy="50" r="${R}" fill="none" stroke="var(--green)" stroke-width="9" stroke-linecap="round" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${C.toFixed(1)}" data-off="${(C * (1 - s.p)).toFixed(1)}" transform="rotate(-90 50 50)"/>${tick}</svg>
           <div class="fg-val"><b><span data-cnt="${Math.round(s.p * 100)}">0</span>%</b><small>modelo</small></div></div>
         <div class="fg-name fg-z1">${esc(p.name)}</div>

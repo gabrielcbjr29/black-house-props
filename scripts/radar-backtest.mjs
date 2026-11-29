@@ -1,4 +1,4 @@
-// Backtest do Radar +EV (21/11): reprisa o radar leitura a leitura pelo histórico do git (slate, Finta e Kalshi de cada
+// Backtest do Radar +EV (21/11): reprisa o radar leitura a leitura pelo histórico do git (slate e Kalshi de cada
 // coleta), com o motor de hoje (scripts/radar.mjs): mesma regra, travas, Kelly, fechamento e liquidação pelo boxscore.
 // Para comparar regras sem refazer tudo, cada leitura é varrida uma vez com a regra aberta e as variações são filtradas
 // depois (EV mínimo, segunda opinião).
@@ -25,9 +25,9 @@ const SC = Object.fromEntries(WS.map(w => [w, []])); let t0 = Date.now();
 const has = (c, f) => { try { execSync(`git cat-file -e ${c}:public/data/${f}`, { cwd: ROOT, stdio: 'ignore' }); return true; } catch { return false; } };
 for (const [c, iso] of commits) {
   const slate = show(c, 'slate.json'); if (!slate?.meta?.date) continue;
-  const now = Date.parse(iso), finta = show(c, 'finta.json'), kalshi = show(c, 'kalshi.json'), novig = has(c, 'novig.json') ? show(c, 'novig.json') : null;
+  const now = Date.parse(iso), kalshi = show(c, 'kalshi.json'), novig = has(c, 'novig.json') ? show(c, 'novig.json') : null;
   for (const w of WS) {
-    let S; try { S = scan({ slate, finta, kalshi, novig, now, cfg: OPEN, w }); } catch (e) { continue; }
+    let S; try { S = scan({ slate, kalshi, novig, now, cfg: OPEN, w }); } catch (e) { continue; }
     // guarda só o necessário (as que passam nas travas que não dependem do EV)
     S.cands = S.cands.filter(x => !x.why && (x.ev > 0 || x.pk != null));
     SC[w].push(S);
@@ -66,7 +66,7 @@ const RULES = [['Antes: peso 0,4 · EV 6%+', {}], ['Novo: peso 0,2 · EV 6%+', {
   ['Peso 0,2 · hold 2–10% (Edge Engine)', { w: .2, maxHold: .10, minHold: .02 }], ['Peso 0,2 · hold até 8%', { w: .2, maxHold: .08 }], ['Peso 0,2 · sem linha 0,5', { w: .2, no05: true }], ['Peso 0,2 · amostra 10+ jogos', { w: .2, minN: 10 }],
   ['Peso 0,2 · hold 2–10% + sem 0,5', { w: .2, maxHold: .10, minHold: .02, no05: true }],
   ['Novo: Kalshi ≤150 min · EV 4%+', { sharp: 'k', near: 150, min: .04 }], ['Kalshi ≤90 min · EV 4%+', { sharp: 'k', near: 90, min: .04 }], ['Kalshi como preço justo · EV 4%+', { sharp: 'k', min: .04 }], ['Kalshi · EV 2%+', { sharp: 'k', min: .02 }], ['Kalshi 4%+ e modelo a favor', { sharp: 'k+bh', min: .04 }], ['EV 3%+', { min: .03 }], ['EV 10%+', { min: .10 }], ['EV 15%+', { min: .15 }], ['Sem 2ª opinião', { nvMin: -99, kMin: -99 }],
-  ['Só 99play', { casa: '99play' }], ['Só Finta', { casa: 'Finta' }], ['Só over', { side: 'o' }], ['Só under', { side: 'u' }]];
+  ['Só 99play', { casa: '99play' }], ['Só over', { side: 'o' }], ['Só under', { side: 'u' }]];
 const out = { since, leituras: scans.length, dias: [...new Set(scans.map(s => s.date))], regras: [], quebras: {} };
 console.log(`\nBACKTEST DO RADAR · leituras de ${since} em diante · liquidadas até ${results.upTo ?? results.dates.at(-1)}\n`);
 for (const [nm, r] of RULES) { const L = sim(r); const R = line(nm, L); out.regras.push(R); console.log(fmt(R)); }

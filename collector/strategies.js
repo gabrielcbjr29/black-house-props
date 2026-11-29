@@ -2,7 +2,7 @@
 // próprias, registradas em papel (tabela strategy_picks) e acompanhadas por ROI e CLV, uma a uma.
 // Regras para criar/mudar: uma hipótese por estratégia, com motivo; nunca mudar a regra de uma estratégia que já
 // tem histórico (crie uma versão nova, ex. "valor99-v2"), senão o histórico dela deixa de valer.
-import { woLock, topEligible, c99Games, trendOK } from './botdata.js';
+import { woLock, topEligible, c99Games, trendOK, focoOK } from './botdata.js';
 import { OFF_MK } from '../public/engine.js';
 
 // Modelo por mercado (escolha do usuário em 13/11/2026): uma "estratégia" por mercado monitorado, com as melhores
@@ -77,6 +77,18 @@ STRATEGIES.push({
   sort: (a, b) => (rt(b.l10) - rt(a.l10)) || (rt(b.l5) - rt(a.l5)) || (rt(b.l20) - rt(a.l20)) || ((b.d ?? 0) - (a.d ?? 0)),
 });
 
+// Foco (29/11, pedido do dono: voltar aos trilhos): sequência + matchup (a regra da Tendência) com EV positivo pelo
+// preço justo de fora (Kalshi na linha; sem ela, a Novig), na odd da 99play. O EV do Modelo BH não entra: na Tendência
+// as entradas com EV+ pelo modelo fizeram −18,9% (47) e as com EV ≤ 0, +6,8% (75). Uma por jogador, ordem pelo EV justo.
+// mercados com preço justo de fora (Kalshi: pts, reb, ast, 3pm; Novig: pts, pra, reb+ast)
+export const FOCO = { evMin: 0, mk: ['PTS', 'REB', 'AST', '3PM', 'PRA', 'RA'] };
+STRATEGIES.push({
+  id: 'foco', name: 'Foco', markets: FOCO.mk, max: 10, one: true,
+  descr: 'Sequência + matchup + EV positivo: a regra da Tendência (7+ nos últimos 10, 4+ nos últimos 5, 50%+ contra o adversário, defesa a favor, odd da 99play entre 1,60 e 2,30, 24+ min) e EV acima de zero pelo preço justo da Kalshi (ou da Novig) na odd da 99play. Uma por jogador, ordem pelo EV justo.',
+  test: r => !OFF_MK.has(r.m) && focoOK(r),
+  sort: (a, b) => (b.ez - a.ez) || (rt(b.l10) - rt(a.l10)),
+});
+
 // Método Minutos (pedido do usuário em 18/11, para acompanhar de perto): minutos previstos hoje 4+ acima da média dos
 // últimos 10 (titular fora) → over; 4+ abaixo → under. Uma por jogador (PRA, senão PTS, PR, PA, REB, RA, AST), odd da
 // 99play entre 1,50 e 3,50, sem teto por dia. Não usa a chance do modelo (o sinal é a notícia de minutos).
@@ -130,15 +142,17 @@ export function pickStrategies(bot, games = []) {
   const tip = Object.fromEntries((games || []).map(g => [g.id, g.timeUTC || g.utc || null]));
   const out = [], ctx = strategyCtx(bot.rows);
   for (const S of STRATEGIES.filter(S => !S.off)) {
-    const rows = (S.id === 'tendencia' ? [...bot.rows, ...(bot.trend || [])] : S.id === 'minutos' ? [...bot.rows, ...(bot.trend || []), ...(bot.mins || [])] : bot.rows).filter(r => { try { return S.test(r, ctx); } catch { return false; } })
+    const rows = (S.id === 'tendencia' || S.id === 'foco' ? [...bot.rows, ...(bot.trend || [])] : S.id === 'minutos' ? [...bot.rows, ...(bot.trend || []), ...(bot.mins || [])] : bot.rows).filter(r => { try { return S.test(r, ctx); } catch { return false; } })
       .sort(S.sort || ((a, b) => ((b.sc ?? b.nt ?? 0) - (a.sc ?? a.nt ?? 0)) || ((edgeOf(b) ?? -1) - (edgeOf(a) ?? -1))));
     const seen = new Set(); let k = 0;
     for (const r of rows) {
       const key = S.one ? r.id : r.id + '|' + r.m; if (seen.has(key)) continue; seen.add(key);
-      out.push({ strategy_id: S.id, pid: r.id, name: r.n, team: r.t, opp: r.o, mk: r.m, side: r.s, line: r.l, odd: r.d ?? null,
-        odd_src: r.d ? (r.k ? 'Kalshi' : (r.b || 'casa')) : 'estimada', p: r.p, edge: edgeOf(r) == null ? null : Math.round(edgeOf(r) * 1e4) / 1e4,
-        nota: r.nt ?? null, tip_utc: tip[r.g] || null, sq: r.sq?.length ? r.sq.slice(0, 10) : null, ...(r.t9 ? { t9: r.t9 } : {}),
-        ...(r.s === 'o' && r.fo ? { fo: r.fo } : {}) }); // fo = odd da Finta no mesmo over (vira fin_open/fin_odd no banco)
+      // Foco: odd da 99play, chance e EV pelo preço justo (o que o método viu)
+      const fz = S.id === 'foco';
+      out.push({ strategy_id: S.id, pid: r.id, name: r.n, team: r.t, opp: r.o, mk: r.m, side: r.s, line: r.l, odd: fz ? r.o9 : r.d ?? null,
+        odd_src: fz ? '99play' : r.d ? (r.k ? 'Kalshi' : (r.b || 'casa')) : 'estimada', p: fz ? r.pz : r.p,
+        edge: fz ? r.ez : edgeOf(r) == null ? null : Math.round(edgeOf(r) * 1e4) / 1e4,
+        nota: r.nt ?? null, tip_utc: tip[r.g] || null, sq: r.sq?.length ? r.sq.slice(0, 10) : null, ...(r.t9 ? { t9: r.t9 } : {}) });
       if (++k >= S.max) break;
     }
   }

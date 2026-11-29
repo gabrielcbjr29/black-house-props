@@ -30,7 +30,7 @@ Deno.serve(async (req: Request) => {
     if (req.method === 'GET') {
       // instalação e atualização automática do leitor (19/11): .../c99-ingest/leitor99.user.js?token=<C99_TOKEN>
       // devolve o script do repositório com o token e o próprio endereço (para o Tampermonkey buscar as versões novas)
-      // o mesmo para o script da Finta (.../c99-ingest/finta.user.js?token=...)
+      // o mesmo para o script da Finta, que desde 29/11 só lê futebol (.../c99-ingest/finta.user.js?token=...)
       const script = /\/(leitor99|finta|bilhete365)\.user\.js$/.exec(url.pathname)?.[1];
       if (script) {
         const tok = (await sb('bot_config?key=eq.C99_TOKEN&select=value'))?.[0]?.value;
@@ -77,11 +77,11 @@ Deno.serve(async (req: Request) => {
       return json(await r.json().catch(() => ({ ok: false, erro: 'canal ' + r.status })), r.ok ? 200 : 502);
     }
     const raw = await req.text();
-    // captura do Criar Aposta (99play) / Criador de Aposta (Finta), lida passivamente pelos scripts do navegador
+    // captura do Criar Aposta (99play), lida passivamente pelo script do navegador (29/11: a Finta saiu da NBA)
     if (url.searchParams.get('captura')) {
       if (raw.length > 400_000) return json({ ok: false, erro: 'grande demais' }, 413);
       const c = JSON.parse(raw);
-      if (!['99play', 'finta'].includes(c?.casa)) return json({ ok: false, erro: 'casa' }, 400);
+      if (c?.casa !== '99play') return json({ ok: false, erro: 'casa' }, 400);
       await sb('capturas', { method: 'POST', body: JSON.stringify({ casa: c.casa, fonte: String(c.fonte ?? '').slice(0, 200), odd: +c.odd > 1 ? +c.odd : null, pernas: c.pernas ?? null, bruto: c.bruto ?? null }) });
       return json({ ok: true });
     }

@@ -15,7 +15,7 @@ export function correlOf(T, pid, mk, thr, { minH = 4 } = {}) {
       const hit = gs => gs.filter(([, s]) => VAL[m](s[tid]) > L.l).length;
       const avg = gs => gs.reduce((a, [, s]) => a + VAL[m](s[tid]), 0) / gs.length;
       const hH = hit(gH), hA = hit(gA), rH = hH / gH.length, rA = hA / gA.length;
-      out.push({ pid: tid, n: P.n, st: P.st, mk: m, line: L.l, o: L.o, u: L.u, fo: L.fo, nH: gH.length, hH, rH, nA: gA.length, rA,
+      out.push({ pid: tid, n: P.n, st: P.st, mk: m, line: L.l, o: L.o, u: L.u, nH: gH.length, hH, rH, nA: gA.length, rA,
         aH: Math.round(avg(gH) * 10) / 10, aA: Math.round(avg(gA) * 10) / 10, lift: Math.round((rH - rA) * 1000) / 1000,
         // acerto "encolhido" para a média geral dele (peso de 6 jogos): 7 de 8 vira ~69%, não 88%; ordena por isso
         ls: Math.round(((hH + K_SHRINK * rA) / (gH.length + K_SHRINK) - rA) * 1000) / 1000 });

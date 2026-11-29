@@ -64,7 +64,7 @@ td.r,th.r{text-align:right}
     </div>
   </header>
   <div id="app"><div class="msg">Carregando as entradas do canal…</div></div>
-  <p class="note">Fechamento = odd e linha da 99play na última leitura antes do início do jogo (na Finta, a última leitura da coleta, de hora em hora, só nos overs). "Bateu o fechamento" = pegamos odd melhor (mesma linha) ou uma linha que depois andou a nosso favor. Unidades: lucro de cada entrada pela unidade postada.</p>
+  <p class="note">Fechamento = odd e linha da 99play na última leitura antes do início do jogo. "Bateu o fechamento" = pegamos odd melhor (mesma linha) ou uma linha que depois andou a nosso favor. Unidades: lucro de cada entrada pela unidade postada.</p>
 </div>
 <script>
 const Q = new URLSearchParams(location.search), CID = Q.get('c'), TOK = Q.get('t');
@@ -100,12 +100,13 @@ function draw() {
   const lidas = S.filter(p => p.clv.s < p.clv.n), bat = lidas.filter(p => p.clv.bateu);
   document.getElementById('sub').textContent = P.length ? `${dm(P[0].date)} a ${dm(P[P.length - 1].date)} · atualizado ${new Date(ALL.gen).toLocaleString('pt-BR', {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}` : 'sem entradas no período';
   if (!P.length) { document.getElementById('app').innerHTML = '<div class="msg">Nenhuma entrada postada neste período.</div>'; return; }
+  // 29/11 (pedido do dono): o placar é só das simples; as múltiplas ficam à parte, só para ver
+  const PS = P.filter(p => p.kind === 'simples');
   const K = [
-    ['Entradas', P.length, `${done.length} conferidas · ${P.filter(p => p.status === 'postada').length} abertas`],
-    ['Acerto', pct(G(done), done.length), `${G(done)} green · ${done.length - G(done)} red`],
-    ['Unidades', sg(U(done)), `ROI ${ST(done) ? Math.round(U(done) / ST(done) * 100) : 0}%`, U(done)],
-    ['Simples', sg(U(S)) + ' un', `${G(S)} de ${S.length} · ${pct(G(S), S.length)}`, U(S)],
-    ['Múltiplas', sg(U(M)) + ' un', `${G(M)} de ${M.length} bateram`, U(M)],
+    ['Entradas simples', PS.length, `${S.length} conferidas · ${PS.filter(p => p.status === 'postada').length} abertas`],
+    ['Acerto', pct(G(S), S.length), `${G(S)} green · ${S.length - G(S)} red`],
+    ['Unidades', sg(U(S)), `ROI ${ST(S) ? Math.round(U(S) / ST(S) * 100) : 0}%`, U(S)],
+    ['Múltiplas (fora do placar)', sg(U(M)) + ' un', `${G(M)} de ${M.length} bateram`],
     ['Bateu o fechamento', pct(bat.length, lidas.length), `${bat.length} de ${lidas.length} simples com fechamento lido`],
   ];
   document.getElementById('app').innerHTML = `<div style="display:flex;flex-direction:column;gap:16px">
@@ -122,7 +123,7 @@ function draw() {
       <div class="scroll"><table><thead><tr><th>Data</th><th>Tipo</th><th>Entrada · resultado real</th><th class="r">Odd</th><th class="r">Fechamento</th><th class="r">CLV</th><th>Resultado</th><th class="r">Un.</th></tr></thead><tbody id="rows"></tbody></table></div>
       <div class="foot" id="foot"></div></div></div>`;
   document.querySelectorAll('.chip[data-f]').forEach(b => b.addEventListener('click', () => { FILT = b.dataset.f; document.querySelectorAll('.chip[data-f]').forEach(x => x.setAttribute('aria-pressed', x === b)); table(P); }));
-  table(P); line(P, done); byMk(S); clvChart(lidas, S.filter(p => p.clv.bateu !== true)); oddChart(S);
+  table(P); line(PS, S); byMk(S); clvChart(lidas, S.filter(p => p.clv.bateu !== true)); oddChart(S);
 }
 // Veredito pelo fechamento (19/11): CLV em pontos de chance (1/odd de fechamento − 1/odd da entrada, mesma linha) e o t
 // da média; 2+ = bate o fechamento, menos de 30 leituras = cedo demais. ROI com a faixa de sorte (2 erros-padrão).

@@ -69,17 +69,17 @@ const hitTxt = (h?: number[] | null) => h?.[1] ? `<b>${h[0]}/${h[1]}</b>` : '–
 function fullAlert(x: any, r: any) {
   const over = x.side === 'o', line = +x.line, odd = +x.odd, edge = x.edge == null ? null : +x.edge;
   const sw = over ? 'acima' : 'abaixo';
-  const title = x.strategy_id === 'oport-forte' ? `OPORTUNIDADE FORTE · ${MKF[x.mk] ?? x.mk}` : x.strategy_id === 'tendencia' ? `TENDÊNCIA · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}` : x.strategy_id === 'top10-forte' ? `TOP 10 ${x.mk === 'RA' ? 'REB+AST' : 'TENTATIVAS'} · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}` : `NOVA ENTRADA · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}${x.strategy_id === 'reserva-under' ? ' (reserva)' : ''}`;
+  const title = x.strategy_id === 'oport-forte' ? `OPORTUNIDADE FORTE · ${MKF[x.mk] ?? x.mk}` : x.strategy_id === 'foco' ? `🎯 FOCO · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}` : x.strategy_id === 'tendencia' ? `TENDÊNCIA · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}` : x.strategy_id === 'top10-forte' ? `TOP 10 ${x.mk === 'RA' ? 'REB+AST' : 'TENTATIVAS'} · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}` : `NOVA ENTRADA · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}${x.strategy_id === 'reserva-under' ? ' (reserva)' : ''}`;
   const vs = r ? (r.home ? `${r.t} x ${r.o}` : `${r.t} @ ${r.o}`) : `${x.team} x ${x.opp}`;
   const L = [`🚨 <b>${esc(title)}</b>`, `<b>${esc(x.name)}</b>  <i>${esc(vs)} · ${x.tip_utc ? hourBR(x.tip_utc) : r?.h ?? ''}</i>`, ''];
   L.push(`${over ? '⬆️ <b>Mais de ' : '⬇️ <b>Menos de '}${n1(line)}</b> ${MKF[x.mk] ?? x.mk}`);
-  L.push(`💵 <code>@${n2(odd)}</code> 99play${x.strategy_id === 'tendencia' ? ` · <i>sinal da sequência, não do modelo</i>` : edge == null ? '' : ` · EV <b>${pct(edge)}</b>${edge >= .1 ? ' 🔥' : ''}`}`);
+  L.push(`💵 <code>@${n2(odd)}</code> 99play${x.strategy_id === 'foco' ? ` · 💎 EV justo <b>${pct(edge ?? 0)}</b> <i>(Kalshi/Novig ${Math.round(+x.p * 100)}%)</i>` : x.strategy_id === 'tendencia' ? ` · <i>sinal da sequência, não do modelo</i>` : edge == null ? '' : ` · EV <b>${pct(edge)}</b>${edge >= .1 ? ' 🔥' : ''}`}`);
   const age9 = x.t9 ? (Date.now() - Date.parse(x.t9)) / 36e5 : 0;
   if (age9 >= 2) L.push(`⏱️ <b>Odd lida às ${hourBR(x.t9)}</b> (há ${Math.floor(age9)}h): leitor da 99play parado, <b>confira a linha e a odd antes</b>`);
   if (r) {
     L.push(`${GRADE[r.gr] ?? r.gr ?? ''}${r.nt != null ? ` · Nota <b>${r.nt}</b>` : ''}  ${bar(+x.p)} <b>${pc(+x.p)}</b>${need(odd)}${r.q != null ? ` <i>(mercado ${pc(r.q)})</i>` : ''}`);
     L.push('', `📊 L5 ${hitTxt(r.l5)} · L10 ${hitTxt(r.l10)} · L20 ${hitTxt(r.l20)}`, `📅 Temp. ${hitTxt(r.ss)} · Temp. passada ${hitTxt(r.tp)} · vs ${esc(r.o)} ${hitTxt(r.hh)}`);
-  } else L.push(`Chance do modelo <b>${pc(+x.p)}</b>${need(odd)}`);
+  } else L.push(`Chance ${x.strategy_id === 'foco' ? 'pelo preço justo' : 'do modelo'} <b>${pc(+x.p)}</b>${need(odd)}`);
   const sq = x.sq?.length ? x.sq : r?.sq;
   if (sq?.length) L.push(sqLine(sq, line, x.side), `🔢 <code>${sq.slice(0, 10).join('-')}</code>`);
   if (r) {
@@ -94,7 +94,7 @@ function fullAlert(x: any, r: any) {
   const dup = /^(Bateu em|Defesa do|Contra o |Sem |Temporada passada|\d+ jogos seguidos)/;
   const wy = (r?.wy ?? []).filter((t: string) => !dup.test(t)).slice(0, 3).map((t: string) => `✅ ${esc(t)}`);
   const wn = (r?.wn ?? []).filter((t: string) => !dup.test(t)).slice(0, 2).map((t: string) => `⚠️ ${esc(t)}`);
-  if (edge != null && edge > .15) wn.push('⚠️ <i>Muito acima do mercado: confira notícias antes</i>');
+  if (edge != null && edge > .15 && x.strategy_id !== 'foco') wn.push('⚠️ <i>Muito acima do mercado: confira notícias antes</i>');
   if (r?.st === 'questionable') wn.push('🟡 <i>Jogador em dúvida</i>');
   const why = [...wy, ...wn];
   let text = `${L.slice(0, 3).join('\n')}${body}${why.length ? `\n<blockquote expandable><b>Por que sim / por que não</b>\n${why.join('\n')}</blockquote>` : ''}\n<i>No papel: 1u a @${n2(odd)} · 🔞 18+ · Aposte com responsabilidade</i>`;
@@ -108,7 +108,7 @@ async function alert(fresh: any[], evMin: number, bot: any) {
   const token = await cfg('TELEGRAM_BOT_TOKEN'); if (!token || !fresh.length) return 0;
   const subs: any[] = await sb('bot_subs?select=chat_id,odd_min&est=eq.true') ?? [];
   if (!subs.length) return 0;
-  const rowOf = new Map<string, any>((bot?.rows ?? []).map((r: any) => [`${r.id}-${r.m}-${r.s}`, r]));
+  const rowOf = new Map<string, any>([...(bot?.rows ?? []), ...(bot?.trend ?? [])].map((r: any) => [`${r.id}-${r.m}-${r.s}`, r]));
   // ordem: jogo mais cedo primeiro, e dentro do jogo o maior EV
   const list = [...fresh].sort((a, b) => String(a.tip_utc ?? '').localeCompare(String(b.tip_utc ?? '')) || (+b.edge || 0) - (+a.edge || 0));
   // de madrugada (0h às 8h em Brasília) o alerta chega sem som; aparece no Telegram para ver de manhã
@@ -153,8 +153,7 @@ async function record(silent = false) {
     const row = { date: st.date, ...pp, stat: MK2STAT[p.mk], odd_src: p.odd_src || '99play', updated_at: new Date(now).toISOString() };
     if (had.has(key(p))) { rows.push(row); continue; }
     if ((count[p.strategy_id] || 0) >= (maxOf[p.strategy_id] ?? 5)) continue; // teto do dia já preenchido
-    // Finta (19/11): odd do mesmo over na hora da entrada; o fechamento (fin_odd) segue em closeFinta até o jogo
-    count[p.strategy_id] = (count[p.strategy_id] || 0) + 1; fresh.push({ ...row, fin_open: fo ?? null, fin_odd: fo ?? null });
+    count[p.strategy_id] = (count[p.strategy_id] || 0) + 1; fresh.push(row); // 29/11: sem Finta na NBA
   }
   // o papel grava TODAS as entradas (para medir cada faixa de EV); o alerta só manda as de EV mínimo (bot_config
   // ALERT_EV, padrão 5%) e uma por jogador no dia: a de maior EV (mercados do mesmo jogador andam juntos)
@@ -164,7 +163,7 @@ async function record(silent = false) {
   const noAlert = new Set(String(await cfg('NO_ALERT') ?? '').split(',').map(t => t.trim()).filter(Boolean));
   for (const s of st.strategies) if (s.quiet) noAlert.add(s.id); // estratégias só de papel (Modelo v2, 18/11)
   // Tendência e Método Minutos alertam sem o corte de EV do modelo (a própria regra é a seleção); ver abaixo
-  const NOEV = ['tendencia', 'minutos', 'nucleo-under']; // núcleo under (26/11): a regra já é a seleção (EV baixo dele acertou mais)
+  const NOEV = ['foco', 'tendencia', 'minutos', 'nucleo-under']; // foco (29/11) primeiro: o jogador do Foco recebe o alerta do Foco // núcleo under (26/11): a regra já é a seleção (EV baixo dele acertou mais)
   for (const x of fresh) if (!NOEV.includes(x.strategy_id) && !noAlert.has(x.strategy_id) && (x.edge ?? -1) >= evMin && !alertedPid.has(x.pid) && (!best.has(x.pid) || x.edge > best.get(x.pid).edge)) best.set(x.pid, x);
   for (const x of fresh) x.alerted = best.get(x.pid) === x;
   // Tendência (pedido do usuário em 14/11): alerta toda entrada dela, sem corte de EV do modelo (a regra já é a seleção),
@@ -185,7 +184,6 @@ async function record(silent = false) {
     }
   }
   const fechadas = await closeRest(st.date, new Set([...rows, ...fresh].map(key)), now).catch(e => ({ erro: String(e) }));
-  const finta = await closeFinta(st.date, now).catch(e => ({ erro: String(e) }));
   if (rows.length) await sb('strategy_picks?on_conflict=date,strategy_id,pid,mk', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify(rows) });
   if (fresh.length) await sb('strategy_picks?on_conflict=date,strategy_id,pid,mk', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify(fresh) });
   for (const x of trendLate) await sb(`strategy_picks?date=eq.${x.date}&strategy_id=eq.${x.strategy_id}&pid=eq.${x.pid}&mk=eq.${encodeURIComponent(x.mk)}`, { method: 'PATCH', body: JSON.stringify({ alerted: true }) }).catch(() => null);
@@ -195,7 +193,7 @@ async function record(silent = false) {
   const risk = bot?.date === st.date ? await risco(bot).catch(e => ({ erro: String(e) })) : { skip: 'bot.json de outro dia' };
   const leitor = await leitorCheck().catch(e => ({ erro: String(e) }));
   const coleta = await coletaCheck(bot).catch(e => ({ erro: String(e) }));
-  return { ok: true, date: st.date, atualizadas: rows.length, fechamento: fechadas, finta, novas: fresh.length, alertadas: toAlert.length, alertas, risco: risk, leitor, coleta };
+  return { ok: true, date: st.date, atualizadas: rows.length, fechamento: fechadas, novas: fresh.length, alertadas: toAlert.length, alertas, risco: risk, leitor, coleta };
 }
 // Fechamento das entradas que saíram da lista do dia (19/11): a estratégia deixou de apontar a linha (a odd ou a linha
 // andou, o modelo mudou...), mas a entrada continua valendo e o fechamento precisa seguir até o jogo; senão o CLV fica
@@ -215,23 +213,6 @@ async function closeRest(date: string, inList: Set<string>, now: number) {
     n++;
   }
   return { fora_da_lista: open.filter(x => !inList.has(`${x.strategy_id}|${x.pid}|${x.mk}`)).length, atualizadas: n };
-}
-
-// Fechamento da Finta (19/11, o usuário passou a apostar na 99play e na Finta): para os overs do dia que ainda não
-// começaram, a odd da Finta no over da LINHA DA ENTRADA (open_line), na última leitura da coleta (finta.json, de hora em
-// hora) feita antes do jogo. A Finta só tem over: under não tem leitura dela.
-async function closeFinta(date: string, now: number) {
-  const F = await getJ('finta.json').catch(() => null); if (!F?.lines?.length || F.date !== date) return { skip: 'sem finta.json do dia' };
-  const at = Date.parse(F.gen ?? ''); const idx = new Map<string, number>();
-  for (const l of F.lines) if (l.o > 1) idx.set(`${l.pid}|${l.mk}|${+l.line}`, +l.o);
-  const open: any[] = await sb(`strategy_picks?date=eq.${date}&status=eq.aberta&side=eq.o&tip_utc=gt.${new Date(now + 5 * 6e4).toISOString()}&select=id,pid,mk,line,open_line,fin_odd,tip_utc`) ?? [];
-  let n = 0;
-  for (const x of open) {
-    if (at && at >= Date.parse(x.tip_utc)) continue;
-    const o = idx.get(`${x.pid}|${x.mk}|${+(x.open_line ?? x.line)}`); if (!o || +x.fin_odd === o) continue;
-    await sb(`strategy_picks?id=eq.${x.id}`, { method: 'PATCH', body: JSON.stringify({ fin_odd: o }) }).catch(() => null); n++;
-  }
-  return { overs: open.length, atualizadas: n, leitura: F.gen };
 }
 
 // ---------- Leitor da 99play parado (PC do usuário desligado, aba fechada…) ----------
@@ -313,7 +294,8 @@ async function risco(bot: any) {
       conds['wo:' + r.wo.q] = `<b>${esc(r.wo.q)}</b> está fora hoje: sem ele, ${esc(x.name)} teve média de ${n1(+r.wo.a)} em ${r.wo.h?.[1] ?? '?'} jogos (linha da entrada ${n1(L)})`;
     }
     const pn = pSide(bot.mdl?.[x.pid], x.stat, L, x.side);
-    if (pn != null) {
+    // Foco (29/11): não usa o modelo; a chance gravada é a do preço justo, então o modelo não cancela a entrada
+    if (pn != null && x.strategy_id !== 'foco') {
       if (pn < .5) conds['p:virou'] = `O modelo agora dá <b>${Math.round(pn * 100)}%</b> para o nosso lado na linha ${n1(L)} (era ${Math.round(+x.p * 100)}%): virou para o outro lado`;
       else if (+x.p - pn >= .1) conds['p:caiu'] = `O modelo caiu para <b>${Math.round(pn * 100)}%</b> na linha ${n1(L)} (era ${Math.round(+x.p * 100)}%)`;
     }
@@ -383,7 +365,7 @@ Deno.serve(async (req: Request) => {
     // veredito pelo fechamento: público e agregado (nenhum dado de usuário; as entradas do papel já são públicas no placar)
     if (u.searchParams.get('veredito')) {
       const [rows, st] = await Promise.all([
-        sbAll('strategy_picks?select=strategy_id,side,open_line,open_odd,line,odd,edge,status,profit,fin_open,fin_odd&order=id.asc'),
+        sbAll('strategy_picks?select=strategy_id,side,open_line,open_odd,line,odd,edge,status,profit&order=id.asc'),
         sb('strategies?select=id,name'),
       ]);
       const nomes = Object.fromEntries((st ?? []).map((s: any) => [s.id, s.name]));
@@ -404,10 +386,10 @@ Deno.serve(async (req: Request) => {
     const rep = await cfg('REPORT_TOKEN');
     if (rep && u.searchParams.get('csv') === rep) {
       const rows: any[] = await sbAll('strategy_picks?select=*,strategies(name)&order=date.asc,strategy_id.asc,id.asc');
-      const head = ['data', 'estrategia', 'jogador', 'time', 'adversario', 'mercado', 'lado', 'linha', 'odd', 'fonte_odd', 'chance_modelo', 'valor_esperado', 'nota', 'resultado', 'status', 'lucro_u', 'linha_fechamento', 'clv_linha', 'odd_finta', 'odd_finta_fechamento'];
+      const head = ['data', 'estrategia', 'jogador', 'time', 'adversario', 'mercado', 'lado', 'linha', 'odd', 'fonte_odd', 'chance_modelo', 'valor_esperado', 'nota', 'resultado', 'status', 'lucro_u', 'linha_fechamento', 'clv_linha'];
       const q = (x: unknown) => { const t = x == null ? '' : String(x); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
       const ST: Record<string, string> = { aberta: 'Aberta', green: 'Green', red: 'Red', void: 'Anulada' };
-      const body = rows.map(r => [r.date, r.strategies?.name ?? r.strategy_id, r.name, r.team, r.opp, r.mk, r.side === 'o' ? 'Mais' : 'Menos', r.open_line ?? r.line, r.open_odd ?? r.odd, r.odd_src, r.p, r.edge, r.nota, r.result, ST[r.status] ?? r.status, r.status === 'aberta' ? '' : r.profit, r.line, r.clv_line, r.fin_open, r.fin_odd]);
+      const body = rows.map(r => [r.date, r.strategies?.name ?? r.strategy_id, r.name, r.team, r.opp, r.mk, r.side === 'o' ? 'Mais' : 'Menos', r.open_line ?? r.line, r.open_odd ?? r.odd, r.odd_src, r.p, r.edge, r.nota, r.result, ST[r.status] ?? r.status, r.status === 'aberta' ? '' : r.profit, r.line, r.clv_line]);
       return new Response([head, ...body].map(l => l.map(q).join(',')).join('\n'), { headers: { 'Content-Type': 'text/csv; charset=utf-8' } });
     }
     return json({ ok: true });

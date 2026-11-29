@@ -9,16 +9,14 @@ import { correlOf } from '../public/correl.js';
 test('movimento de linha: abertura do dia fica guardada; a linha do bot mostra abriu → agora só quando mexeu', () => {
   const path = join(mkdtempSync(join(tmpdir(), 'bh-')), 'ab.json');
   const s1 = { meta: { date: '2026-11-21' }, lines: [{ pid: '1', mk: 'PTS', line: 20.5, books: { '99play': { o: 1.9, u: 1.9, at: 'a' } } }] };
-  const f1 = { date: '2026-11-21', gen: 'g1', lines: [{ pid: '1', mk: 'PTS', line: 20.5, o: 2.1 }] };
-  aberturaDoDia(path, s1, f1);
+  aberturaDoDia(path, s1);
   const s2 = { ...s1, lines: [{ pid: '1', mk: 'PTS', line: 21.5, books: { '99play': { o: 1.85, u: 1.95 } } }] };
-  const A = aberturaDoDia(path, s2, { ...f1, lines: [{ pid: '1', mk: 'PTS', line: 20.5, o: 1.95 }] });
+  const A = aberturaDoDia(path, s2);
   assert.deepEqual(A.l99['1|PTS'], [20.5, 1.9, 1.9, 'a'], 'a abertura não é sobrescrita');
-  const rows = [{ id: '1', m: 'PTS', s: 'o', l: 21.5, d: 1.85, b: '99play' }, { id: '1', m: 'PTS', s: 'o', l: 20.5, d: 1.9, b: '99play', fo: 1.95 }];
+  const rows = [{ id: '1', m: 'PTS', s: 'o', l: 21.5, d: 1.85, b: '99play' }, { id: '1', m: 'PTS', s: 'o', l: 20.5, d: 1.9, b: '99play' }];
   assert.equal(marcaMovimento(rows, A), 1);
   assert.deepEqual(rows[0].mv, [20.5, 1.9, 'a']); assert.equal(rows[1].mv, undefined, 'mesma linha e odd: sem movimento');
-  assert.equal(rows[1].fmv, 2.1);
-  assert.deepEqual(aberturaDoDia(path, { ...s2, meta: { date: '2026-11-22' } }, null).l99['1|PTS'][0], 21.5, 'dia novo começa outra abertura');
+  assert.deepEqual(aberturaDoDia(path, { ...s2, meta: { date: '2026-11-22' } }).l99['1|PTS'][0], 21.5, 'dia novo começa outra abertura');
 });
 
 test('correlação: companheiro que sobe quando o foco bate o patamar; acerto encolhido ordena', () => {

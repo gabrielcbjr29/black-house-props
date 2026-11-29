@@ -1,6 +1,6 @@
 // Radar +EV (21/11) · carteira de TESTE (nenhuma aposta de verdade, nada é enviado a casa nenhuma).
 //
-// A cada coleta o radar lê todas as linhas do dia que o usuário consegue pegar (99play nos dois lados, Finta nos overs),
+// A cada coleta o radar lê todas as linhas do dia que o usuário consegue pegar (99play nos dois lados; 29/11: a Finta saiu da NBA),
 // calcula a chance pelo Modelo BH (o mesmo evaluate do bot, w = BOT_W) e o EV = chance × odd − 1. Funil:
 //   linhas lidas → no quadro (com preço de casa BR) → pareceram boas (EV na regra) → compradas (passou nas travas).
 // Segunda opinião: Novig (bolsa sem margem dos EUA, public/data/novig.json) e Kalshi. Se uma delas tem preço e diz que a
@@ -37,7 +37,7 @@ export const CFG = {
   k: { min: .04, max: .30, window: 150 },
   // 26/11 (revisão dos números): a trilha do Modelo BH fez 34% de acerto e −9,4u em 41 apostas (quase tudo over);
   // a da Kalshi, 72% e +13,1u em 40. A Finta (só over) fez 36% e −3,7u. A carteira passa a comprar só pela Kalshi e
-  // só na 99play. A trilha BH e a Finta seguem na varredura (mira e motivos), sem compra.
+  // só na 99play. A trilha BH segue na varredura (mira e motivos), sem compra. 29/11: Finta fora da NBA.
   trilhas: { bh: false, k: true }, casasCompra: ['99play'],
 };
 export const TRILHAS = { bh: 'Modelo BH (peso 0,2)', k: 'Kalshi perto do jogo' };
@@ -63,11 +63,9 @@ export function stakeOf(p, odd, cfg = CFG) {
 }
 
 /* uma varredura: todas as linhas com preço de casa BR, com chance, EV e o motivo de entrar ou não */
-export function scan({ slate, finta, kalshi, novig, now = Date.now(), cfg = CFG, w = cfg.w ?? .2 }) {
+export function scan({ slate, kalshi, novig, now = Date.now(), cfg = CFG, w = cfg.w ?? .2 }) {
   const date = slate?.meta?.date;
   let props = []; try { props = buildProps(slate, { calib: true }); } catch { }
-  const FIN = new Map();
-  if (finta?.date === date) for (const l of finta.lines ?? []) if (+l.o > 1) { const k = l.pid + '|' + l.mk; (FIN.get(k) ?? FIN.set(k, []).get(k)).push(l); }
   const NV = new Map();
   if (novig?.date === date) for (const l of novig.lines ?? []) { const k = nn(l.name) + '|' + l.mk; (NV.get(k) ?? NV.set(k, []).get(k)).push(l); }
   const kOk = kalshi?.list?.length && kalshi.date === date && !(kalshi.gen && Math.abs(now - Date.parse(kalshi.gen)) / 36e5 >= ALV.staleH);
@@ -85,11 +83,6 @@ export function scan({ slate, finta, kalshi, novig, now = Date.now(), cfg = CFG,
       // mg = margem (hold) da 99play nessa linha; n = jogos na amostra do jogador
       if (e) { cands.push({ casa: '99play', side: 'o', line: pr.book.line, odd: b9.o, p: e.over.p, q: dv?.pO, mg: dv?.margin }); cands.push({ casa: '99play', side: 'u', line: pr.book.line, odd: b9.u, p: e.under.p, q: dv?.pU, mg: dv?.margin }); }
     }
-    const v10 = (pr.vals ?? []).slice(0, 10);
-    for (const f of FIN.get(pr.p.id + '|' + pr.mk) ?? []) {
-      let p; try { p = evaluate(pr, { line: f.line }, { w }).over.p; } catch { continue; }
-      cands.push({ casa: 'Finta', side: 'o', line: +f.line, odd: +f.o, p, alt: !!f.alt, h10: v10.length ? v10.filter(x => x > f.line).length / v10.length : null });
-    }
     const nvL = NV.get(nn(pr.p.name) + '|' + pr.mk), kk = K?.get(norm(pr.p.name) + '|' + pr.mk);
     for (const c of cands) {
       const ev = c.p * c.odd - 1;
@@ -100,7 +93,6 @@ export function scan({ slate, finta, kalshi, novig, now = Date.now(), cfg = CFG,
         : pr.p.status && pr.p.status !== 'ok' ? 'jogador em dúvida'
         : (pr.ctx?.exp ?? 0) < cfg.expMin ? 'poucos minutos previstos'
         : c.p < cfg.pMin ? 'chance baixa'
-        : c.alt && (c.h10 ?? 0) < .3 ? 'cauda da escada'
         : ev < cfg.min ? 'EV abaixo da regra' : ev > cfg.max ? 'EV alto demais (linha suspeita)'
         : (tip - now) / 6e4 < cfg.leadMin ? 'jogo começando'
         : '';
@@ -213,7 +205,7 @@ export function report({ S, carteira, scans, cfg = CFG, now = Date.now() }) {
     agora: { at: S.at, lidas: S.lidas, quadro: S.quadro, boas: boas.length + boasK.length, comprou: scans.at(-1)?.compradas?.length ?? 0,
       titulo: boas.length + boasK.length ? `${boas.length + boasK.length} ${boas.length + boasK.length > 1 ? 'entradas' : 'entrada'} na mira` : 'Nada que valha a pena agora',
       sub: boas.length || boasK.length ? [boas.length && `${boas.length} pelo Modelo BH, com EV de ${Math.round(boas.at(-1).ev * 100)}% a ${Math.round(boas[0].ev * 100)}%`, boasK.length && `${boasK.length} pela Kalshi`].filter(Boolean).join(' · ')
-        : S.quadro ? `Nenhuma odd passou na regra (EV de ${Math.round(cfg.min * 100)}% ou mais)` : 'Ainda não há linhas da 99play ou da Finta para analisar',
+        : S.quadro ? `Nenhuma odd passou na regra (EV de ${Math.round(cfg.min * 100)}% ou mais)` : 'Ainda não há linhas da 99play para analisar',
       mira: [...boas.slice(0, 10).map(c => ({ ...slim(c), tr: 'bh' })), ...boasK.slice(0, 6).map(c => ({ ...slim(c), tr: 'k' }))], perto: perto.map(slim) },
     trilhas: { bh: trilha('bh'), k: trilha('k') },
     hoje: { varreduras: sc.length, boas: boasHoje.size, compradas: CH.length, ...stats(CH) },
@@ -230,7 +222,7 @@ function main() {
   const dir = join(ROOT, 'data', 'radar'); if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   const carteira = J(join(dir, 'carteira.json'), []), scans = J(join(dir, 'varreduras.json'), []);
   const now = Date.now();
-  const S = scan({ slate, finta: J(join(pub, 'data', 'finta.json')), kalshi: J(join(pub, 'data', 'kalshi.json')), novig: J(join(pub, 'data', 'novig.json')), now });
+  const S = scan({ slate, kalshi: J(join(pub, 'data', 'kalshi.json')), novig: J(join(pub, 'data', 'novig.json')), now });
   const fech = updateClose(carteira, S, now);
   const buys = chooseAll(S, carteira); carteira.push(...buys);
   const liq = settle(carteira, J(join(pub, 'data', 'results.json')));

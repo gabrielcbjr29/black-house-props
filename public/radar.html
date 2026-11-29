@@ -129,7 +129,7 @@
     <div>
       <div class="rd-pills"><span class="pill">Teste</span><span class="live" id="live"><i></i><span>No ar</span></span></div>
       <h1 class="rd-title" id="title">Varrendo…</h1>
-      <p class="rd-sub" id="sub">Analisando as linhas da 99play e da Finta</p>
+      <p class="rd-sub" id="sub">Analisando as linhas da 99play</p>
       <div class="rd-bar"><b id="bar" style="width:0"></b></div>
       <div class="rd-meta" id="meta"></div>
     </div>
@@ -153,7 +153,7 @@
     <section class="panel"><h2><span>Entradas da carteira</span><small id="betS"></small></h2><div id="bets"></div></section>
   </div>
 
-  <p class="note"><b>Como funciona.</b> A cada coleta o radar lê todas as linhas da 99play (mais e menos) e da Finta (só mais) e calcula o EV pela chance do Modelo BH.
+  <p class="note"><b>Como funciona.</b> A cada coleta o radar lê todas as linhas da 99play (mais e menos) e calcula o EV pela chance do Modelo BH.
     São duas trilhas. <b>Modelo BH</b>: chance com peso 0,2 no modelo (o backtest e o Placar da verdade mostraram que a 99play erra menos que o modelo puro) e <b>EV de 6% a 30%</b>. <b>Kalshi perto do jogo</b>: o preço justo é o da Kalshi, só até 2h30 antes (longe do jogo o preço dela fica velho), com <b>EV de 4%+</b>. Odd entre 1,40 e 4,50 e jogador confirmado. A Novig e a Kalshi são a segunda opinião: se uma delas diz que a odd não vale, o radar não entra.
     Travas: 1 entrada por jogador, 3 por jogo, 12 por dia. Stake por <b>Kelly 1/4</b> numa banca de 100u (teto 2u; 1u com odd acima de 3,00).
     Em paralelo, o radar calcula o resultado como se cada entrada fosse de 1u fixa e compara a odd pega com a de fechamento (CLV). <b>É uma carteira de teste: nada é apostado de verdade.</b></p>
@@ -181,7 +181,7 @@ const sg = x => x == null || x === 0 ? '' : x > 0 ? 'pos' : 'neg';
 const hh = iso => new Date(iso).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
 const dd = iso => new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'short', day: '2-digit', month: '2-digit' }).replace(/\./g, '');
 const ago = iso => { const m = Math.round((Date.now() - Date.parse(iso)) / 6e4); return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : `há ${Math.round(m / 60)}h`; };
-const casa = c => c === 'Finta' ? '<span class="cs cfi" title="Finta">F</span>' : '<span class="cs c99" title="99play">99</span>';
+const casa = () => '<span class="cs c99" title="99play">99</span>';
 const side = (s, l, mk) => `${s === 'o' ? 'Mais' : 'Menos'} de ${n1(l)} ${MK[mk] ?? mk}`;
 let R = null, per = 'hoje';
 
@@ -208,7 +208,7 @@ function render() {
   $('#title').textContent = A.titulo; $('#sub').textContent = A.sub;
   $('#bar').style.width = Math.max(4, Math.min(100, 100 - (mins / 60) * 100)) + '%';
   const next = new Date(); next.setMinutes(50, 0, 0); if (next < new Date()) next.setHours(next.getHours() + 1);
-  $('#meta').innerHTML = `<span>Última varredura <b>${ago(A.at)}</b> (${hh(A.at)})</span><span><b>${A.lidas}</b> linhas analisadas</span><span><b>${A.quadro}</b> odds lidas (99play e Finta)</span><span>Próxima por volta das <b>${hh(next.toISOString())}</b></span>`;
+  $('#meta').innerHTML = `<span>Última varredura <b>${ago(A.at)}</b> (${hh(A.at)})</span><span><b>${A.lidas}</b> linhas analisadas</span><span><b>${A.quadro}</b> odds lidas da 99play</span><span>Próxima por volta das <b>${hh(next.toISOString())}</b></span>`;
   blips(A);
   const P = R.periodos?.[per] ?? {}, H = R.hoje ?? {};
   $('#kpis').innerHTML = [
@@ -221,10 +221,10 @@ function render() {
   ].join('');
   const list = (R.carteira ?? []).filter(x => per === 'hoje' ? x.date === R.date : per === 'd7' ? Date.parse(x.date) >= Date.now() - 7 * 864e5 : true);
   const cs = {}; for (const x of list) cs[x.casa] = (cs[x.casa] ?? 0) + 1;
-  $('#casas').innerHTML = ['99play', 'Finta'].map(c => `<span class="casa">${casa(c)}${c} <b>${cs[c] ?? 0}</b> ${cs[c] === 1 ? 'entrada' : 'entradas'}</span>`).join('');
+  $('#casas').innerHTML = ['99play'].map(c => `<span class="casa">${casa(c)}${c} <b>${cs[c] ?? 0}</b> ${cs[c] === 1 ? 'entrada' : 'entradas'}</span>`).join('');
   // as duas trilhas, cada uma com o próprio placar
   const TR = R.trilhas ?? {};
-  $('#trilhas').innerHTML = [['bh', 'Modelo BH', 'peso 0,2 no modelo · EV 6%+ · 99play e Finta'], ['k', 'Kalshi perto do jogo', 'preço justo da Kalshi · até 2h30 antes · EV 4%+']].map(([k, nm, d]) => { const T = TR[k]?.[per] ?? {};
+  $('#trilhas').innerHTML = [['bh', 'Modelo BH', 'peso 0,2 no modelo · EV 6%+ · 99play'], ['k', 'Kalshi perto do jogo', 'preço justo da Kalshi · até 2h30 antes · EV 4%+']].map(([k, nm, d]) => { const T = TR[k]?.[per] ?? {};
     return `<div class="tri"><h3><span class="trk ${k}">${k === 'k' ? 'Kalshi' : 'BH'}</span>${nm}</h3><p>${d}</p><p><b>${T.n ?? 0}</b> entradas · ${T.green ?? 0}G ${T.red ?? 0}R · Kelly <b class="${sg(T.lucro)}">${T.liquidadas ? uu(T.lucro) : '—'}</b> · 1u <b class="${sg(T.lucro1)}">${T.liquidadas ? uu(T.lucro1) : '—'}</b>${T.nClv ? ` · CLV ${pp(T.clv)}` : ''}</p></div>`; }).join('');
   $('#trilhas').hidden = !R.trilhas;
   // na mira (ou o que ficou mais perto)
