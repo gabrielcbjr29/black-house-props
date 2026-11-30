@@ -15,7 +15,7 @@ const require = createRequire(import.meta.url);
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const OUT = process.argv[2] || join(ROOT, '..', 'qa-out');
 const PAGES = [
-  ['index.html', 'Props'], ['jogador.html', 'Jogador'], ['matriz.html', 'Matriz'], ['radar.html', 'Radar'], ['resultados.html', 'Resultados'],
+  ['index.html', 'Props'], ['index.html#jogos', 'Jogos'], ['index.html#tendencias', 'Tendências'], ['jogador.html', 'Jogador'], ['matriz.html', 'Matriz'], ['radar.html', 'Radar'], ['resultados.html', 'Resultados'],
 ];
 const VIEWS = [['celular', { width: 390, height: 844 }], ['computador', { width: 1366, height: 900 }]];
 // fotos tela a tela, rolando a página como no aparelho (a foto da página inteira de uma vez abre a gaveta de filtros e
@@ -118,7 +118,7 @@ async function main() {
     for (let i = 0; i < TELAS[vista] && i * vp.height < h; i++) {
       await page.evaluate(y => window.scrollTo(0, y), i * vp.height); await page.waitForTimeout(400);
       const shot = await page.screenshot({ type: 'jpeg', quality: 72 });
-      const img = `${file.replace('.html', '')}-${vista}-${i + 1}.jpg`;
+      const img = `${file.replace('.html', '').replace('#', '-')}-${vista}-${i + 1}.jpg`;
       await writeFile(join(OUT, img), shot); shots.push({ img, b64: shot.toString('base64') });
     }
     res.push({ file, nome, vista, ms, altura: h, imgs: shots.map(x => x.img), erros: [...new Set(erros)], faltou: [...new Set(faltou)], ax, b64: shots.map(x => x.b64) });
@@ -142,7 +142,7 @@ function report(res) {
   const count = imp => res.reduce((a, r) => a + r.ax.filter(v => v.impact === imp).reduce((s, v) => s + v.nodes.length, 0), 0);
   const erros = res.reduce((a, r) => a + r.erros.length + r.faltou.length, 0);
   const sec = r => `
-  <section class="pg" id="${r.file}-${r.vista}">
+  <section class="pg" id="${r.file.replace('#', '-')}-${r.vista}">
     <header><h2>${esc(r.nome)} <small>${r.vista} · ${r.ms} ms · ${r.ax.length ? `${r.ax.reduce((a, v) => a + v.nodes.length, 0)} pontos marcados` : 'sem problema de acessibilidade'}</small></h2></header>
     <div class="grid ${r.vista}">
       <figure><div class="telas">${r.b64.map((b, i) => `<img loading="lazy" src="data:image/jpeg;base64,${b}" alt="${esc(r.nome)} no ${r.vista}, tela ${i + 1}, com os problemas marcados">`).join('')}</div><figcaption>${r.b64.length} ${r.b64.length === 1 ? 'tela' : 'telas'}, rolando de cima para baixo (página com ${r.altura} px). Contorno = onde está o problema; o número é o da lista.</figcaption></figure>
@@ -181,7 +181,7 @@ details summary{cursor:pointer;color:var(--mut);font-size:13px}code{font-size:12
 <table><thead><tr><th>Problema</th><th>Peso</th><th>Lugares</th><th>Onde aparece</th></tr></thead><tbody>
 ${TOT.map(t => `<tr><td><b>${esc(name(t))}</b><br><span class="why">${esc(why(t))}</span></td><td>${pill(t.impact)}</td><td>${t.n}</td><td>${esc([...t.pages].join(', '))}</td></tr>`).join('') || '<tr><td colspan="4">Nenhum problema encontrado.</td></tr>'}
 </tbody></table>
-<nav class="jump">${res.map(r => `<a href="#${r.file}-${r.vista}">${esc(r.nome)} · ${r.vista}</a>`).join('')}</nav>
+<nav class="jump">${res.map(r => `<a href="#${r.file.replace('#', '-')}-${r.vista}">${esc(r.nome)} · ${r.vista}</a>`).join('')}</nav>
 ${res.map(sec).join('')}
 <p class="sub">O axe pega ~30–40% dos problemas de acessibilidade (o resto precisa de teste com leitor de tela e teclado). Fotos sem foto de jogador e sem logo de time, como o app.</p>
 </main></body></html>`;

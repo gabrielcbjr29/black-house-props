@@ -62,6 +62,10 @@
 .jg-rd b { color: var(--ink); } .jg-rd.g { border-left-color: var(--gold); } .jg-rd.r { border-left-color: var(--bad); }
 .jg-vazio { padding: 40px 16px; text-align: center; color: var(--muted); }
 .jg button:focus-visible, .jg a:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.q3 { position: relative; height: clamp(280px, 46vw, 420px); border-radius: 18px; overflow: hidden; background: radial-gradient(120% 80% at 50% 0%, #0E2318, #050605 70%); }
+.q3 .c3d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.q3-dica { position: absolute; right: 12px; bottom: 10px; z-index: 1; font-size: 12px; color: #9AA39D; background: rgba(5,6,5,.7); padding: 4px 9px; border-radius: 99px; pointer-events: none; }
+.jg-3d .jg-leg { margin-top: 10px; }
 </style>
 </head>
 <body>
@@ -113,7 +117,7 @@ const conta = arr => { const m = {}; arr.forEach(k => m[k] = (m[k] || 0) + 1); r
 const ler = k => { try { return localStorage.getItem(k); } catch { return null; } };
 const gravar = (k, v) => { try { localStorage.setItem(k, v); } catch { } };
 
-let IDX = null, T = null, PJ = null, ROT = null, CASA = {}, PV = null, SL = null;
+let IDX = null, T = null, PJ = null, ROT = null, CASA = {}, PV = null, SL = null, Q3 = null;
 const MKC = { pts: 'PTS', tpm: '3PM', reb: 'REB', ast: 'AST' };
 const casaDe = () => { const mk = S.m === 'combo' ? S.combo : MKC[S.m]; const v = CASA[S.p + '|' + mk]; return v == null ? null : v; };
 const CACHE = {};
@@ -200,6 +204,7 @@ function render() {
    <div class="jg-kpi"><b id="kAc" style="color:${acima / n >= .6 ? 'var(--green)' : acima / n <= .4 ? 'var(--bad)' : 'inherit'}">${acima}/${n}</b><small id="kAcS">acima · últ. ${u10.length}: ${ult10}/${u10.length}</small></div></div>
    ${NIV ? `<p class="jg-niv" title="Jogos desta temporada pela defesa do adversário contra a posição dele">Contra defesas: <span id="kNiv">${nivTxt(NIV, vals, L)}</span></p>` : ''}</div>
   <div class="jg-grid">
+   <div class="jg-card jg-full jg-3d"><h2 id="t3d">Quadra 3D</h2><p class="sub" id="s3d"></p><div class="q3" id="q3"><span class="q3-dica" aria-hidden="true">arraste para girar</span></div><div class="jg-leg" id="l3d"></div></div>
    <div class="jg-card jg-full"><h2>Prancheta</h2><p class="sub">De onde vêm os números dele. As zonas acendem pelo volume, o último jogo pulsa e o Rever refaz o jogo lance por lance.</p><div id="pv"></div></div>
    <div class="jg-card jg-full"><h2>Linha viva</h2><p class="sub">${esc(nomeM)} jogo a jogo. Arraste a linha dourada, use as setas ou toque na escada.</p><div id="lv"></div></div>
    <div class="jg-card"><h2 id="t1"></h2><p class="sub" id="s1"></p><div id="c1"></div></div>
@@ -299,6 +304,16 @@ function render() {
   if (mk === 'ast') $('#t2').closest('.jg-card').remove();
   const JV = J.map(r => ({ g: r.g, d: jogo(r.g)[1], opp: jogo(r.g)[2], v: vOf(r), reb: r.reb, ast: r.ast, pts: r.pts }));
   PV?.parar();
+  // 30/11 (opção A aprovada pelo dono): o mapa do mercado em colunas 3D; verde alto = cesta (3 pontos mais alto), disco vermelho = erro
+  Q3?.then(c => c?.parar());
+  { const m3 = mk === 'combo' ? (S.combo === 'PA' ? 'ast' : S.combo === 'RA' ? 'reb' : 'pts') : mk;
+    const C3 = { pts: ['Arremessos em 3D', `${sh.length} arremessos de quadra na temporada. Coluna verde = cesta (a de 3 pontos é mais alta); disco vermelho = erro.`, sh.map(r => ({ x: r[0], y: r[1], ok: !!r[2], h: r[3] === 3 ? 4.2 : 2.6 })), [['#2DB46E', 'Cesta'], ['#7A2A24', 'Erro']]],
+      tpm: ['Bolas de 3 em 3D', `${sh.filter(r => r[3] === 3).length} tentativas de 3 na temporada. Coluna = cesta; disco = erro.`, sh.filter(r => r[3] === 3).map(r => ({ x: r[0], y: r[1], ok: !!r[2], h: 4.2 })), [['#2DB46E', 'Cesta de 3'], ['#7A2A24', 'Erro']]],
+      reb: ['Rebotes em 3D', `${rb.length} rebotes na temporada, no ponto de onde saiu o arremesso errado. Coluna alta = rebote ofensivo.`, rb.map(r => ({ x: r[0], y: r[1], ok: true, h: r[2] ? 3.8 : 2.2 })), [['#2DB46E', 'Rebote (alto = ofensivo)']]],
+      ast: ['Assistências em 3D', `${ps.length} cestas dos colegas com passe dele, no ponto do arremesso. Coluna alta = cesta de 3.`, ps.map(r => ({ x: r[0], y: r[1], ok: true, h: r[2] === 3 ? 4.2 : 2.6 })), [['#2DB46E', 'Cesta do colega com passe dele']]] }[m3];
+    $('#t3d').textContent = C3[0]; $('#s3d').textContent = C3[1]; $('#l3d').innerHTML = C3[3].map(([c, t]) => `<span><i style="background:${c}"></i>${esc(t)}</span>`).join('');
+    Q3 = C3[2].length ? import('./cenas3d.js').then(m => m.montaArremessos($('#q3'), C3[2].filter(q => noCampo(q.x, q.y)))).catch(() => null) : null;
+    if (!C3[2].length) $('#t3d').closest('.jg-card').remove(); }
   PV = prancheta($('#pv'), { T, P, nome, jogos: JV, linha: L, nomeMercado: nomeM, camada: { pts: 'shots', tpm: 'tres', reb: 'reb', ast: 'ast' }[mk] || (S.combo === 'PA' ? 'ast' : 'reb') });
   linhaViva($('#lv'), { jogos: JV, linha: L, casa: casaDe(), nome: nomeM, onLinha: l => {
     S.linha = l; const ac = vals.filter(v => v > l).length, u = vals.slice(-10), ac10 = u.filter(v => v > l).length;

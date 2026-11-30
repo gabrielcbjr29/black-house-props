@@ -677,6 +677,7 @@ function rankItem(i, pr, s, right, sub) {
 function bestRows() { return PROPS.map(pr => { const e = EVAL[pr.id]; return { pr, e, s: e[e.best] }; }); }
 function byPlayerBest(list, n) { const seen = new Set(), out = []; for (const x of list) { if (seen.has(x.pr.p.id)) continue; seen.add(x.pr.p.id); out.push(x); if (out.length >= n) break; } return out; }
 function topPicks(n = 10) { return byPlayerBest(bestRows().filter(x => GRADE_ORDER[x.s.grade] >= 3 && inOddRange(oddForRange(x.s))).sort((a, b) => score(b) - score(a)), n); }
+let TRBG = null;
 function renderTrends() {
   const best = bestRows();
   const sideTxt = x => `${sideLb(x.s.side).toLowerCase()} ${fmt(x.e.line)} ${MARKETS[x.pr.mk].lb.toLowerCase()}`;
@@ -690,22 +691,50 @@ function renderTrends() {
   const leaders = Object.keys(MARKETS).map(mk => best.filter(x => x.pr.mk === mk).sort((a, b) => score(b) - score(a))[0]).filter(Boolean);
   const empty = t => `<div class="empty-s">${t}</div>`;
   const lay = layups(20), rad = radar(10);
+  // 30/11 (opção C aprovada pelo dono): Escada segura e Em sequência viram figurinhas nas cores do time
+  const ringW = p => { const R = 40, C = 2 * Math.PI * R; return `<span class="fig-ring" aria-hidden="true"><svg viewBox="0 0 96 96"><circle cx="48" cy="48" r="${R}" fill="none" stroke="rgba(0,0,0,.35)" stroke-width="9"/><circle cx="48" cy="48" r="${R}" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - p)).toFixed(1)}" transform="rotate(-90 48 48)"/></svg><b>${pct(p)}</b></span>`; };
+  const faixa = (vals, ok) => `<span class="fig-seq" aria-hidden="true">${vals.slice(0, 10).map(v => `<i class="${ok(v) ? '' : 'x'}"></i>`).join('')}</span>`;
+  const figura = x => `<button type="button" class="fig" data-open="${x.pr.id}" data-side="over" style="--ca:${teamCol(x.pr.p.team)}"><span class="fig-num" aria-hidden="true">${esc(x.pr.p.num ?? '')}</span>
+    <span class="fig-pill">${esc(x.pr.p.team)} ${esc(matchLabel(x.pr))} · ${brTime(x.pr.game.timeUTC)}</span><span class="fig-nm">${esc(x.pr.p.name)}</span><span class="fig-mk">${x.r.t} ou mais ${MARKETS[x.pr.mk].lb.toLowerCase()}</span>
+    <span class="fig-mid">${ringW(x.r.p)}<span class="fig-kv"><span>últimos 10 <b>${x.r.L10[0]}/${x.r.L10[1]}</b></span><span>últimos 20 <b>${x.r.L20[0]}/${x.r.L20[1]}</b></span><span>odd justa <b>@${fmt(x.r.fair, 2)}</b></span></span></span>
+    ${faixa(x.pr.vals, v => v >= x.r.t)}</button>`;
+  const seqCard = x => `<button type="button" class="fig fig-l" data-open="${x.pr.id}" data-side="${x.s.side}" style="--ca:${teamCol(x.pr.p.team)}"><span class="fig-l-t"><span class="fig-nm">${esc(x.pr.p.name)}</span><span class="fig-mk">${sideTxt(x)} · chance ${pct(x.s.p)}</span>${faixa(x.pr.vals, v => x.s.side === 'over' ? v > x.e.line : v < x.e.line)}</span><span class="fig-pill">${x.s.streak} seguidos</span></button>`;
   $('#trends').innerHTML = `
-  <section class="panel half"><h2>Escada segura <small>“X ou mais” com chance 80%+ e histórico firme</small>${help('escada')}</h2><div class="rank">${lay.length ? lay.map((x, i) => rankItem(i, x.pr, x.pr ? EVAL[x.pr.id].over : null, `${pct(x.r.p)}<small>justa ${fmt(x.r.fair, 2)}</small>`, `${x.r.t}+ ${MARKETS[x.pr.mk].lb.toLowerCase()}, L10 ${x.r.L10[0]}/${x.r.L10[1]}, L20 ${x.r.L20[0]}/${x.r.L20[1]}`)).join('') : empty('Nenhum degrau passa no critério hoje.')}</div></section>
+  <section class="panel tr-album"><div class="tr-bg" id="trBg" aria-hidden="true"></div><div class="tr-in">
+    <h2>Escada segura <small>“X ou mais” com chance 80%+ e histórico firme · arraste para o lado</small>${help('escada')}</h2>
+    ${lay.length ? `<div class="fig-deck" role="list">${lay.map(x => `<div role="listitem">${figura(x)}</div>`).join('')}</div>` : empty('Nenhum degrau passa no critério hoje.')}
+    <h2 class="tr-sub">Em sequência <small>bateram a linha nos últimos jogos seguidos · branco na faixa = bateu</small></h2>
+    ${streaks.length ? `<div class="fig-lst">${streaks.map(seqCard).join('')}</div>` : empty('Nenhuma sequência de 5+ jogos hoje.')}</div></section>
   <section class="panel half"><h2>Radar de divergência <small>casa pagando acima do consenso das outras</small>${help('radar')}</h2><div class="rank">${rad.length ? rad.map((x, i) => rankItem(i, x.pr, EVAL[x.pr.id][x.d.side], `${sgnPct(x.d.edge)}<small>${esc(x.d.book)} ${fmt(x.d.odd, 2)}, justa ${fmt(x.d.fairOdd, 2)}</small>`, `${sideLb(x.d.side).toLowerCase()} ${fmt(x.pr.book.line)} ${MARKETS[x.pr.mk].lb.toLowerCase()}, ${x.d.n} casas no consenso`)).join('') : empty('Nenhuma casa fora do consenso agora (precisa de 3+ casas por linha).')}</div></section>
   <section class="panel half"><h2>Top 10 do dia <small>melhor linha de cada jogador, nota A ou A+</small><span class="grow"></span>${top.length ? '<button class="btn sm" data-daycard>Gerar card do dia</button>' : ''}</h2><div class="rank">${top.length ? top.map((x, i) => rankItem(i, x.pr, x.s, `${pct(x.s.p)}<small>${x.s.ev != null ? 'EV ' + sgnPct(x.s.ev) + (stakeU(x.s) ? ', ' + uFmt(stakeU(x.s)) : '') : 'nota ' + x.s.grade}</small>`, sideTxt(x))).join('') : empty('Nenhuma linha com nota A hoje.')}</div></section>
   <section class="panel half"><h2>Mercado se mexendo <small>linha/odd andou desde a abertura</small></h2><div class="rank">${steam.length ? steam.map((x, i) => rankItem(i, x.pr, x.s, `${fmt(x.pr.mkt.openLine)}→${fmt(x.pr.book.line)}<small>${pct(x.pr.mkt.openP)}→${pct(x.pr.mkt.pO)} mais</small>`, sideTxt(x))).join('') : empty('Sem movimento relevante (precisa de odds de pelo menos duas coletas no dia).')}</div></section>
-  <section class="panel half"><h2>Em sequência <small>bateram a linha nos últimos jogos seguidos</small></h2><div class="rank">${streaks.length ? streaks.map((x, i) => rankItem(i, x.pr, x.s, `${x.s.streak} seguidos<small>chance ${pct(x.s.p)}</small>`, sideTxt(x))).join('') : empty('Nenhuma sequência de 5+ jogos hoje.')}</div></section>
   <section class="panel half"><h2>Ganham espaço <small>com desfalques do time</small></h2><div class="rank">${room.length ? room.map((pr, i) => rankItem(i, pr, null, `${pr.ctx.extra >= 0 ? '+' : ''}${fmt(pr.ctx.extra)} min<small>${pr.ctx.wo?.active ? pr.ctx.wo.n + ' jogos sem ' + lastName(pr.ctx.wo.q.name) : 'uso ×' + fmt(pr.ctx.usage, 2)}</small>`, pr.ctx.out.map(q => q.name).join(', ') + ' fora')).join('') : empty('Nenhum desfalque relevante hoje.')}</div></section>
   <section class="panel third"><h2>Melhores matchups <small>defesas que mais cedem</small></h2><div class="rank">${mu.length ? mu.map((x, i) => rankItem(i, x.pr, x.s, `DEF ${x.pr.rank.rank}º<small>${STATLB[x.pr.rank.k] || ''}</small>`, `${matchLabel(x.pr)}, ${MARKETS[x.pr.mk].lb.toLowerCase()} proj. ${fmt(x.pr.proj)}`)).join('') : empty('Sem matchups extremos hoje.')}</div></section>
   <section class="panel third"><h2>Minutos em alta <small>últimos 5 × últimos 20</small></h2><div class="rank">${mins.length ? mins.map((pr, i) => rankItem(i, pr, null, `+${fmt(pr.ctx.m5 - pr.ctx.m20)} min<small>${fmt(pr.ctx.m5, 0)} nos últimos 5</small>`, `${POSLB[pr.p.pos]}, ${matchLabel(pr)}`)).join('') : empty('Ninguém com salto de minutos.')}</div></section>
   <section class="panel third"><h2>Quinteto <small>mudanças no time titular</small></h2><div class="rank">${(() => { const ch = players.filter(pr => pr.ctx.role); return ch.length ? ch.map((pr, i) => rankItem(i, pr, null, `${fmt(pr.ctx.exp, 0)} min<small>${pr.ctx.role === 'up' ? 'vira titular' : 'vai ao banco'}</small>`, `${POSLB[pr.p.pos]}, ${pr.p.lineup?.confirmed ? 'confirmado' : 'previsto'}`)).join('') : empty('Sem mudança de quinteto (ou quintetos ainda não divulgados).'); })()}</div></section>
   <section class="panel"><h2>Líder por mercado <small>melhor linha do dia em cada um dos ${Object.keys(MARKETS).length - OFF_MK.size} mercados</small></h2><div class="leaders">${leaders.map(x => `<button data-open="${x.pr.id}" data-side="${x.s.side}"><small>${MARKETS[x.pr.mk].lb}</small><b>${esc(x.pr.p.name)}</b><span>${sideLb(x.s.side).toLowerCase()} ${fmt(x.e.line)}, ${pct(x.s.p)}, ${gradeChip(x.s.grade)}</span></button>`).join('')}</div></section>`;
+  TRBG?.then(c => c?.parar()); const cores = [...new Set([...lay.map(x => teamCol(x.pr.p.team)), ...streaks.map(x => teamCol(x.pr.p.team))])];
+  TRBG = cores.length ? import('./cenas3d.js').then(m => m.montaAlbum($('#trBg'), cores)).catch(() => null) : null;
 }
 
 /* ---------------- JOGOS ---------------- */
+// 30/11 (opção A aprovada pelo dono): quadra 3D no topo pintada com as cores dos dois times do jogo escolhido
+let JG3 = null, JG3p = null, JGsel = null;
+const ringP = (p, size = 40) => { const R = 15, C = 2 * Math.PI * R; return `<svg class="ringp" viewBox="0 0 40 40" width="${size}" height="${size}" aria-hidden="true"><circle cx="20" cy="20" r="${R}" fill="none" stroke="var(--line)" stroke-width="4.5"/><circle cx="20" cy="20" r="${R}" fill="none" stroke="var(--green)" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - p)).toFixed(1)}" transform="rotate(-90 20 20)"/><text x="20" y="24" text-anchor="middle" font-size="10.5" font-weight="800" fill="currentColor">${Math.round(p * 100)}%</text></svg>`; };
+function jogoSel(g, rolar) {
+  JGsel = g.id; const nm = t => TEAM_INFO[t]?.[0] || t;
+  $('#jgT').textContent = `${nm(g.away)} × ${nm(g.home)}`; $('#jgK').textContent = `${brTime(g.timeUTC)} · ${SLATE.games.length} ${SLATE.games.length === 1 ? 'jogo' : 'jogos'} hoje`;
+  $('#jgHero').style.setProperty('--ca', teamCol(g.away)); $('#jgHero').style.setProperty('--ch', teamCol(g.home));
+  $$('#jgChips .jgh-chip').forEach(c => c.setAttribute('aria-pressed', c.dataset.jg === g.id));
+  if (JG3) JG3.setGame(teamCol(g.away), teamCol(g.home));
+  else if (!JG3p) JG3p = import('./cenas3d.js').then(m => m.montaJogos($('#jgHero'), teamCol(g.away), teamCol(g.home))).then(c => { JG3 = c; const s = SLATE.games.find(x => x.id === JGsel); if (c && s) c.setGame(teamCol(s.away), teamCol(s.home)); }).catch(() => { });
+  if (rolar) document.getElementById('g-' + g.id)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+}
 function renderGames() {
-  if (!SLATE.games.length) { $('#gamesGrid').innerHTML = '<div class="panel empty"><h3>Sem jogos nesta data</h3></div>'; return; }
+  if (!SLATE.games.length) { $('#gamesGrid').innerHTML = '<div class="panel empty"><h3>Sem jogos nesta data</h3></div>'; $('#jgHero').hidden = true; return; }
+  $('#jgHero').hidden = false;
+  $('#jgChips').innerHTML = SLATE.games.map(g => `<button type="button" class="jgh-chip" data-jg="${g.id}" aria-pressed="false"><b>${brTime(g.timeUTC)}</b><span>${esc(g.away)} × ${esc(g.home)}</span></button>`).join('');
+  jogoSel(SLATE.games.find(g => g.id === JGsel) || SLATE.games[0], false);
   $('#gamesGrid').innerHTML = SLATE.games.map(g => {
     const inRot = SLATE.players.filter(p => (p.team === g.home || p.team === g.away) && p.status !== 'ok');
     const names = new Set(inRot.map(p => p.name.toLowerCase()));
@@ -716,7 +745,7 @@ function renderGames() {
     const pace = tp && ap ? (tp + ap) / 2 : null;
     const paceLb = pace == null ? '—' : pace >= lp + 1.5 ? 'Alto' : pace <= lp - 1.5 ? 'Lento' : 'Médio';
     const mv = (a, b) => a != null && b != null && a !== b ? `<small class="mv">abriu ${fmt(a)}</small>` : '';
-    return `<article class="panel gcard" style="--ca:${teamCol(g.away)};--ch:${teamCol(g.home)}">
+    return `<article class="panel gcard" id="g-${g.id}" style="--ca:${teamCol(g.away)};--ch:${teamCol(g.home)}">
       <div class="gteams">
         <div class="gteam">${badge(g.away)}<span>${esc(TEAM_INFO[g.away]?.[0] || g.away)}</span><small>Visitante${g.b2b.includes(g.away) ? ', B2B' : ''}</small></div>
         <div class="gmid"><div class="t">${brTime(g.timeUTC)}</div><small>horário de Brasília</small></div>
@@ -727,7 +756,7 @@ function renderGames() {
         ${quemGanha(g.away)}${quemGanha(g.home)}
         ${g.b2b.length ? `<div><span class="tag warn">Back-to-back</span><span class="muted">${g.b2b.join(', ')} jogou ontem</span></div>` : ''}
         ${Math.abs(g.spread ?? 0) >= 10 ? `<div><span class="tag warn">Risco de lavada</span><span class="muted">titulares podem sair cedo</span></div>` : ''}</div></div>
-      <div class="gsec"><h4>Melhores linhas do jogo</h4><div class="toplist">${top.length ? top.map(({ pr, e, s }) => `<button data-open="${pr.id}" data-side="${s.side}">${gradeChip(s.grade)}<span class="grow"><b>${esc(pr.p.name)}</b>, ${sideLb(s.side).toLowerCase()} ${fmt(e.line)} ${MARKETS[pr.mk].lb.toLowerCase()}</span><span class="num">${pct(s.p)}</span></button>`).join('') : '<span class="muted">Nenhuma linha A ou A+ neste jogo</span>'}</div></div>
+      <div class="gsec"><h4>Melhores linhas do jogo</h4><div class="toplist">${top.length ? top.map(({ pr, e, s }) => `<button data-open="${pr.id}" data-side="${s.side}">${ringP(s.p)}<span class="grow"><b>${esc(pr.p.name)}</b><small>${sideLb(s.side).toLowerCase()} ${fmt(e.line)} ${MARKETS[pr.mk].lb.toLowerCase()}</small></span>${gradeChip(s.grade)}</button>`).join('') : '<span class="muted">Nenhuma linha A ou A+ neste jogo</span>'}</div></div>
       <button class="btn" data-game="${g.id}">Ver todas as props deste jogo</button>
     </article>`;
   }).join('');
@@ -1402,6 +1431,11 @@ function route() {
 function bind() {
   const toggleArr = (key, v) => { const a = F[key].slice(); const i = a.indexOf(v); i >= 0 ? a.splice(i, 1) : a.push(v); setF({ [key]: a }); };
   $('#fGames').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) toggleArr('games', b.dataset.v); });
+  { const tr = $('#trends'), calmo = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+    tr.addEventListener('pointermove', e => { const c = e.target.closest('.fig'); if (!c || calmo() || e.pointerType === 'touch') return; const r = c.getBoundingClientRect(), px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
+      c.style.setProperty('--ry', ((px - .5) * 14).toFixed(1) + 'deg'); c.style.setProperty('--rx', ((.5 - py) * 10).toFixed(1) + 'deg'); c.style.setProperty('--mx', (px * 100).toFixed(0) + '%'); c.style.setProperty('--my', (py * 100).toFixed(0) + '%'); });
+    tr.addEventListener('pointerout', e => { const c = e.target.closest('.fig'); if (c && !c.contains(e.relatedTarget)) { c.style.removeProperty('--rx'); c.style.removeProperty('--ry'); } }); }
+  $('#jgChips').addEventListener('click', e => { const b = e.target.closest('[data-jg]'); const g = b && SLATE?.games.find(x => x.id === b.dataset.jg); if (g) jogoSel(g, true); });
   $('#fMarkets').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return; if (b.dataset.grp) toggleArr('groups', b.dataset.grp); else toggleArr('markets', b.dataset.v); });
   $('#fPos').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) toggleArr('pos', b.dataset.v); });
   const seg = (sel, key) => $(sel).addEventListener('click', e => { const b = e.target.closest('button'); if (b) setF({ [key]: b.dataset.v }, key === 'view'); });
