@@ -20,3 +20,14 @@ test('Golazo × 99play: estratégia pega EV positivo da 99play pelo preço justo
   const P = st.picks.filter(p => p.strategy_id === 'golazo-valor');
   assert.deepEqual(P.map(p => [p.pid, p.mk, p.odd, p.edge, p.odd_src]), [['1', 'PTS', 2.1, .05, '99play']]);
 });
+test('Golazo × Kalshi (29/11): sem 99play, a estratégia pega a odd da Golazo com EV pelo preço justo, uma por jogador', () => {
+  const gk = [
+    { id: '1', n: 'A', t: 'AAA', o: 'BBB', g: 'g1', m: 'PTS', s: 'o', l: 20.5, og: 2.1, lq: 50, pf: .52, fs: 'K', ek: .092, sq: [22, 19] },
+    { id: '1', n: 'A', t: 'AAA', o: 'BBB', g: 'g1', m: 'REB', s: 'u', l: 6.5, og: 2.0, lq: 20, pf: .53, fs: 'K', ek: .06 },
+    { id: '2', n: 'B', t: 'AAA', o: 'BBB', g: 'g1', m: 'AST', s: 'o', l: 4.5, og: 3.4, lq: 10, pf: .33, fs: 'N', ek: .12 },
+  ];
+  const st = pickStrategies({ date: 'd', gen: 'g', rows: [], trend: [], gk }, []);
+  const P = st.picks.filter(p => p.strategy_id === 'golazo-kalshi');
+  assert.deepEqual(P.map(p => [p.pid, p.mk, p.odd, p.edge, p.odd_src, p.p]), [['1', 'PTS', 2.1, .092, 'Golazo', .52]]);
+  assert.equal(pickStrategies({ date: 'd', gen: 'g', rows: [], trend: [] }, []).picks.filter(p => p.strategy_id === 'golazo-kalshi').length, 0);
+});

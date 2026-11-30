@@ -71,7 +71,7 @@ const TG = async (m: string, body: any) => {
 type Row = { id: string; n: string; t: string; o: string; home: boolean; g: string; h: string; m: string; s: 'o' | 'u'; l: number; p: number; q: number | null; d: number | null; b: string | null; k: number; e: number | null; gr: string; l10: [number, number] | null; l20: [number, number] | null; ss?: [number, number] | null; hh?: [number, number] | null; dv?: { r: number; of: number; ps: string; k: string } | null; pj: number; st: string; rl: string | null; nt?: number; sc: number; wy?: string[]; wn?: string[]; cd?: number; mb?: number; mn?: number; l5?: [number, number] | null; sk?: number; ed?: number; tp?: [number, number] | null; wo?: { q: string; h: [number, number]; a: number; x: number } | null; c9?: number; rf?: number; sq?: number[]; kp?: number; mv?: [number, number, string]; tr?: number; dn?: [number, number][]; og?: number; gq?: number; pg?: number; o9?: number; pz?: number; zs?: string; ez?: number; fc?: number };
 type MStat = [number, number, number[], number | null];
 type MPlayer = { n: string; t: string; o: string; home: boolean; h: string; g: string; st: string; gp: number; s: Record<string, MStat>; h2h: Record<string, number>[] };
-type Data = { date: string; gen: string; demo: boolean; w: number; mdl?: Record<string, MPlayer>; games: { id: string; a: string; h: string; t: string; utc?: string; sp: number | null; to: number | null; lv?: number | null }[]; injuries: { n: string; t: string; st: string; no: string }[]; rows: Row[]; trend?: Row[]; gz?: Gz[]; gzg?: string };
+type Data = { date: string; gen: string; demo: boolean; w: number; mdl?: Record<string, MPlayer>; games: { id: string; a: string; h: string; t: string; utc?: string; sp: number | null; to: number | null; lv?: number | null }[]; injuries: { n: string; t: string; st: string; no: string }[]; rows: Row[]; trend?: Row[]; gz?: Gz[]; gzg?: string; gk?: { id: string; n: string; t: string; o: string; m: string; s: 'o' | 'u'; l: number; og: number; lq: number | null; pf: number; fs: 'K' | 'N'; ek: number }[] };
 
 let CACHE: { at: number; data: Data } | null = null;
 // placar da verdade (scripts/auditoria.mjs → public/data/auditoria.json): só medição, alimenta o selo dos cards e o /placar
@@ -1499,6 +1499,14 @@ async function answer(text: string, chatId: number, page = 1): Promise<Out> {
   // (exchange, sem margem); "paga mais" = a Golazo paga mais que a 99play (e o EV dela pelo preço da Kalshi/Novig, quando há)
   if (cmd === 'golazo') {
     const G = d.gz ?? [], modo = (rest[0] ?? '').toLowerCase();
+    // 29/11: dia sem coleta da 99play: a Golazo contra a Kalshi (ou a Novig)
+    if (d.gk && modo !== 'mais') {
+      const K = d.gk.filter(x => x.pf >= .3 && x.pf <= .75 && x.og >= 1.5 && x.og <= 3);
+      const txt = `<b>🟢 GOLAZO × KALSHI</b> <i>(sem coleta da 99play hoje)</i>\n<i>${K.length} linhas com valor · leitura da Golazo ${d.gzg ? hourBR(d.gzg) : '—'}</i>\n\n`
+        + (K.length ? K.slice(0, 15).map((x, i) => `<b>${i + 1}. ${esc(x.n)}</b> · ${esc(MK[x.m] ?? x.m)} ${x.s === 'o' ? 'mais de' : 'menos de'} ${String(x.l).replace('.', ',')}\n   Golazo <code>@${n2(x.og)}</code>${x.lq ? ` (${x.lq})` : ''} · justo ${pc(x.pf)} pela ${x.fs === 'K' ? 'Kalshi' : 'Novig'} · EV <b>+${(x.ek * 100).toFixed(1).replace('.', ',')}%</b>`).join('\n\n') : 'Nenhuma linha da Golazo com EV de 3%+ pela Kalshi/Novig agora.')
+        + `\n\n<i>Preço justo de fora na mesma linha (Kalshi; sem ela, Novig até 1 ponto). Chance 30–75%, odd 1,50–3,00. Exchange pode cobrar comissão no lucro.</i>` + FOOT;
+      return { text: txt, kb: { inline_keyboard: [HOME] } };
+    }
     if (!G.length) return { text: `🟢 <b>GOLAZO × 99PLAY</b>\n\n${d.gzg ? 'Nenhuma linha da 99play bate com a Golazo agora.' : 'Ainda sem leitura da Golazo hoje (a coleta lê de 30 em 30 min).'}`, kb: { inline_keyboard: [HOME] } };
     const pct = (x: number) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1).replace('.', ',')}%`;
     const SL = (x: Gz) => `${x.s === 'o' ? 'mais de' : 'menos de'} ${String(x.l).replace('.', ',')}`;

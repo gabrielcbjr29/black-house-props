@@ -70,18 +70,20 @@ const hitTxt = (h?: number[] | null) => h?.[1] ? `<b>${h[0]}/${h[1]}</b>` : '–
 function fullAlert(x: any, r: any) {
   const over = x.side === 'o', line = +x.line, odd = +x.odd, edge = x.edge == null ? null : +x.edge;
   const sw = over ? 'acima' : 'abaixo';
-  const title = x.strategy_id === 'oport-forte' ? `OPORTUNIDADE FORTE · ${MKF[x.mk] ?? x.mk}` : x.strategy_id === 'foco' ? `🎯 FOCO · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}` : x.strategy_id === 'golazo-valor' ? `🟢 GOLAZO × 99PLAY · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}` : x.strategy_id === 'tendencia' ? `TENDÊNCIA · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}` : x.strategy_id === 'top10-forte' ? `TOP 10 ${x.mk === 'RA' ? 'REB+AST' : 'TENTATIVAS'} · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}` : `NOVA ENTRADA · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}${x.strategy_id === 'reserva-under' ? ' (reserva)' : ''}`;
+  const title = x.strategy_id === 'oport-forte' ? `OPORTUNIDADE FORTE · ${MKF[x.mk] ?? x.mk}` : x.strategy_id === 'foco' ? `🎯 FOCO · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}` : x.strategy_id === 'golazo-valor' ? `🟢 GOLAZO × 99PLAY · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}` : x.strategy_id === 'golazo-kalshi' ? `🟢 GOLAZO × KALSHI · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}` : x.strategy_id === 'tendencia' ? `TENDÊNCIA · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}` : x.strategy_id === 'top10-forte' ? `TOP 10 ${x.mk === 'RA' ? 'REB+AST' : 'TENTATIVAS'} · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}` : `NOVA ENTRADA · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}${x.strategy_id === 'reserva-under' ? ' (reserva)' : ''}`;
   const vs = r ? (r.home ? `${r.t} x ${r.o}` : `${r.t} @ ${r.o}`) : `${x.team} x ${x.opp}`;
   const L = [`🚨 <b>${esc(title)}</b>`, `<b>${esc(x.name)}</b>  <i>${esc(vs)} · ${x.tip_utc ? hourBR(x.tip_utc) : r?.h ?? ''}</i>`, ''];
   L.push(`${over ? '⬆️ <b>Mais de ' : '⬇️ <b>Menos de '}${n1(line)}</b> ${MKF[x.mk] ?? x.mk}`);
-  L.push(`💵 <code>@${n2(odd)}</code> 99play${x.strategy_id === 'foco' ? ` · 💎 EV justo <b>${pct(edge ?? 0)}</b> <i>(Kalshi/Novig ${Math.round(+x.p * 100)}%)</i>` : x.strategy_id === 'tendencia' ? ` · <i>sinal da sequência, não do modelo</i>` : edge == null ? '' : ` · EV <b>${pct(edge)}</b>${edge >= .1 ? ' 🔥' : ''}`}`);
+  const gk = x.strategy_id === 'golazo-kalshi';
+  if (gk) L.push(`📵 <i>Sem coleta da 99play hoje: odd da Golazo comparada com o preço justo de fora</i>`);
+  L.push(`💵 <code>@${n2(odd)}</code> ${x.odd_src === 'Golazo' ? 'Golazo' : '99play'}${gk ? ` · 💎 EV justo <b>${pct(edge ?? 0)}</b> <i>(Kalshi/Novig ${Math.round(+x.p * 100)}%)</i>` : x.strategy_id === 'foco' ? ` · 💎 EV justo <b>${pct(edge ?? 0)}</b> <i>(Kalshi/Novig ${Math.round(+x.p * 100)}%)</i>` : x.strategy_id === 'tendencia' ? ` · <i>sinal da sequência, não do modelo</i>` : edge == null ? '' : ` · EV <b>${pct(edge)}</b>${edge >= .1 ? ' 🔥' : ''}`}`);
   const age9 = x.t9 ? (Date.now() - Date.parse(x.t9)) / 36e5 : 0;
   if (age9 >= 2) L.push(`⏱️ <b>Odd lida às ${hourBR(x.t9)}</b> (há ${Math.floor(age9)}h): leitor da 99play parado, <b>confira a linha e a odd antes</b>`);
   if (r) {
     L.push(`${GRADE[r.gr] ?? r.gr ?? ''}${r.nt != null ? ` · Nota <b>${r.nt}</b>` : ''}  ${bar(+x.p)} <b>${pc(+x.p)}</b>${need(odd)}${r.q != null ? ` <i>(mercado ${pc(r.q)})</i>` : ''}`);
     L.push('', `📊 L5 ${hitTxt(r.l5)} · L10 ${hitTxt(r.l10)} · L20 ${hitTxt(r.l20)}`, `📅 Temp. ${hitTxt(r.ss)} · Temp. passada ${hitTxt(r.tp)} · vs ${esc(r.o)} ${hitTxt(r.hh)}`);
     if (r.dn) L.push(`🧱 Contra defesas: fracas ${hitTxt(r.dn[0])} · <u>parecidas com a de hoje</u> ${hitTxt(r.dn[1])} · fortes ${hitTxt(r.dn[2])}`);
-  } else L.push(`Chance ${x.strategy_id === 'foco' ? 'pelo preço justo' : x.strategy_id === 'golazo-valor' ? 'pela Golazo (sem margem)' : 'do modelo'} <b>${pc(+x.p)}</b>${need(odd)}`);
+  } else L.push(`Chance ${x.strategy_id === 'foco' ? 'pelo preço justo' : x.strategy_id === 'golazo-valor' ? 'pela Golazo (sem margem)' : gk ? 'pelo preço justo' : 'do modelo'} <b>${pc(+x.p)}</b>${need(odd)}`);
   const sq = x.sq?.length ? x.sq : r?.sq;
   if (sq?.length) L.push(sqLine(sq, line, x.side), `🔢 <code>${sq.slice(0, 10).join('-')}</code>`);
   if (r) {
@@ -96,7 +98,7 @@ function fullAlert(x: any, r: any) {
   const dup = /^(Bateu em|Defesa do|Contra o |Sem |Temporada passada|\d+ jogos seguidos)/;
   const wy = (r?.wy ?? []).filter((t: string) => !dup.test(t)).slice(0, 3).map((t: string) => `✅ ${esc(t)}`);
   const wn = (r?.wn ?? []).filter((t: string) => !dup.test(t)).slice(0, 2).map((t: string) => `⚠️ ${esc(t)}`);
-  if (edge != null && edge > .15 && x.strategy_id !== 'foco') wn.push('⚠️ <i>Muito acima do mercado: confira notícias antes</i>');
+  if (edge != null && edge > .15 && x.strategy_id !== 'foco' && !gk) wn.push('⚠️ <i>Muito acima do mercado: confira notícias antes</i>');
   if (r?.st === 'questionable') wn.push('🟡 <i>Jogador em dúvida</i>');
   const why = [...wy, ...wn];
   let text = `${L.slice(0, 3).join('\n')}${body}${why.length ? `\n<blockquote expandable><b>Por que sim / por que não</b>\n${why.join('\n')}</blockquote>` : ''}\n<i>No papel: 1u a @${n2(odd)} · 🔞 18+ · Aposte com responsabilidade</i>`;
@@ -118,7 +120,7 @@ async function alert(fresh: any[], evMin: number, bot: any) {
   const quiet = hBR < 8;
   let sent = 0;
   for (const x of list) {
-    const r = rowOf.get(`${x.pid}-${x.mk}-${x.side}`);
+    const r = x.strategy_id === 'golazo-kalshi' ? null : rowOf.get(`${x.pid}-${x.mk}-${x.side}`); // linha da Golazo ≠ linha da lista
     const { text, kb } = fullAlert(x, r);
     const img = r?.cd ? `${APP}cards/${r.id}-${r.m}-${r.s}.jpg?v=${encodeURIComponent(bot.gen)}` : null;
     for (const s of subs) {
@@ -165,7 +167,7 @@ async function record(silent = false) {
   const noAlert = new Set(String(await cfg('NO_ALERT') ?? '').split(',').map(t => t.trim()).filter(Boolean));
   for (const s of st.strategies) if (s.quiet) noAlert.add(s.id); // estratégias só de papel (Modelo v2, 18/11)
   // Tendência e Método Minutos alertam sem o corte de EV do modelo (a própria regra é a seleção); ver abaixo
-  const NOEV = ['foco', 'tendencia', 'minutos', 'nucleo-under']; // foco (29/11) primeiro: o jogador do Foco recebe o alerta do Foco // núcleo under (26/11): a regra já é a seleção (EV baixo dele acertou mais)
+  const NOEV = ['foco', 'golazo-kalshi', 'tendencia', 'minutos', 'nucleo-under']; // foco (29/11) primeiro: o jogador do Foco recebe o alerta do Foco // núcleo under (26/11): a regra já é a seleção (EV baixo dele acertou mais)
   for (const x of fresh) if (!NOEV.includes(x.strategy_id) && !noAlert.has(x.strategy_id) && (x.edge ?? -1) >= evMin && !alertedPid.has(x.pid) && (!best.has(x.pid) || x.edge > best.get(x.pid).edge)) best.set(x.pid, x);
   for (const x of fresh) x.alerted = best.get(x.pid) === x;
   // Tendência (pedido do usuário em 14/11): alerta toda entrada dela, sem corte de EV do modelo (a regra já é a seleção),
@@ -297,7 +299,7 @@ async function risco(bot: any) {
     }
     const pn = pSide(bot.mdl?.[x.pid], x.stat, L, x.side);
     // Foco (29/11): não usa o modelo; a chance gravada é a do preço justo, então o modelo não cancela a entrada
-    if (pn != null && x.strategy_id !== 'foco' && x.strategy_id !== 'golazo-valor') {
+    if (pn != null && x.strategy_id !== 'foco' && x.strategy_id !== 'golazo-valor' && x.strategy_id !== 'golazo-kalshi') {
       if (pn < .5) conds['p:virou'] = `O modelo agora dá <b>${Math.round(pn * 100)}%</b> para o nosso lado na linha ${n1(L)} (era ${Math.round(+x.p * 100)}%): virou para o outro lado`;
       else if (+x.p - pn >= .1) conds['p:caiu'] = `O modelo caiu para <b>${Math.round(pn * 100)}%</b> na linha ${n1(L)} (era ${Math.round(+x.p * 100)}%)`;
     }

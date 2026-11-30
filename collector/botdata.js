@@ -77,7 +77,7 @@ export function focoFile(bot) {
 export const GZ_SPREAD = .08;
 export function buildBotData(slate, { w = .4, full = false, kalshi = null, novig = null, golazo = null } = {}) {
   const GZ = new Map(); if (golazo?.date === slate.meta?.date) for (const l of golazo.lines ?? []) { const k = nvKey(l.name) + '|' + l.mk; (GZ.get(k) ?? GZ.set(k, []).get(k)).push(l); }
-  const gz = [];
+  const gz = [], gk = [];
   const NV = new Map(); if (novig?.date === slate.meta?.date) for (const l of novig.lines ?? []) { const k = nvKey(l.name) + '|' + l.mk; (NV.get(k) ?? NV.set(k, []).get(k)).push(l); }
   const kFresh = kalshi?.list?.length && kalshi.date === slate.meta?.date
     && !(kalshi.gen && slate.meta?.generatedAt && Math.abs(Date.parse(slate.meta.generatedAt) - Date.parse(kalshi.gen)) / 36e5 >= 3);
@@ -87,7 +87,11 @@ export function buildBotData(slate, { w = .4, full = false, kalshi = null, novig
     lv: g.spread == null ? null : lavada(g.spread).p20 }));
   const gById = Object.fromEntries(slate.games.map(g => [g.id, g]));
   const rows = [], trend = [], mins = [];
-  for (const pr of buildProps(slate, { calib: true })) {
+  const props = buildProps(slate, { calib: true });
+  // 29/11 (pedido do dono): sem coleta da 99play no dia, a Golazo não fica parada: a odd dela é comparada com o preço
+  // justo de fora (Kalshi na linha; sem ela, a Novig até 1 ponto) e o que tiver valor vira entrada (lista gk)
+  const sem99 = !props.some(pr => pr.book?.books?.['99play']);
+  for (const pr of props) {
     if (pr.p.status === 'out' || pr.p.status === 'doubtful' || OFF_MK.has(pr.mk)) continue;
     const e = evaluate(pr, null, { w });
     const mi = minSig(pr);
@@ -104,6 +108,16 @@ export function buildBotData(slate, { w = .4, full = false, kalshi = null, novig
       const pf = kax ? (sd === 'o' ? kax.p : 1 - kax.p) : novigAt(NV.get(nvKey(pr.p.name) + '|' + pr.mk), pr.line, sd, pr.d);
       if (pf != null && G.odd) { it.pf = r3(pf); it.ek = r3(pf * G.odd - 1); it.fs = kax ? 'K' : 'N'; }
       if (it.eg >= .03 || it.mais || it.ek >= .03) gz.push(it);
+    }
+    // sem 99play: cada linha da Golazo contra a Kalshi (ou a Novig), com a sequência dos últimos 10 para o alerta
+    if (gzl && sem99) for (const gl of gzl) for (const sd of ['o', 'u']) {
+      const og = sd === 'o' ? gl.o : gl.u; if (!(og > 1) || gl.line == null) continue;
+      const kx = KAL && ALV.mk.includes(pr.mk) ? KAL.get(kNorm(pr.p.name) + '|' + pr.mk) : null, kax = kx ? kalshiAt(kx, gl.line, pr.mk) : null;
+      const pf = kax ? (sd === 'o' ? kax.p : 1 - kax.p) : novigAt(NV.get(nvKey(pr.p.name) + '|' + pr.mk), gl.line, sd, pr.d);
+      if (pf == null) continue;
+      const ek = pf * og - 1; if (ek < .03) continue;
+      gk.push({ id: pr.p.id, n: pr.p.name, t: pr.p.team, o: pr.opp, g: pr.game?.id, m: pr.mk, s: sd, l: gl.line, og, lq: (sd === 'o' ? gl.lo : gl.lu) ?? null,
+        pf: r3(pf), fs: kax ? 'K' : 'N', ek: r3(ek), sq: pr.vals.slice(0, 10) });
     }
     for (const side of [e.best, e.best === 'over' ? 'under' : 'over']) {
     const s = e[side], isBest = side === e.best, miHere = !!mi && mi.side === side;
@@ -211,5 +225,6 @@ export function buildBotData(slate, { w = .4, full = false, kalshi = null, novig
   // comparativo Golazo: valor na 99play pelo preço da Golazo primeiro, depois onde a Golazo paga mais
   gz.sort((a, b) => (Math.max(b.eg ?? -1, b.ek ?? -1) - Math.max(a.eg ?? -1, a.ek ?? -1)));
   return { v: 3, date: slate.meta.date, gen: slate.meta.generatedAt, demo: !!slate.meta.demo, w, games, injuries, rows, trend, mins, mdl,
-    ...(GZ.size ? { gz: gz.slice(0, 200), gzg: golazo.gen } : {}) };
+    ...(GZ.size ? { gz: gz.slice(0, 200), gzg: golazo.gen } : {}),
+    ...(GZ.size && sem99 ? { gk: gk.sort((a, b) => b.ek - a.ek).slice(0, 100) } : {}) };
 }
