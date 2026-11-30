@@ -39,7 +39,8 @@ if (n || n99) writeFileSync(new URL('slate.json', dir), JSON.stringify(slate));
 let kalshi = null; try { kalshi = JSON.parse(readFileSync(new URL('kalshi.json', dir), 'utf8')); } catch { }
 // 29/11: a Finta saiu da NBA (pedido do dono: só 99play)
 let novig = null; try { novig = JSON.parse(readFileSync(new URL('novig.json', dir), 'utf8')); } catch { }
-const bot = buildBotData({ ...slate, prev }, { w: +(process.env.BOT_W || .4), kalshi, novig });
+let golazo = null; try { golazo = JSON.parse(readFileSync(new URL('golazo.json', dir), 'utf8')); } catch { }
+const bot = buildBotData({ ...slate, prev }, { w: +(process.env.BOT_W || .4), kalshi, novig, golazo });
 // leitura do mercado (21/11): abertura do dia na 99play e movimento em cada linha do bot
 try { const A = aberturaDoDia(new URL('../data/abertura.json', import.meta.url).pathname, slate); console.log(`movimento de linha: ${marcaMovimento(bot.rows, A)} linhas mexeram desde a abertura`); }
 catch (e) { console.log('movimento de linha: falhou (' + e.message + ')'); }

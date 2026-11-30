@@ -2,6 +2,7 @@
 // O modelo roda aqui, na coleta; o bot só filtra e formata, então responde rápido.
 import { buildProps, evaluate, bestPrice, GRADE_ORDER, bhScore, reasons, inOddRange, L, POSLB, OFF_MK, lavada, devig, impliedMu, makeDist, overProb } from '../public/engine.js';
 import { STRATEGIES, strategyCtx, MIN_MK, FOCO } from './strategies.js';
+import { golazoAt } from './golazo.js';
 import { kalshiAt, norm as kNorm, ALV } from '../scripts/alavanca.mjs';
 
 const POS_PT = { G: 'armadores', F: 'alas', C: 'pivôs' };
@@ -70,8 +71,13 @@ export function focoFile(bot) {
 // full: todas as linhas (sem cortar nota baixa nem B fraco), para o PDF do dia; o bot.json usa o corte
 // kalshi = public/data/kalshi.json do dia (escada da bolsa). Vira kp: chance da Kalshi para o lado da linha (só informação).
 // 29/11: a Finta saiu da NBA (pedido do dono: só 99play). Sem fo, sem a lista fin.
-// novig = public/data/novig.json do dia (Novig sem margem): segunda fonte do preço justo do Foco.
-export function buildBotData(slate, { w = .4, full = false, kalshi = null, novig = null } = {}) {
+// novig = public/data/novig.json do dia (Novig sem margem): fonte do preço justo do Foco.
+// golazo = public/data/golazo.json do dia (exchange Golazo, 29/11): preço justo (os dois lados na mesma linha, spread até
+// 8%) e comparativo de odd com a 99play (lista gz).
+export const GZ_SPREAD = .08;
+export function buildBotData(slate, { w = .4, full = false, kalshi = null, novig = null, golazo = null } = {}) {
+  const GZ = new Map(); if (golazo?.date === slate.meta?.date) for (const l of golazo.lines ?? []) { const k = nvKey(l.name) + '|' + l.mk; (GZ.get(k) ?? GZ.set(k, []).get(k)).push(l); }
+  const gz = [];
   const NV = new Map(); if (novig?.date === slate.meta?.date) for (const l of novig.lines ?? []) { const k = nvKey(l.name) + '|' + l.mk; (NV.get(k) ?? NV.set(k, []).get(k)).push(l); }
   const kFresh = kalshi?.list?.length && kalshi.date === slate.meta?.date
     && !(kalshi.gen && slate.meta?.generatedAt && Math.abs(Date.parse(slate.meta.generatedAt) - Date.parse(kalshi.gen)) / 36e5 >= 3);
@@ -85,6 +91,20 @@ export function buildBotData(slate, { w = .4, full = false, kalshi = null, novig
     if (pr.p.status === 'out' || pr.p.status === 'doubtful' || OFF_MK.has(pr.mk)) continue;
     const e = evaluate(pr, null, { w });
     const mi = minSig(pr);
+    // comparativo Golazo × 99play (29/11), nos dois lados da linha da 99play:
+    //   eg = EV da odd da 99play pelo preço justo da Golazo; mais = a Golazo paga mais que a 99play;
+    //   ek = EV da odd da Golazo pelo preço justo de fora (Kalshi; senão Novig)
+    const gzl = GZ.get(nvKey(pr.p.name) + '|' + pr.mk), b9x = pr.book?.books?.['99play'];
+    if (gzl && b9x && pr.line != null) for (const sd of ['o', 'u']) {
+      const G = golazoAt(gzl, pr.line, sd), o9x = sd === 'o' ? b9x.o : b9x.u; if (!G || !(o9x > 1)) continue;
+      const it = { id: pr.p.id, n: pr.p.name, t: pr.p.team, o: pr.opp, g: pr.game?.id, m: pr.mk, s: sd, l: pr.line, o9: o9x, og: G.odd, lq: G.liq ?? null };
+      if (G.p != null && G.spread <= GZ_SPREAD) { it.pg = r3(G.p); it.eg = r3(G.p * o9x - 1); }
+      if (G.odd > o9x) it.mais = 1;
+      const kx = KAL && ALV.mk.includes(pr.mk) ? KAL.get(kNorm(pr.p.name) + '|' + pr.mk) : null, kax = kx ? kalshiAt(kx, pr.line, pr.mk) : null;
+      const pf = kax ? (sd === 'o' ? kax.p : 1 - kax.p) : novigAt(NV.get(nvKey(pr.p.name) + '|' + pr.mk), pr.line, sd, pr.d);
+      if (pf != null && G.odd) { it.pf = r3(pf); it.ek = r3(pf * G.odd - 1); it.fs = kax ? 'K' : 'N'; }
+      if (it.eg >= .03 || it.mais || it.ek >= .03) gz.push(it);
+    }
     for (const side of [e.best, e.best === 'over' ? 'under' : 'over']) {
     const s = e[side], isBest = side === e.best, miHere = !!mi && mi.side === side;
     // regra de tendência (sequência + matchup + defesa + odd): pode puxar o outro lado ou um lado de nota baixa.
@@ -125,11 +145,16 @@ export function buildBotData(slate, { w = .4, full = false, kalshi = null, novig
     // acerto por nível da defesa adversária nesta temporada: [fracas, parecidas com a de hoje, fortes], cada um [acertos, jogos]
     if (s.hits?.DF && (s.hits.DF[1] || s.hits.DP[1] || s.hits.DT[1])) row.dn = [s.hits.DF, s.hits.DP, s.hits.DT];
     const tr = trendOK(row); if (tr) row.tr = 1;
-    // Foco: odd da 99play no lado (o9) e o EV pelo preço justo (Kalshi, senão Novig): pz = chance, zs = fonte, ez = EV
+    // Foco: odd da 99play no lado (o9) e o EV pelo preço justo (Kalshi, senão Golazo, senão Novig): pz = chance, zs = fonte, ez = EV
     const b9 = pr.book?.books?.['99play'], o9 = b9 ? (row.s === 'o' ? b9.o : b9.u) : null;
     if (o9 > 1) row.o9 = o9;
+    // Golazo na linha da 99play: og = melhor odd do lado, gq = dinheiro nela, pg = chance sem margem (spread até 8%)
+    const Gr = gzl && o9 > 1 ? golazoAt(gzl, e.line, row.s) : null;
+    if (Gr?.odd) { row.og = Gr.odd; if (Gr.liq != null) row.gq = Gr.liq; }
+    if (Gr?.p != null && Gr.spread <= GZ_SPREAD) row.pg = r3(Gr.p);
     if (tr && o9 > 1 && FOCO.mk.includes(pr.mk)) {
       let pz = row.kp ?? null, zs = pz != null ? 'K' : null;
+      if (pz == null && row.pg != null) { pz = row.pg; zs = 'G'; }
       if (pz == null) { pz = novigAt(NV.get(nvKey(pr.p.name) + '|' + pr.mk), e.line, row.s, pr.d); if (pz != null) zs = 'N'; }
       if (pz != null) { row.pz = r3(pz); row.zs = zs; row.ez = r3(pz * o9 - 1); if (focoOK(row)) row.fc = 1; }
     }
@@ -183,5 +208,8 @@ export function buildBotData(slate, { w = .4, full = false, kalshi = null, novig
         h2h: logs.filter(x => x[L.opp] === (g.home === p.team ? g.away : g.home)).slice(0, 10).map(x => Object.fromEntries(Object.keys(ST).map(k => [k, ST[k](x)]))) };
     }
   }
-  return { v: 3, date: slate.meta.date, gen: slate.meta.generatedAt, demo: !!slate.meta.demo, w, games, injuries, rows, trend, mins, mdl };
+  // comparativo Golazo: valor na 99play pelo preço da Golazo primeiro, depois onde a Golazo paga mais
+  gz.sort((a, b) => (Math.max(b.eg ?? -1, b.ek ?? -1) - Math.max(a.eg ?? -1, a.ek ?? -1)));
+  return { v: 3, date: slate.meta.date, gen: slate.meta.generatedAt, demo: !!slate.meta.demo, w, games, injuries, rows, trend, mins, mdl,
+    ...(GZ.size ? { gz: gz.slice(0, 200), gzg: golazo.gen } : {}) };
 }

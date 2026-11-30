@@ -70,7 +70,7 @@ const hitTxt = (h?: number[] | null) => h?.[1] ? `<b>${h[0]}/${h[1]}</b>` : '–
 function fullAlert(x: any, r: any) {
   const over = x.side === 'o', line = +x.line, odd = +x.odd, edge = x.edge == null ? null : +x.edge;
   const sw = over ? 'acima' : 'abaixo';
-  const title = x.strategy_id === 'oport-forte' ? `OPORTUNIDADE FORTE · ${MKF[x.mk] ?? x.mk}` : x.strategy_id === 'foco' ? `🎯 FOCO · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}` : x.strategy_id === 'tendencia' ? `TENDÊNCIA · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}` : x.strategy_id === 'top10-forte' ? `TOP 10 ${x.mk === 'RA' ? 'REB+AST' : 'TENTATIVAS'} · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}` : `NOVA ENTRADA · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}${x.strategy_id === 'reserva-under' ? ' (reserva)' : ''}`;
+  const title = x.strategy_id === 'oport-forte' ? `OPORTUNIDADE FORTE · ${MKF[x.mk] ?? x.mk}` : x.strategy_id === 'foco' ? `🎯 FOCO · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}` : x.strategy_id === 'golazo-valor' ? `🟢 GOLAZO × 99PLAY · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}` : x.strategy_id === 'tendencia' ? `TENDÊNCIA · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}` : x.strategy_id === 'top10-forte' ? `TOP 10 ${x.mk === 'RA' ? 'REB+AST' : 'TENTATIVAS'} · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}` : `NOVA ENTRADA · ${MKN[x.mk] ?? MKF[x.mk] ?? x.mk}${x.strategy_id === 'reserva-under' ? ' (reserva)' : ''}`;
   const vs = r ? (r.home ? `${r.t} x ${r.o}` : `${r.t} @ ${r.o}`) : `${x.team} x ${x.opp}`;
   const L = [`🚨 <b>${esc(title)}</b>`, `<b>${esc(x.name)}</b>  <i>${esc(vs)} · ${x.tip_utc ? hourBR(x.tip_utc) : r?.h ?? ''}</i>`, ''];
   L.push(`${over ? '⬆️ <b>Mais de ' : '⬇️ <b>Menos de '}${n1(line)}</b> ${MKF[x.mk] ?? x.mk}`);
@@ -81,7 +81,7 @@ function fullAlert(x: any, r: any) {
     L.push(`${GRADE[r.gr] ?? r.gr ?? ''}${r.nt != null ? ` · Nota <b>${r.nt}</b>` : ''}  ${bar(+x.p)} <b>${pc(+x.p)}</b>${need(odd)}${r.q != null ? ` <i>(mercado ${pc(r.q)})</i>` : ''}`);
     L.push('', `📊 L5 ${hitTxt(r.l5)} · L10 ${hitTxt(r.l10)} · L20 ${hitTxt(r.l20)}`, `📅 Temp. ${hitTxt(r.ss)} · Temp. passada ${hitTxt(r.tp)} · vs ${esc(r.o)} ${hitTxt(r.hh)}`);
     if (r.dn) L.push(`🧱 Contra defesas: fracas ${hitTxt(r.dn[0])} · <u>parecidas com a de hoje</u> ${hitTxt(r.dn[1])} · fortes ${hitTxt(r.dn[2])}`);
-  } else L.push(`Chance ${x.strategy_id === 'foco' ? 'pelo preço justo' : 'do modelo'} <b>${pc(+x.p)}</b>${need(odd)}`);
+  } else L.push(`Chance ${x.strategy_id === 'foco' ? 'pelo preço justo' : x.strategy_id === 'golazo-valor' ? 'pela Golazo (sem margem)' : 'do modelo'} <b>${pc(+x.p)}</b>${need(odd)}`);
   const sq = x.sq?.length ? x.sq : r?.sq;
   if (sq?.length) L.push(sqLine(sq, line, x.side), `🔢 <code>${sq.slice(0, 10).join('-')}</code>`);
   if (r) {
@@ -297,7 +297,7 @@ async function risco(bot: any) {
     }
     const pn = pSide(bot.mdl?.[x.pid], x.stat, L, x.side);
     // Foco (29/11): não usa o modelo; a chance gravada é a do preço justo, então o modelo não cancela a entrada
-    if (pn != null && x.strategy_id !== 'foco') {
+    if (pn != null && x.strategy_id !== 'foco' && x.strategy_id !== 'golazo-valor') {
       if (pn < .5) conds['p:virou'] = `O modelo agora dá <b>${Math.round(pn * 100)}%</b> para o nosso lado na linha ${n1(L)} (era ${Math.round(+x.p * 100)}%): virou para o outro lado`;
       else if (+x.p - pn >= .1) conds['p:caiu'] = `O modelo caiu para <b>${Math.round(pn * 100)}%</b> na linha ${n1(L)} (era ${Math.round(+x.p * 100)}%)`;
     }

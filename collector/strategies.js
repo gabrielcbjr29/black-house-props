@@ -89,6 +89,15 @@ STRATEGIES.push({
   sort: (a, b) => (b.ez - a.ez) || (rt(b.l10) - rt(a.l10)),
 });
 
+// Golazo × 99play (29/11, pedido do dono): EV positivo na odd da 99play pelo preço justo da exchange Golazo (os dois lados
+// na mesma linha, spread até 8%). Só no papel, medido pelo fechamento (CLV) da 99play. Uma por jogador, ordem pelo EV.
+STRATEGIES.push({
+  id: 'golazo-valor', name: 'Golazo × 99play', markets: ['PTS', 'REB', 'AST', '3PM', 'STL', 'BLK', 'PRA'], max: 10, one: true, src: 'gz',
+  descr: 'Linhas em que a 99play paga mais do que o preço justo da Golazo (exchange, sem margem, os dois lados na mesma linha): EV de 3% ou mais, chance pela Golazo entre 30% e 75%, odd da 99play entre 1,50 e 3,00. Uma por jogador.',
+  test: r => r.eg >= .03 && r.pg >= .3 && r.pg <= .75 && r.o9 >= 1.5 && r.o9 <= 3,
+  sort: (a, b) => b.eg - a.eg,
+});
+
 // Método Minutos (pedido do usuário em 18/11, para acompanhar de perto): minutos previstos hoje 4+ acima da média dos
 // últimos 10 (titular fora) → over; 4+ abaixo → under. Uma por jogador (PRA, senão PTS, PR, PA, REB, RA, AST), odd da
 // 99play entre 1,50 e 3,50, sem teto por dia. Não usa a chance do modelo (o sinal é a notícia de minutos).
@@ -142,16 +151,16 @@ export function pickStrategies(bot, games = []) {
   const tip = Object.fromEntries((games || []).map(g => [g.id, g.timeUTC || g.utc || null]));
   const out = [], ctx = strategyCtx(bot.rows);
   for (const S of STRATEGIES.filter(S => !S.off)) {
-    const rows = (S.id === 'tendencia' || S.id === 'foco' ? [...bot.rows, ...(bot.trend || [])] : S.id === 'minutos' ? [...bot.rows, ...(bot.trend || []), ...(bot.mins || [])] : bot.rows).filter(r => { try { return S.test(r, ctx); } catch { return false; } })
+    const rows = (S.src === 'gz' ? (bot.gz || []).map(x => ({ ...x, d: x.o9, b: '99play', p: x.pg, e: x.eg })) : S.id === 'tendencia' || S.id === 'foco' ? [...bot.rows, ...(bot.trend || [])] : S.id === 'minutos' ? [...bot.rows, ...(bot.trend || []), ...(bot.mins || [])] : bot.rows).filter(r => { try { return S.test(r, ctx); } catch { return false; } })
       .sort(S.sort || ((a, b) => ((b.sc ?? b.nt ?? 0) - (a.sc ?? a.nt ?? 0)) || ((edgeOf(b) ?? -1) - (edgeOf(a) ?? -1))));
     const seen = new Set(); let k = 0;
     for (const r of rows) {
       const key = S.one ? r.id : r.id + '|' + r.m; if (seen.has(key)) continue; seen.add(key);
       // Foco: odd da 99play, chance e EV pelo preço justo (o que o método viu)
-      const fz = S.id === 'foco';
+      const fz = S.id === 'foco', gzs = S.src === 'gz';
       out.push({ strategy_id: S.id, pid: r.id, name: r.n, team: r.t, opp: r.o, mk: r.m, side: r.s, line: r.l, odd: fz ? r.o9 : r.d ?? null,
-        odd_src: fz ? '99play' : r.d ? (r.k ? 'Kalshi' : (r.b || 'casa')) : 'estimada', p: fz ? r.pz : r.p,
-        edge: fz ? r.ez : edgeOf(r) == null ? null : Math.round(edgeOf(r) * 1e4) / 1e4,
+        odd_src: fz || gzs ? '99play' : r.d ? (r.k ? 'Kalshi' : (r.b || 'casa')) : 'estimada', p: fz ? r.pz : r.p,
+        edge: fz ? r.ez : gzs ? r.eg : edgeOf(r) == null ? null : Math.round(edgeOf(r) * 1e4) / 1e4,
         nota: r.nt ?? null, tip_utc: tip[r.g] || null, sq: r.sq?.length ? r.sq.slice(0, 10) : null, ...(r.t9 ? { t9: r.t9 } : {}) });
       if (++k >= S.max) break;
     }

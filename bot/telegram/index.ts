@@ -68,10 +68,10 @@ const TG = async (m: string, body: any) => {
   return r;
 };
 
-type Row = { id: string; n: string; t: string; o: string; home: boolean; g: string; h: string; m: string; s: 'o' | 'u'; l: number; p: number; q: number | null; d: number | null; b: string | null; k: number; e: number | null; gr: string; l10: [number, number] | null; l20: [number, number] | null; ss?: [number, number] | null; hh?: [number, number] | null; dv?: { r: number; of: number; ps: string; k: string } | null; pj: number; st: string; rl: string | null; nt?: number; sc: number; wy?: string[]; wn?: string[]; cd?: number; mb?: number; mn?: number; l5?: [number, number] | null; sk?: number; ed?: number; tp?: [number, number] | null; wo?: { q: string; h: [number, number]; a: number; x: number } | null; c9?: number; rf?: number; sq?: number[]; kp?: number; mv?: [number, number, string]; tr?: number; dn?: [number, number][]; o9?: number; pz?: number; zs?: string; ez?: number; fc?: number };
+type Row = { id: string; n: string; t: string; o: string; home: boolean; g: string; h: string; m: string; s: 'o' | 'u'; l: number; p: number; q: number | null; d: number | null; b: string | null; k: number; e: number | null; gr: string; l10: [number, number] | null; l20: [number, number] | null; ss?: [number, number] | null; hh?: [number, number] | null; dv?: { r: number; of: number; ps: string; k: string } | null; pj: number; st: string; rl: string | null; nt?: number; sc: number; wy?: string[]; wn?: string[]; cd?: number; mb?: number; mn?: number; l5?: [number, number] | null; sk?: number; ed?: number; tp?: [number, number] | null; wo?: { q: string; h: [number, number]; a: number; x: number } | null; c9?: number; rf?: number; sq?: number[]; kp?: number; mv?: [number, number, string]; tr?: number; dn?: [number, number][]; og?: number; gq?: number; pg?: number; o9?: number; pz?: number; zs?: string; ez?: number; fc?: number };
 type MStat = [number, number, number[], number | null];
 type MPlayer = { n: string; t: string; o: string; home: boolean; h: string; g: string; st: string; gp: number; s: Record<string, MStat>; h2h: Record<string, number>[] };
-type Data = { date: string; gen: string; demo: boolean; w: number; mdl?: Record<string, MPlayer>; games: { id: string; a: string; h: string; t: string; utc?: string; sp: number | null; to: number | null; lv?: number | null }[]; injuries: { n: string; t: string; st: string; no: string }[]; rows: Row[]; trend?: Row[] };
+type Data = { date: string; gen: string; demo: boolean; w: number; mdl?: Record<string, MPlayer>; games: { id: string; a: string; h: string; t: string; utc?: string; sp: number | null; to: number | null; lv?: number | null }[]; injuries: { n: string; t: string; st: string; no: string }[]; rows: Row[]; trend?: Row[]; gz?: Gz[]; gzg?: string };
 
 let CACHE: { at: number; data: Data } | null = null;
 // placar da verdade (scripts/auditoria.mjs → public/data/auditoria.json): só medição, alimenta o selo dos cards e o /placar
@@ -142,6 +142,9 @@ async function userMin(chatId: number): Promise<number> {
 const rangeTxt = (om: number) => ` · odds ${n2(Math.max(om, ODD_MIN))}–3,50`;
 const okOdd = (o: number | null | undefined, om: number) => !om || (o != null && +o >= om - 1e-9);
 // cards em imagem (gerados no publicar do GitHub Pages)
+// comparativo Golazo × 99play (29/11): uma linha da 99play com a Golazo na mesma linha e lado
+type Gz = { id: string; n: string; t: string; o: string; g: string; m: string; s: 'o' | 'u'; l: number; o9: number; og: number | null; lq: number | null;
+  pg?: number; eg?: number; mais?: number; pf?: number; ek?: number; fs?: string };
 const keyOf = (r: Row) => `${r.id}-${r.m}-${r.s}`;
 // linhas do dia + as da Tendência (lado que o modelo não escolheu): o Foco e o registro procuram nas duas
 const allRows = (d: Data) => [...d.rows, ...(d.trend ?? [])];
@@ -1213,8 +1216,9 @@ const hora = (r: Row) => { const u = GUTC.get(r.g); return u ? `<tg-time unix="$
 // fortes = as 10 que menos cedem, parecidas = até 4 posições da defesa de hoje
 const dnTxt = (r: Row) => r.dn ? `\n🧱 Contra defesas: fracas ${hitTxt(r.dn[0])} · <u>parecidas com a de hoje</u> ${hitTxt(r.dn[1])} · fortes ${hitTxt(r.dn[2])}` : '';
 // Foco (29/11): EV pelo preço justo (Kalshi ou Novig) na odd da 99play
-const ZS: Record<string, string> = { K: 'Kalshi', N: 'Novig' };
-const ezTxt = (r: Row) => r.ez == null ? '' : `\n💎 EV justo <b>${r.ez >= 0 ? '+' : ''}${(r.ez * 100).toFixed(1).replace('.', ',')}%</b> · ${ZS[r.zs ?? ''] ?? 'bolsa'} ${pc(r.pz!)} na odd da 99play${r.o9 ? ` <code>@${n2(r.o9)}</code>` : ''}`;
+const ZS: Record<string, string> = { K: 'Kalshi', N: 'Novig', G: 'Golazo' };
+const ezTxt = (r: Row) => r.ez == null ? '' : `\n💎 EV justo <b>${r.ez >= 0 ? '+' : ''}${(r.ez * 100).toFixed(1).replace('.', ',')}%</b> · ${ZS[r.zs ?? ''] ?? 'bolsa'} ${pc(r.pz!)} na odd da 99play${r.o9 ? ` <code>@${n2(r.o9)}</code>` : ''}`
+  + (r.og && r.o9 && r.og > r.o9 ? `\n🟢 Golazo paga mais: <code>@${n2(r.og)}</code>${r.gq ? ` (até ${r.gq} disponíveis)` : ''}${r.pz ? ` · EV ${r.pz * r.og - 1 >= 0 ? '+' : ''}${((r.pz * r.og - 1) * 100).toFixed(1).replace('.', ',')}%` : ''}` : '');
 function card(r: Row, i: number) {
   const over = r.s === 'o';
   const side = over ? '⬆️ <b>Mais de ' + n1(r.l) + '</b>' : '⬇️ <b>Menos de ' + n1(r.l) + '</b>';
@@ -1338,6 +1342,7 @@ ${bar(p)} chance ${pc(p)}${need(odd)} · EV ${evx >= 0 ? '+' : ''}${evx.toFixed(
 const HELP = `<b>📖 COMANDOS</b>
 
 <b>Melhores do dia</b>
+/golazo · 🟢 Golazo × 99play: valor na 99play pelo preço da Golazo · /golazo mais (a Golazo paga mais)
 /foco · 🎯 o foco: sequência + matchup + EV positivo pelo preço justo (Kalshi/Novig) · /foco fila
 /top · /top 20 · todos os mercados
 /valor · odd de casa com EV de 3% a 15%
@@ -1393,6 +1398,7 @@ Toque em 🔎 e o número para abrir a análise completa na mesma mensagem (L5, 
 As listas mostram só odds entre 1,40 e 3,50.`;
 const MENU = { inline_keyboard: [
   [BTN('🎯 FOCO · sequência + matchup + EV+', '/foco', 'success')],
+  [BTN('🟢 Golazo × 99play', '/golazo')],
   [BTN('🔥 Top do dia', '/top'), BTN('💰 Valor', '/valor'), BTN('🛡️ Seguras', '/seguras')],
   [BTN('🏀 Pontos', '/pontos'), BTN('🙌 Rebotes', '/rebotes'), BTN('🎯 Assist.', '/assist')],
   [BTN('👌 Bolas de 3', '/tres'), BTN('➕ PRA', '/pra'), BTN('🧩 Combinados', '/combinados')],
@@ -1488,6 +1494,21 @@ async function answer(text: string, chatId: number, page = 1): Promise<Out> {
       fila ? [BTN('🎯 Voltar ao Foco', '/foco')] : [BTN(`👀 Na fila, sem preço justo (${semPreco.length})`, '/foco fila'), BTN('🧪 Placar do Foco', '/estrategias foco')]);
     if (!fila) o.text = o.text.replace(FOOT, `<i>🎯 Foco = 7+ nos últimos 10 e 4+ nos últimos 5, 50%+ contra o adversário, defesa a favor, odd 99play 1,60–2,30, 24+ min e <b>EV positivo pelo preço justo</b> (Kalshi ou Novig). O EV do Modelo BH não entra: na Tendência ele errou o lado (EV+ do modelo −18,9% em 47; EV ≤ 0, +6,8% em 75).</i>\n` + FOOT);
     return o;
+  }
+  // 🟢 Golazo × 99play (29/11): a mesma linha nas duas casas. "valor" = a 99play paga acima do preço justo da Golazo
+  // (exchange, sem margem); "paga mais" = a Golazo paga mais que a 99play (e o EV dela pelo preço da Kalshi/Novig, quando há)
+  if (cmd === 'golazo') {
+    const G = d.gz ?? [], modo = (rest[0] ?? '').toLowerCase();
+    if (!G.length) return { text: `🟢 <b>GOLAZO × 99PLAY</b>\n\n${d.gzg ? 'Nenhuma linha da 99play bate com a Golazo agora.' : 'Ainda sem leitura da Golazo hoje (a coleta lê de 30 em 30 min).'}`, kb: { inline_keyboard: [HOME] } };
+    const pct = (x: number) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1).replace('.', ',')}%`;
+    const SL = (x: Gz) => `${x.s === 'o' ? 'mais de' : 'menos de'} ${String(x.l).replace('.', ',')}`;
+    const ln = (x: Gz, i: number) => `<b>${i + 1}. ${esc(x.n)}</b> · ${esc(MK[x.m] ?? x.m)} ${SL(x)}\n   99play <code>@${n2(x.o9)}</code> · Golazo ${x.og ? `<code>@${n2(x.og)}</code>${x.lq ? ` (${x.lq})` : ''}` : '—'}`
+      + (x.eg != null ? ` · justo ${pc(x.pg!)} · EV 99play <b>${pct(x.eg)}</b>` : '') + (x.ek != null ? ` · EV Golazo pela ${x.fs === 'K' ? 'Kalshi' : 'Novig'} <b>${pct(x.ek)}</b>` : '');
+    const val = G.filter(x => (x.eg ?? -1) >= .03).sort((a, b) => b.eg! - a.eg!), mais = G.filter(x => x.mais).sort((a, b) => ((b.ek ?? -1) - (a.ek ?? -1)) || (b.og! / b.o9 - a.og! / a.o9));
+    const L = modo === 'mais' ? mais : val, tit = modo === 'mais' ? '🟢 GOLAZO PAGA MAIS QUE A 99PLAY' : '💎 VALOR NA 99PLAY PELO PREÇO DA GOLAZO';
+    const txt = `<b>${tit}</b>\n<i>${L.length} linhas · leitura da Golazo ${d.gzg ? hourBR(d.gzg) : '—'}</i>\n\n` + (L.length ? L.slice(0, 15).map(ln).join('\n\n') : 'Nenhuma agora.')
+      + `\n\n<i>${modo === 'mais' ? 'Mesma linha e lado. Entre parênteses, o dinheiro disponível na melhor odd da Golazo. EV da Golazo só quando há Kalshi ou Novig.' : 'Preço justo = chance sem margem da Golazo (os dois lados na mesma linha, spread até 8%). Só no papel: medido pelo fechamento (estratégia Golazo × 99play).'}</i>` + FOOT;
+    return { text: txt, kb: { inline_keyboard: [[BTN(`💎 Valor na 99play (${val.length})`, '/golazo'), BTN(`🟢 Golazo paga mais (${mais.length})`, '/golazo mais')], HOME] } };
   }
   if (cmd === 'tentativas') {
     // primeiro escolhe o mercado (com a quantidade de entradas de hoje); "Todos" mantém a lista antiga
@@ -2291,7 +2312,7 @@ Deno.serve(async (req: Request) => {
     const self = base ? `${base}/functions/v1/telegram-bot` : `https://${url.host}${url.pathname}`;
     const hook = await TG('setWebhook', { url: self, secret_token: SECRET, allowed_updates: ['message', 'callback_query', 'channel_post', 'edited_channel_post', 'my_chat_member'], drop_pending_updates: true });
     const cmds = await TG('setMyCommands', { commands: [
-      ['foco', '🎯 Foco: sequência + matchup + EV positivo'], ['top', 'Melhores do dia (ex.: /top 20)'], ['valor', 'Valor com odd de casa'], ['seguras', 'Chance de 65% ou mais'], ['pontos', 'Melhores em pontos'], ['rebotes', 'Melhores em rebotes'],
+      ['foco', '🎯 Foco: sequência + matchup + EV positivo'], ['golazo', '🟢 Golazo × 99play'], ['top', 'Melhores do dia (ex.: /top 20)'], ['valor', 'Valor com odd de casa'], ['seguras', 'Chance de 65% ou mais'], ['pontos', 'Melhores em pontos'], ['rebotes', 'Melhores em rebotes'],
       ['assist', 'Melhores em assistências'], ['tres', 'Bolas de 3'], ['pra', 'Pts+Reb+Ast'], ['combinados', 'PR, PA, RA e PRA'], ['tentativas', 'Arremessos tentados'], ['convertidos', 'Arremessos convertidos'],
       ['defesa', 'Roubos, tocos, erros e faltas'], ['faltas', 'Faltas cometidas'], ['mais', 'Só "mais de" (ex.: /mais pontos)'], ['menos', 'Só "menos de"'], ['jogo', 'Linhas de um jogo (ex.: /jogo LAL)'], ['jogador', 'Linhas de um jogador'],
       ['multipla', 'Múltipla (ex.: /multipla 3 ou 4,5)'], ['jogos', 'Jogos de hoje'], ['desfalques', 'Lesões'], ['resumo', 'Resumo da rodada'], ['cards', 'Melhores do dia em imagem'], ['pdf', 'PDF com as melhores entradas do dia'], ['modelo', 'Modelo BH: chance de qualquer linha'], ['testes', 'Testes do Modelo BH'], ['toptentativas', 'Top 10 do modelo em tentativas'], ['topra', 'Top 10 do modelo em reb+ast'], ['receber', 'Receber os tops todo dia'], ['banca', 'Entradas registradas, lucro e ROI'], ['ontem', 'Resultado de ontem'], ['estrategias', 'Modelo por mercado: placar e entradas'], ['minutos', 'Método Minutos: placar e entradas do dia'], ['veredito', 'Veredito pelo fechamento (CLV) de cada método'], ['correl', 'Props correlacionadas entre companheiros (ex.: /correl wagner 8 ast)'], ['radar', 'Radar +EV: na mira agora e carteira de teste (Kelly)'], ['resultadoscanal', 'Resultados do canal Black House (gabarito)'], ['gabarito', 'Gabarito de ontem por mercado'], ['status', 'Saúde do sistema: coleta, leitor e papel'], ['placar', 'Placar da verdade: modelo × 99play × Kalshi'], ['canais', 'Canais: postagem automática e configuração'], ['escadas', 'Escadas: pontos + rebotes + assistências do mesmo jogador'], ['pauta', 'Pauta do Tipster: o melhor do dia num botão'], ['hoje', 'Listas de hoje'], ['ajuda', 'Todos os comandos'], ['app', 'Abrir o app']].map(([command, description]) => ({ command, description })) });

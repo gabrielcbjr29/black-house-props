@@ -21,6 +21,7 @@ import { runBacktest } from './backtest.js';
 import { fetchBDLGames } from './bdl.js';
 import { fetchESPNDay, fetchESPNSummary } from './espnbox.js';
 import { buildBotData, focoFile } from './botdata.js';
+import { fetchGolazo } from './golazo.js';
 import { normName } from './http.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -251,6 +252,9 @@ async function main() {
   // Novig (21/11): preço de bolsa sem margem, separado do consenso; segunda opinião do Radar
   let novig = null; // Foco (29/11): a Novig também é preço justo do bot
   try { const nv = novigLines(lists); novig = { date, gen: new Date().toISOString(), lines: nv }; await writeFile(join(dirname(OUT), 'novig.json'), JSON.stringify(novig)); if (nv.length) log(`  Novig: ${nv.length} linhas`); } catch (e) { warnings.push('novig.json falhou: ' + e.message); }
+  // Golazo (29/11): props da exchange Golazo pela função do Supabase (a chave fica lá). Comparativo com a 99play e preço justo
+  let golazo = null;
+  try { golazo = await fetchGolazo({ date, log }); if (golazo) await writeFile(join(dirname(OUT), 'golazo.json'), JSON.stringify(golazo)); } catch (e) { warnings.push('golazo.json falhou: ' + e.message); }
   const srcs = [env.ODDS_API_KEY && 'The Odds API', env.SGO_API_KEY && 'SportsGameOdds', kalshi.length && 'Kalshi'].filter(Boolean);
   sources.odds = oddsLines.length ? `${srcs.join(' + ')} (${oddsLines.length} linhas)` : srcs.length ? `${srcs.join(' + ')}: nenhuma linha ainda` : 'sem fonte de odds: linhas de referência e linha digitada por você';
   await saveState(STATE, state);
@@ -286,7 +290,7 @@ async function main() {
   try { const txt = JSON.stringify(prevSeason); let old = ''; try { old = await readFile(PREV, 'utf8'); } catch { } if (old !== txt) await writeFile(PREV, txt); } catch (e) { warnings.push('prev.json falhou: ' + e.message); }
   // lista pronta para o bot do Telegram
   // 29/11: a Finta saiu da NBA (pedido do dono: só 99play)
-  try { const bd = buildBotData({ ...slate, prev: prevSeason }, { w: +(env.BOT_W || .4), novig, kalshi: kalshi.length ? { date, gen: new Date().toISOString(), list: kalshi } : null }); await writeFile(join(dirname(OUT), 'bot.json'), JSON.stringify(bd)); await writeFile(join(dirname(OUT), 'foco.json'), JSON.stringify(focoFile(bd))); log(`  bot.json: ${bd.rows.length} linhas`); }
+  try { const bd = buildBotData({ ...slate, prev: prevSeason }, { w: +(env.BOT_W || .4), novig, golazo, kalshi: kalshi.length ? { date, gen: new Date().toISOString(), list: kalshi } : null }); await writeFile(join(dirname(OUT), 'bot.json'), JSON.stringify(bd)); await writeFile(join(dirname(OUT), 'foco.json'), JSON.stringify(focoFile(bd))); log(`  bot.json: ${bd.rows.length} linhas`); }
   catch (e) { warnings.push('bot.json falhou: ' + e.message); }
   // 7. resultados dos últimos dias: o app usa para liquidar as tips registradas (green/red/devolvida)
   const outros = await Promise.all([curL, prevL].map(l => loadHist(useESPN ? l : 'espn-' + l)));

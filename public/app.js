@@ -88,12 +88,17 @@ async function load() {
   // aba Jogador (23/11): quem ganha com os desfalques de hoje (collector/jogador.js), mostrado nos cards de jogo
   getJSON('data/jogador/fora.json').then(f => { if (f?.times) { FORA = f.times; if (state.view === 'jogos') renderGames(); } });
   // 🎯 Foco (29/11): sequência + matchup + EV positivo pelo preço justo (Kalshi/Novig), calculado na coleta
+  getJSON('data/golazo.json').then(g => { if (g?.lines && g.date === SLATE?.meta?.date) { GZ = new Map(); for (const l of g.lines) { const k = gzKey(l.name) + '|' + l.mk; (GZ.get(k) || GZ.set(k, []).get(k)).push(l); } if (state.view === 'props') renderProps(); } });
   getJSON('data/foco.json').then(f => { if (f?.list && f.date === SLATE?.meta?.date) { FOCO = new Map(f.list.map(x => [`${x.id}|${x.m}|${x.s === 'o' ? 'over' : 'under'}`, x])); try { renderFigura(); } catch { } if (state.view === 'props') renderProps(); } });
 }
 let FORA = {};
 let FOCO = new Map(); // chave pid|mercado|lado → { pz, zs, ez, fc }
 const focoOf = (pr, s) => FOCO.get(`${pr.p.id}|${pr.mk}|${s.side}`);
-const ZSLB = { K: 'Kalshi', N: 'Novig' };
+const ZSLB = { K: 'Kalshi', N: 'Novig', G: 'Golazo' };
+// Golazo (29/11): melhor odd da exchange na mesma linha e lado (data/golazo.json)
+let GZ = new Map();
+const gzKey = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
+const gzOf = (pr, line, side) => { const x = (GZ.get(gzKey(pr.p.name) + '|' + pr.mk) || []).find(l => l.line === line); const o = x && (side === 'over' ? x.o : x.u); return o > 1 ? { odd: o, liq: side === 'over' ? x.lo : x.lu } : null; };
 const ganhoTxt = x => [['pts', 'pts'], ['reb', 'reb'], ['ast', 'ast']].filter(([k]) => (x[k] || 0) >= (k === 'pts' ? 1 : .5)).map(([k, l]) => `+${fmt(x[k])} ${l}`).join(', ');
 function quemGanha(t) {
   const f = FORA[t]; if (!f?.ganhos?.length) return '';
@@ -348,7 +353,9 @@ function stakeCell(s) { const u = stakeU(s); return s.odd ? (u ? `<b>${uFmt(u)}<
 function card({ pr, e, s }) {
   const p = pr.p, on = inSlip(pr.id, s.side), u = stakeU(s);
   const fz = focoOf(pr, s);
-  const tags = [...(fz?.fc ? [`<span class="tag good">🎯 Foco · EV justo ${sgnPct(fz.ez)} (${ZSLB[fz.zs] ?? 'bolsa'} ${Math.round(fz.pz * 100)}%)</span>`] : []), ...alerts(pr, s.side).map(([t, c]) => `<span class="tag ${c}">${esc(t)}</span>`)].filter(Boolean);
+  const gz = gzOf(pr, e.line, s.side), o99 = pr.book?.books?.['99play']?.[s.side === 'over' ? 'o' : 'u'];
+  const gzTag = gz ? [`<span class="tag ${o99 && gz.odd > o99 ? 'good' : ''}" title="Melhor odd da exchange Golazo na mesma linha${gz.liq ? ` (${gz.liq} disponíveis)` : ''}">Golazo @${gz.odd.toFixed(2).replace('.', ',')}${o99 && gz.odd > o99 ? ' · paga mais' : ''}</span>`] : [];
+  const tags = [...gzTag, ...(fz?.fc ? [`<span class="tag good">🎯 Foco · EV justo ${sgnPct(fz.ez)} (${ZSLB[fz.zs] ?? 'bolsa'} ${Math.round(fz.pz * 100)}%)</span>`] : []), ...alerts(pr, s.side).map(([t, c]) => `<span class="tag ${c}">${esc(t)}</span>`)].filter(Boolean);
   return `<article class="pcard${s.ev > 0 ? ' value' : ''} ${s.side}" style="--tc:${teamCol(p.team)}">
   <div class="pc-head">${jer(p)}<div class="pc-name"><button class="link" data-open="${pr.id}" data-side="${s.side}">${esc(p.name)}</button><span class="sub">${POSLB[p.pos]} ${matchLabel(pr)}, ${brTime(pr.game.timeUTC)}</span></div>${notaChip({ pr, e, s })}${gradeChip(s.grade)}</div>
   <div class="pc-line"><span class="side ${s.side}">${sideLb(s.side)}</span><span class="lnum">${fmt(e.line)}</span><span class="mk">${MARKETS[pr.mk].lb}</span>${srcTag(pr)}</div>
