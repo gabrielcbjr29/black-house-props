@@ -15,7 +15,7 @@ const require = createRequire(import.meta.url);
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const OUT = process.argv[2] || join(ROOT, '..', 'qa-out');
 const PAGES = [
-  ['index.html', 'Props'], ['index.html#jogos', 'Jogos'], ['index.html#tendencias', 'Tendências'], ['jogador.html', 'Jogador'], ['matriz.html', 'Matriz'], ['radar.html', 'Radar'], ['resultados.html', 'Resultados'],
+  ['index.html', 'Início'], ['index.html#props', 'Props'], ['index.html#jogos', 'Jogos'], ['index.html#tendencias', 'Tendências'], ['jogador.html', 'Jogador'], ['matriz.html', 'Matriz'], ['radar.html', 'Radar'], ['resultados.html', 'Resultados'],
 ];
 const VIEWS = [['celular', { width: 390, height: 844 }], ['computador', { width: 1366, height: 900 }]];
 // fotos tela a tela, rolando a página como no aparelho (a foto da página inteira de uma vez abre a gaveta de filtros e
@@ -91,7 +91,7 @@ async function main() {
     await page.route(/fonts\.(googleapis|gstatic)\.com/, rt => rt.fulfill({ status: 200, contentType: 'text/css', body: '' }));
     const t0 = Date.now();
     await page.goto(base + file, { waitUntil: 'networkidle', timeout: 45000 }).catch(e => erros.push('carregar: ' + e.message.split('\n')[0]));
-    await page.waitForTimeout(1500);
+    await page.waitForTimeout(file === 'index.html' ? 5000 : 1500); // o Início tem a abertura da bola (~3 s)
     const ms = Date.now() - t0;
     await page.addScriptTag({ content: axeSrc });
     const ax = await page.evaluate(async () => {

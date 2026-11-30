@@ -717,6 +717,33 @@ function renderTrends() {
   TRBG = cores.length ? import('./cenas3d.js').then(m => m.montaAlbum($('#trBg'), cores)).catch(() => null) : null;
 }
 
+/* ---------------- INÍCIO ---------------- */
+// 30/11: tela de entrada. A bola sobe e quica no meio da quadra; no quique a quadra acende e os botões aparecem.
+// A abertura roda uma vez por visita (ao voltar para o Início, a quadra já está acesa).
+let IN3 = null, INabriu = false, INsaiu = false;
+const IN_IC = { jogos: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3v18M5.6 5.6c3.5 3 3.5 9.8 0 12.8M18.4 5.6c-3.5 3-3.5 9.8 0 12.8"/>', tendencias: '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>',
+  jogador: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 12h4a2 2 0 0 0 0-4M21 12h-4a2 2 0 0 1 0-4"/>', placar: '<path d="M4 20h16M6 16l4-5 4 3 5-7"/><circle cx="19" cy="7" r="1.6"/>',
+  matriz: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>', radar: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12l6-6"/>' };
+function renderInicio() {
+  const m = SLATE.meta, d0 = new Date(m.date + 'T12:00:00Z'), wd = d0.toLocaleDateString('pt-BR', { weekday: 'long', timeZone: 'UTC' }), dl = d0.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'UTC' });
+  const ng = SLATE.games.length, first = SLATE.games.map(g => g.timeUTC).sort()[0];
+  $('#inK').textContent = `${wd}, ${dl} · ${ng} ${ng === 1 ? 'jogo' : 'jogos'} · ${PROPS.length.toLocaleString('pt-BR')} linhas${first ? ' · bola ao alto ' + brTime(first) : ''}`.toUpperCase();
+  $('#h-inicio').innerHTML = ng ? `Rodada de<br>${esc(wd)}` : 'Sem jogos hoje';
+  const fz = FOCO.size ? rowsAll().filter(r => focoOf(r.pr, r.s)?.fc).sort((a, b) => focoOf(b.pr, b.s).ez - focoOf(a.pr, a.s).ez)[0] : null, x = fz ?? topPicks(1)[0], pk = $('#inPick');
+  if (x) { pk.hidden = false; pk.dataset.open = x.pr.id; pk.dataset.side = x.s.side;
+    pk.innerHTML = `<span class="t">${fz ? '🎯 Foco nº 1' : 'Melhor linha agora'} · ${esc(x.pr.p.team)} ${esc(matchLabel(x.pr))}, ${brTime(x.pr.game.timeUTC)}</span><b>${esc(x.pr.p.name)}</b><span class="l">${sideLb(x.s.side)} ${fmt(x.e.line)} ${MARKETS[x.pr.mk].lb.toLowerCase()} · ${pct(x.s.p)}</span>${x.s.odd ? `<span class="o">@${fmt(x.s.odd, 2)}</span>` : ''}`; }
+  else pk.hidden = true;
+  const esc_ = layups(20).length;
+  const T = [['jogos', '#jogos', 'Jogos', String(ng), ng === 1 ? 'jogo hoje' : 'jogos hoje'], ['tendencias', '#tendencias', 'Tendências', String(esc_), 'na escada segura'], ['jogador', 'jogador.html', 'Jogador', '3D', 'arremessos e linha viva'],
+    ['placar', '#placar', 'Placar', 'CLV', 'métodos pelo fechamento'], ['matriz', 'matriz.html', 'Matriz', '14', 'estatísticas por jogo'], ['radar', 'radar.html', 'Radar', '+EV', 'varredura a cada coleta']];
+  $('#inTiles').innerHTML = T.map(([k, href, n, v, sub], i) => `<a class="in-tile" href="${href}" style="--k:${i}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IN_IC[k]}</svg><b>${n}</b><span>${esc(v)}</span><small>${esc(sub)}</small></a>`).join('');
+  const box = $('#inBox'), mostra = () => box.classList.add('pronto');
+  if (INabriu) { if (INsaiu) { mostra(); IN3?.then(c => c?.pular()); } return; } // renderInicio roda de novo quando chegam dados: não corta a abertura
+  INabriu = true; box.classList.remove('pronto');
+  IN3 = import('./entrada3d.js').then(m => m.montaEntrada(box, { onPronto: mostra })).catch(() => { mostra(); return null; });
+  setTimeout(mostra, 4500); // segurança: os botões aparecem mesmo se o 3D não abrir
+}
+
 /* ---------------- JOGOS ---------------- */
 // 30/11 (opção A aprovada pelo dono): quadra 3D no topo pintada com as cores dos dois times do jogo escolhido
 let JG3 = null, JG3p = null, JGsel = null;
@@ -1406,7 +1433,7 @@ function toggleSlip(id, side) {
   store.set('slip2', SLIP); refreshLists(); if (D) renderDrawer();
 }
 function refreshLists() { if (state.view === 'props') renderProps(); if (state.view === 'tendencias') renderTrends(); if (state.view === 'jogos') renderGames(); if (state.view === 'banca') renderBanca(); renderSlip(); }
-const VIEWS = ['props', 'tendencias', 'jogos', 'defesa', 'multipla', 'placar', 'banca', 'guia'];
+const VIEWS = ['inicio', 'props', 'tendencias', 'jogos', 'defesa', 'multipla', 'placar', 'banca', 'guia'];
 let placarBusy = false;
 async function renderPlacar(force = false) {
   const el = $('#placarView'); if (!el || placarBusy) return; placarBusy = true;
@@ -1415,7 +1442,7 @@ async function renderPlacar(force = false) {
   finally { placarBusy = false; }
 }
 function route() {
-  let h = location.hash.slice(1); if (h === 'sistema' || h === 'usar') h = 'guia'; state.view = VIEWS.includes(h) ? h : 'props';
+  let h = location.hash.slice(1); if (h === 'sistema' || h === 'usar') h = 'guia'; state.view = VIEWS.includes(h) ? h : 'inicio';
   if (D) { D = null; $('#drawer').hidden = true; $('#scrim').hidden = true; }
   if (!$('#modal').hidden) closeModal();
   $('#filters').classList.remove('open');
@@ -1423,8 +1450,9 @@ function route() {
   $$('.topnav a,.botnav a').forEach(a => a.getAttribute('href') === '#' + state.view ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const bnM = $('#bnMais'); if (bnM) { bnM.classList.toggle('atual', !!$('.bn-mais a[aria-current]')); fecharMais(); }
   if (state.view === 'placar') renderPlacar();
+  if (state.view !== 'inicio' && INabriu) INsaiu = true;
   if (!SLATE) return;
-  ({ props: () => { renderOnboard(); renderSummary(); renderProps(); }, tendencias: renderTrends, jogos: renderGames, defesa: renderDvP, guia: renderGuide, banca: renderBanca, placar: () => { }, multipla: () => { } })[state.view]();
+  ({ inicio: renderInicio, props: () => { renderOnboard(); renderSummary(); renderProps(); }, tendencias: renderTrends, jogos: renderGames, defesa: renderDvP, guia: renderGuide, banca: renderBanca, placar: () => { }, multipla: () => { } })[state.view]();
   renderSlip(); window.scrollTo(0, 0);
 }
 
@@ -1435,6 +1463,7 @@ function bind() {
     tr.addEventListener('pointermove', e => { const c = e.target.closest('.fig'); if (!c || calmo() || e.pointerType === 'touch') return; const r = c.getBoundingClientRect(), px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
       c.style.setProperty('--ry', ((px - .5) * 14).toFixed(1) + 'deg'); c.style.setProperty('--rx', ((.5 - py) * 10).toFixed(1) + 'deg'); c.style.setProperty('--mx', (px * 100).toFixed(0) + '%'); c.style.setProperty('--my', (py * 100).toFixed(0) + '%'); });
     tr.addEventListener('pointerout', e => { const c = e.target.closest('.fig'); if (c && !c.contains(e.relatedTarget)) { c.style.removeProperty('--rx'); c.style.removeProperty('--ry'); } }); }
+  $('#inTiles').addEventListener('pointermove', e => { const t = e.target.closest('.in-tile'); if (!t) return; const b = t.getBoundingClientRect(); t.style.setProperty('--mx', e.clientX - b.left + 'px'); t.style.setProperty('--my', e.clientY - b.top + 'px'); });
   $('#jgChips').addEventListener('click', e => { const b = e.target.closest('[data-jg]'); const g = b && SLATE?.games.find(x => x.id === b.dataset.jg); if (g) jogoSel(g, true); });
   $('#fMarkets').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return; if (b.dataset.grp) toggleArr('groups', b.dataset.grp); else toggleArr('markets', b.dataset.v); });
   $('#fPos').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) toggleArr('pos', b.dataset.v); });
@@ -1514,7 +1543,7 @@ function bind() {
     else if (t.hasAttribute('data-obclose')) { store.set('ob1', true); renderOnboard(); }
     else if (t.hasAttribute('data-sync')) syncNow(false);
     else if (t.dataset.goto) location.hash = t.dataset.goto;
-    else if (t.dataset.presetGo) { const p = PRESETS.find(x => x.id === t.dataset.presetGo); F = Object.assign({}, DEF, { view: F.view }, p.f, { preset: p.id }); LIMIT = 60; renderProps(); $('#presets').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    else if (t.dataset.presetGo) { const p = PRESETS.find(x => x.id === t.dataset.presetGo); const go = () => { F = Object.assign({}, DEF, { view: F.view }, p.f, { preset: p.id }); LIMIT = 60; renderProps(); $('#presets').scrollIntoView({ behavior: 'smooth', block: 'start' }); }; if (state.view !== 'props') { location.hash = 'props'; setTimeout(go, 90); } else go(); }
     else if (t.hasAttribute('data-chg')) { CHG_OPEN = !CHG_OPEN; renderSummary(); }
     else if (t.hasAttribute('data-seen')) { store.set('seen:' + SLATE.meta.date, snapshotNow()); CHG_OPEN = false; renderSummary(); toast('Pronto: mudanças marcadas como vistas'); }
     else if (t.id === 'searchBtn' || t.id === 'searchPill') openSearch();
