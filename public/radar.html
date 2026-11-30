@@ -8,7 +8,6 @@
 <meta name="color-scheme" content="dark light">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap">
 <script>try{const t=JSON.parse(localStorage.getItem("garrafao:theme"));if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="styles.css">
 <style>
@@ -31,9 +30,9 @@
 .blip { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #45CF88; box-shadow: 0 0 10px #45CF88; }
 .blip.hot { width: 14px; height: 14px; margin: -7px 0 0 -7px; animation: ping 1.8s ease-out infinite; }
 .blip.dim { background: #2D3B32; box-shadow: none; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; }
-@keyframes ping { 0% { box-shadow: 0 0 0 0 rgba(69,207,136,.7), 0 0 12px #45CF88; } 100% { box-shadow: 0 0 0 16px rgba(69,207,136,0), 0 0 12px #45CF88; } }
+@keyframes ping { 0% { box-shadow: 0 0 0 0 rgba(69,207,136,.7), 0 0 12px #45CF88; } 100% { box-shadow: 0 0 0 9px rgba(69,207,136,0), 0 0 12px #45CF88; } }
 @media (prefers-reduced-motion: reduce) { .sweep, .blip.hot { animation: none; } }
-.rd-pills { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.rd-pills { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
 .pill { font: 700 12px/1 var(--f); letter-spacing: .14em; text-transform: uppercase; padding: 7px 11px; border-radius: 99px; border: 1px solid #1F5A3A; color: #6FE0A4; background: #082014; }
 .live { font: 700 12px/1 var(--f); letter-spacing: .14em; text-transform: uppercase; color: #C3CDC6; display: inline-flex; align-items: center; gap: 7px; }
 .live i { width: 8px; height: 8px; border-radius: 50%; background: #2DB46E; box-shadow: 0 0 0 0 rgba(45,180,110,.6); animation: ping 2s infinite; }
@@ -108,7 +107,7 @@
 <body>
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="./#props" aria-label="Início">
+    <a class="brand" href="./#props" title="Início">
       <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="8" fill="#2DB46E"/><path d="M17 5.5 28 13.5V28H6V13.5Z" fill="#000"/><path d="M12.6 28v-7.6h8.8V28M12.6 20.4a4.4 4.4 0 0 1 8.8 0" fill="none" stroke="#fff" stroke-width="2"/></svg>
       <div><b>Black House</b><small>props NBA</small></div>
     </a>

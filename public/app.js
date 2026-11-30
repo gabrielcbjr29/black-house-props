@@ -564,7 +564,7 @@ function renderSummary() {
   const tile = (g, i) => `<button class="day" data-game="${g.id}" aria-pressed="${sel.has(g.id)}" style="--i:${i}" aria-label="${g.away} em ${g.home}, ${brTime(g.timeUTC)}. Ver as props deste jogo"><small>${brTime(g.timeUTC)}</small><b>${g.away}</b><span>${g.home}</span></button>`;
   const stLb = { out: 'Fora', doubtful: 'Provável fora', questionable: 'Dúvida' };
   const nA = id => strong.filter(x => x.pr.game.id === id).length;
-  const tileJ = (g, i) => { const k = nA(g.id); return `<button class="pj-tile" data-game="${g.id}" aria-pressed="${sel.has(g.id)}" style="--i:${i}" aria-label="${esc(TEAM_INFO[g.away]?.[0] || g.away)} em ${esc(TEAM_INFO[g.home]?.[0] || g.home)}, ${brTime(g.timeUTC)}. Ver as props deste jogo"><span class="pj-time">${brTime(g.timeUTC)}</span><b>${esc(TEAM_INFO[g.away]?.[0] || g.away)} × ${esc(TEAM_INFO[g.home]?.[0] || g.home)}</b><small class="${k ? 'tem' : ''}">${k ? `${k} ${k === 1 ? 'linha' : 'linhas'} nota A` : 'sem nota A ainda'}</small></button>`; };
+  const tileJ = (g, i) => { const k = nA(g.id); return `<button class="pj-tile" data-game="${g.id}" aria-pressed="${sel.has(g.id)}" style="--i:${i}" title="Ver as props deste jogo"><span class="pj-time">${brTime(g.timeUTC)}</span><b>${esc(TEAM_INFO[g.away]?.[0] || g.away)} × ${esc(TEAM_INFO[g.home]?.[0] || g.home)}</b><small class="${k ? 'tem' : ''}">${k ? `${k} ${k === 1 ? 'linha' : 'linhas'} nota A` : 'sem nota A ainda'}</small></button>`; };
   el.innerHTML = `${games.length ? `<div class="placar-jogos${PL_INTRO ? ' intro' : ''}" role="group" aria-label="Jogos de hoje"><button class="pj-tile all" data-gameall aria-pressed="${!sel.size}"><span class="pj-time">${games.length}</span><b>${games.length === 1 ? 'jogo hoje' : 'jogos hoje'}</b><small>ver todas as linhas</small></button>${games.map(tileJ).join('')}</div>` : ''}
   <div class="dash">
     <section class="dpanel stats">
@@ -604,8 +604,8 @@ function renderFigura() {
   const R = 42, C = 2 * Math.PI * R, ang = (pBook ?? 0) * 2 * Math.PI - Math.PI / 2;
   const tick = pBook == null ? '' : `<line x1="${(50 + 35 * Math.cos(ang)).toFixed(1)}" y1="${(50 + 35 * Math.sin(ang)).toFixed(1)}" x2="${(50 + 49 * Math.cos(ang)).toFixed(1)}" y2="${(50 + 49 * Math.sin(ang)).toFixed(1)}" stroke="var(--gold)" stroke-width="3" stroke-linecap="round"/>`;
   box.innerHTML = `<div class="fg-tilt"><div class="fg-card">
-    <div class="fg-flip" role="button" tabindex="0" aria-pressed="false" aria-label="Entrada do dia: ${esc(p.name)}, ${sideLb(s.side).toLowerCase()} ${fmt(line)} ${esc(mk.lb.toLowerCase())}. Toque para ver os últimos 10 jogos">
-      <div class="fg-face fg-front">
+    <div class="fg-flip">
+      <div class="fg-face fg-front" aria-label="Entrada do dia: ${esc(p.name)}, ${sideLb(s.side).toLowerCase()} ${fmt(line)} ${esc(mk.lb.toLowerCase())}" role="group">
         <span class="fg-big" aria-hidden="true">${esc(p.num ?? '')}</span>
         <svg class="fg-court" viewBox="0 0 50 22" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M17 22V3h16v19M31 3a6 6 0 0 1-12 0M3 22V14A23.75 23.75 0 0 1 47 14v8" fill="none" stroke="currentColor" stroke-width=".25"/></svg>
         <div class="fg-head fg-z1"><span class="fg-selo" style="--tc:${teamCol(p.team)}">${esc(p.team)}</span><span class="fg-meta">${fz ? '🎯 Foco do dia' : 'Entrada do dia'}<br>contra ${esc(pr.opp)}, ${brTime(pr.game.timeUTC)}</span></div>
@@ -615,14 +615,14 @@ function renderFigura() {
         <div class="fg-mk fg-z1">${esc(mk.lb)}</div>
         <div class="fg-row fg-z2"><span class="fg-line">${sideLb(s.side)} ${fmt(line)}</span>${s.odd ? `<span class="fg-odd">@${fmt(s.odd, 2)}</span>` : ''}</div>
         <div class="fg-row fg-z1">${s.ev != null && s.ev > 0 ? `<span class="fg-edge">+${fmt(s.ev * 100, 1)}% de valor</span>` : ''}${pBook != null ? `<span class="fg-small">o mercado dá ${pct(pBook)} (traço dourado)</span>` : ''}</div>
-        <div class="fg-hint">Toque para virar</div>
+        <button type="button" class="fg-hint fg-virar" aria-expanded="false">Toque para virar</button>
       </div>
-      <div class="fg-face fg-back">
+      <div class="fg-face fg-back" inert>
         <h3>Últimos ${vals.length} jogos</h3><span class="fg-small">${esc(mk.lb)}, do mais antigo ao mais recente</span>
         <div class="fg-bars">${vals.map((v, k) => `<div class="fg-b${hit(v) ? '' : ' lo'}" style="--h:${(v / max * 100).toFixed(1)};--k:${k}"><em>${fmt(v, 0)}</em><i></i></div>`).join('')}<div class="fg-gold" style="bottom:${(line / max * 100).toFixed(1)}%"></div></div>
         <div class="fg-opps">${logs.map(g => `<span>${esc(g[L.opp])}</span>`).join('')}</div>
         <div class="fg-row fg-foot"><b>${over ? 'Passou' : 'Ficou abaixo'} em ${hits} de ${vals.length}</b><span class="fg-small">média ${fmt(avg)}</span></div>
-        <button class="btn sm fg-open" data-open="${pr.id}" data-side="${s.side}">Abrir a ficha</button>
+        <div class="fg-row"><button class="btn sm fg-open" data-open="${pr.id}" data-side="${s.side}">Abrir a ficha</button><button type="button" class="btn sm ghost fg-virar">Virar de volta</button></div>
       </div>
     </div><div class="fg-sheen" aria-hidden="true"></div></div></div>`;
   const tilt = box.querySelector('.fg-tilt'), card = box.querySelector('.fg-card'), flip = box.querySelector('.fg-flip');
@@ -633,9 +633,13 @@ function renderFigura() {
     card.style.setProperty('--mx', (px * 100).toFixed(1) + '%'); card.style.setProperty('--my', (py * 100).toFixed(1) + '%');
   });
   tilt.addEventListener('pointerleave', () => { card.classList.remove('live'); card.style.setProperty('--rx', '0deg'); card.style.setProperty('--ry', '0deg'); });
-  const virar = () => { const on = flip.classList.toggle('on'); flip.setAttribute('aria-pressed', on); };
-  flip.addEventListener('click', ev => { if (!ev.target.closest('[data-open]')) virar(); });
-  flip.addEventListener('keydown', ev => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target === flip) { ev.preventDefault(); virar(); } });
+  // 29/11 (teste de acessibilidade): o cartão não é mais um botão com botões dentro; virar fica num botão de cada lado
+  // e o lado de trás fica fora do Tab enquanto não aparece
+  const front = flip.querySelector('.fg-front'), back = flip.querySelector('.fg-back');
+  const virar = foco => { const on = flip.classList.toggle('on'); back.inert = !on; front.inert = on; flip.querySelector('.fg-front .fg-virar').setAttribute('aria-expanded', on);
+    if (foco) (on ? back.querySelector('.fg-open') : front.querySelector('.fg-virar'))?.focus({ preventScroll: true }); };
+  flip.addEventListener('click', ev => { if (ev.target.closest('[data-open]')) return; virar(!!ev.target.closest('.fg-virar') && ev.detail === 0); });
+  flip.addEventListener('keydown', ev => { if (ev.key === 'Escape' && flip.classList.contains('on')) { ev.preventDefault(); virar(true); } });
   const io = new IntersectionObserver(es => {
     if (!es[0].isIntersecting) return; io.disconnect();
     const arc = box.querySelector('.fg-arc'), cnt = box.querySelector('[data-cnt]'), alvo = +cnt.dataset.cnt;
@@ -1124,7 +1128,7 @@ function renderOnboard() {
   if (store.get('ob1', false)) { el.innerHTML = ''; return; }
   el.innerHTML = `<section class="onboard" aria-labelledby="obT"><button class="ob-close" data-obclose>Entendi</button>
     <h2 id="obT">Como usar em 4 passos</h2><p>Leva um minuto. Tudo isso fica explicado também no Guia.</p>
-    <ol>
+    <ol tabindex="0" aria-label="Os 4 passos">
       <li><b>Comece pelo topo</b>As props já vêm ordenadas pelas melhores do dia. Os atalhos acima da lista filtram por ângulo: valor contra o mercado, sem o colega, sequência.</li>
       <li><b>Leia a régua</b>Verde é a chance. O traço é o que a odd cobra. Verde passando do traço quer dizer valor.<div class="ob-demo">${valbar({ p: .58, odd: 1.9, fair: 1 / .58 })}</div></li>
       <li><b>Confira na sua casa</b>Toque em “Minha linha” ou importe as linhas da Betano, Bet365 e outras. O app recalcula chance, EV e stake.</li>
@@ -1388,6 +1392,7 @@ function route() {
   $('#filters').classList.remove('open');
   VIEWS.forEach(v => $('#v-' + v).hidden = v !== state.view);
   $$('.topnav a,.botnav a').forEach(a => a.getAttribute('href') === '#' + state.view ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  const bnM = $('#bnMais'); if (bnM) { bnM.classList.toggle('atual', !!$('.bn-mais a[aria-current]')); fecharMais(); }
   if (state.view === 'placar') renderPlacar();
   if (!SLATE) return;
   ({ props: () => { renderOnboard(); renderSummary(); renderProps(); }, tendencias: renderTrends, jogos: renderGames, defesa: renderDvP, guia: renderGuide, banca: renderBanca, placar: () => { }, multipla: () => { } })[state.view]();
@@ -1541,4 +1546,16 @@ setTimeout(() => import('./arena3d.js').then(m => m.montaArena($('#arena'))).cat
 // app instalável (só quando hospedado, por exemplo no GitHub Pages)
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('claude.ai') && !location.hostname.includes('claudeusercontent')) {
   navigator.serviceWorker.register('sw.js').catch(() => { });
+}
+
+/* menu de baixo no celular (29/11): botão "Mais" abre o resto das seções */
+function fecharMais(foco) { const b = $('#bnMais'), l = $('#bnMaisLista'); if (!b || l.hidden) return; l.hidden = true; b.setAttribute('aria-expanded', 'false'); if (foco) b.focus(); }
+{
+  const b = $('#bnMais'), l = $('#bnMaisLista');
+  if (b && l) {
+    b.addEventListener('click', () => { const abrir = l.hidden; l.hidden = !abrir; b.setAttribute('aria-expanded', String(abrir)); if (abrir) l.querySelector('a')?.focus({ preventScroll: true }); });
+    l.addEventListener('click', ev => { if (ev.target.closest('a')) fecharMais(); });
+    document.addEventListener('click', ev => { if (!ev.target.closest('.botnav')) fecharMais(); });
+    document.addEventListener('keydown', ev => { if (ev.key === 'Escape') fecharMais(true); });
+  }
 }

@@ -8,7 +8,6 @@
 <meta name="color-scheme" content="dark light">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap">
 <script>try{const t=JSON.parse(localStorage.getItem("garrafao:theme"));if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="styles.css">
 <style>
@@ -35,7 +34,7 @@
 .mx-t { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 760px; font-variant-numeric: tabular-nums; }
 .mx-t th { font-size: 11px; font-weight: 800; color: var(--muted); letter-spacing: .04em; text-align: center; padding: 10px 6px; border-bottom: 1px solid var(--line); background: var(--surface-2); position: sticky; top: 0; }
 .mx-t th button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 4px 6px; border-radius: 6px; letter-spacing: inherit; }
-.mx-t th button[aria-sort] { color: var(--gold, var(--warn)); }
+.mx-t th button.on { color: var(--gold, var(--warn)); }
 .mx-t th:first-child, .mx-t td:first-child { position: sticky; left: 0; z-index: 1; text-align: left; background: var(--surface); }
 .mx-t th:first-child { z-index: 2; background: var(--surface-2); }
 .mx-t td { padding: 7px 6px; border-bottom: 1px solid var(--line); text-align: center; }
@@ -64,7 +63,7 @@
 <body>
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="./#props" aria-label="Início">
+    <a class="brand" href="./#props" title="Início">
       <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="8" fill="#2DB46E"/><path d="M17 5.5 28 13.5V28H6V13.5Z" fill="#000"/><path d="M12.6 28v-7.6h8.8V28M12.6 20.4a4.4 4.4 0 0 1 8.8 0" fill="none" stroke="#fff" stroke-width="2"/></svg>
       <div><b>Black House</b><small>props NBA</small></div>
     </a>
@@ -151,7 +150,7 @@ function render() {
   const si = S.sort ?? Math.floor(T.m.length / 2);
   const key = r => si === 'ln' ? (r.lnH == null ? -1 : r.lnH / (r.n || 1)) : si === 'nome' ? 0 : si === 'mu' ? (r.rk.rank ?? 0) : (r.n ? r.cel[si].h / r.n : -1) + (r.n ? r.avg / 1e4 : 0);
   rows.sort(si === 'nome' ? (a, b) => a.p.name.localeCompare(b.p.name) : (a, b) => key(b) - key(a));
-  const th = (k, lb) => `<th scope="col"><button data-sort="${k}"${String(si) === String(k) ? ' aria-sort="descending"' : ''}>${lb}${String(si) === String(k) ? ' ▾' : ''}</button></th>`;
+  const th = (k, lb) => `<th scope="col"${String(si) === String(k) ? ' aria-sort="descending"' : ''}><button data-sort="${k}"${String(si) === String(k) ? ' class="on"' : ''}>${lb}${String(si) === String(k) ? ' ▾' : ''}</button></th>`;
   const head = `<thead><tr>${th('nome', 'JOGADOR')}${th('ln', 'LINHA 99')}${th('mu', 'MATCHUP')}${T.m.map((m, i) => th(i, m + '+')).join('')}</tr></thead>`;
   if (!rows.length) { $('#t').innerHTML = head + `<tbody><tr><td class="mx-vazio" colspan="${3 + T.m.length}">Ninguém nesse filtro.</td></tr></tbody>`; return; }
   const body = rows.map(r => {
