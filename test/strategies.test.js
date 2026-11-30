@@ -5,7 +5,7 @@ import { STRATEGIES, MK_EST, pickStrategies, strategyCtx } from '../collector/st
 const base = { id: 'p1', n: 'A', t: 'DET', o: 'WAS', g: 'g1', mn: 30, st: 'ok', nt: 60, sc: 60, l10: [8, 10], k: 0, b: '99play', c9: 1, d: 1.85 };
 test('modelo por mercado: uma estratégia por mercado monitorado', () => {
   assert.deepEqual(MK_EST, ['2PA', '2PM', '3PA', '3PM', 'FGM', 'FTA', 'FTM', 'RA']);
-  assert.equal(new Set(STRATEGIES.map(s => s.id)).size, 36); // + Método Minutos e 19 do Modelo v2 (18/11) + Núcleo under (26/11) + Foco, Golazo e Golazo × Kalshi (29/11)
+  assert.equal(new Set(STRATEGIES.map(s => s.id)).size, 37); // + Método Minutos e 19 do Modelo v2 (18/11) + Núcleo under (26/11) + Foco, Golazo e Golazo × Kalshi (29/11)
   // arquivadas em 17/11 e na revisão de 26/11 (as que deram prejuízo no papel e na auditoria)
   assert.deepEqual(STRATEGIES.filter(s => s.off).map(s => s.id).sort(), ['m-3pa', 'm-3pm', 'm-fgm', 'minutos', 'oport-forte', 'reserva-under', 'top10-forte',
     'v2-2pm', 'v2-3pa', 'v2-3pm', 'v2-ast', 'v2-fgm', 'v2-pa', 'v2-pra', 'v2-pts', 'v2-reb', 'v2-tov']);

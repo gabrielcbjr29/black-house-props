@@ -89,6 +89,16 @@ STRATEGIES.push({
   sort: (a, b) => (b.ez - a.ez) || (rt(b.l10) - rt(a.l10)),
 });
 
+// Foco · fila (30/11, pedido do dono: "tudo que pingar no Foco, corrige e planilha"): toda linha que aparece no Foco
+// (sequência + matchup = r.tr, a mesma lista do foco.json), com ou sem preço justo. Só no papel: sem alerta, sem teto por
+// jogador (cada mercado conta), odd da 99play. A liquidação e o CLV são os de sempre; a planilha do Foco lê daqui.
+STRATEGIES.push({
+  id: 'foco-fila', name: 'Foco · tudo (monitor)', markets: ['PTS', 'REB', 'AST', '3PM', 'PRA', 'PR', 'PA', 'RA', 'FGM', '2PM', '2PA', '3PA', 'FTM', 'FTA', 'STL', 'BLK', 'SB', 'TOV', 'PF'], max: 80, quiet: true,
+  descr: 'Monitor do Foco: toda linha com sequência + matchup (regra da Tendência) que aparece no Foco, com ou sem EV pelo preço justo (Kalshi/Novig). Só no papel, sem alerta, uma entrada por jogador e mercado, odd da 99play.',
+  test: r => !!r.tr,
+  sort: (a, b) => ((b.fc ? 1 : 0) - (a.fc ? 1 : 0)) || ((b.ez ?? -9) - (a.ez ?? -9)) || (rt(b.l10) - rt(a.l10)),
+});
+
 // Golazo × 99play (29/11, pedido do dono): EV positivo na odd da 99play pelo preço justo da exchange Golazo (os dois lados
 // na mesma linha, spread até 8%). Só no papel, medido pelo fechamento (CLV) da 99play. Uma por jogador, ordem pelo EV.
 STRATEGIES.push({
@@ -161,14 +171,14 @@ export function pickStrategies(bot, games = []) {
   const tip = Object.fromEntries((games || []).map(g => [g.id, g.timeUTC || g.utc || null]));
   const out = [], ctx = strategyCtx(bot.rows);
   for (const S of STRATEGIES.filter(S => !S.off)) {
-    const rows = (S.src === 'gz' ? (bot.gz || []).map(x => ({ ...x, d: x.o9, b: '99play', p: x.pg, e: x.eg })) : S.src === 'gk' ? (bot.gk || []).map(x => ({ ...x, d: x.og, b: 'Golazo', p: x.pf, e: x.ek })) : S.id === 'tendencia' || S.id === 'foco' ? [...bot.rows, ...(bot.trend || [])] : S.id === 'minutos' ? [...bot.rows, ...(bot.trend || []), ...(bot.mins || [])] : bot.rows).filter(r => { try { return S.test(r, ctx); } catch { return false; } })
+    const rows = (S.src === 'gz' ? (bot.gz || []).map(x => ({ ...x, d: x.o9, b: '99play', p: x.pg, e: x.eg })) : S.src === 'gk' ? (bot.gk || []).map(x => ({ ...x, d: x.og, b: 'Golazo', p: x.pf, e: x.ek })) : S.id === 'tendencia' || S.id === 'foco' || S.id === 'foco-fila' ? [...bot.rows, ...(bot.trend || [])] : S.id === 'minutos' ? [...bot.rows, ...(bot.trend || []), ...(bot.mins || [])] : bot.rows).filter(r => { try { return S.test(r, ctx); } catch { return false; } })
       .sort(S.sort || ((a, b) => ((b.sc ?? b.nt ?? 0) - (a.sc ?? a.nt ?? 0)) || ((edgeOf(b) ?? -1) - (edgeOf(a) ?? -1))));
     const seen = new Set(); let k = 0;
     for (const r of rows) {
       const key = S.one ? r.id : r.id + '|' + r.m; if (seen.has(key)) continue; seen.add(key);
       // Foco: odd da 99play, chance e EV pelo preço justo (o que o método viu)
-      const fz = S.id === 'foco', gzs = S.src === 'gz', gks = S.src === 'gk';
-      out.push({ strategy_id: S.id, pid: r.id, name: r.n, team: r.t, opp: r.o, mk: r.m, side: r.s, line: r.l, odd: fz ? r.o9 : r.d ?? null,
+      const fz = S.id === 'foco' || S.id === 'foco-fila', gzs = S.src === 'gz', gks = S.src === 'gk';
+      out.push({ strategy_id: S.id, pid: r.id, name: r.n, team: r.t, opp: r.o, mk: r.m, side: r.s, line: r.l, odd: fz ? (r.o9 ?? r.d ?? null) : r.d ?? null,
         odd_src: gks ? 'Golazo' : fz || gzs ? '99play' : r.d ? (r.k ? 'Kalshi' : (r.b || 'casa')) : 'estimada', p: fz ? r.pz : r.p,
         edge: fz ? r.ez : gzs ? r.eg : gks ? r.ek : edgeOf(r) == null ? null : Math.round(edgeOf(r) * 1e4) / 1e4,
         nota: r.nt ?? null, tip_utc: tip[r.g] || null, sq: r.sq?.length ? r.sq.slice(0, 10) : null, ...(r.t9 ? { t9: r.t9 } : {}) });
