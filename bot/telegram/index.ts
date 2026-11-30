@@ -1507,7 +1507,7 @@ async function answer(text: string, chatId: number, page = 1): Promise<Out> {
     const val = G.filter(x => (x.eg ?? -1) >= .03).sort((a, b) => b.eg! - a.eg!), mais = G.filter(x => x.mais).sort((a, b) => ((b.ek ?? -1) - (a.ek ?? -1)) || (b.og! / b.o9 - a.og! / a.o9));
     const L = modo === 'mais' ? mais : val, tit = modo === 'mais' ? '🟢 GOLAZO PAGA MAIS QUE A 99PLAY' : '💎 VALOR NA 99PLAY PELO PREÇO DA GOLAZO';
     const txt = `<b>${tit}</b>\n<i>${L.length} linhas · leitura da Golazo ${d.gzg ? hourBR(d.gzg) : '—'}</i>\n\n` + (L.length ? L.slice(0, 15).map(ln).join('\n\n') : 'Nenhuma agora.')
-      + `\n\n<i>${modo === 'mais' ? 'Mesma linha e lado. Entre parênteses, o dinheiro disponível na melhor odd da Golazo. EV da Golazo só quando há Kalshi ou Novig.' : 'Preço justo = chance sem margem da Golazo (os dois lados na mesma linha, spread até 8%). Só no papel: medido pelo fechamento (estratégia Golazo × 99play).'}</i>` + FOOT;
+      + `\n\n<i>${modo === 'mais' ? 'Mesma linha e lado. Entre parênteses, o dinheiro disponível na melhor odd da Golazo. EV da Golazo só quando há Kalshi ou Novig.' : 'EM TESTE: preço justo = chance sem margem da Golazo (os dois lados na mesma linha, spread até 8%). A Golazo ainda não provou que acerta como a Kalshi; fica no papel, medido pelo fechamento, até o teste de ~13/12.'}</i>` + FOOT;
     return { text: txt, kb: { inline_keyboard: [[BTN(`💎 Valor na 99play (${val.length})`, '/golazo'), BTN(`🟢 Golazo paga mais (${mais.length})`, '/golazo mais')], HOME] } };
   }
   if (cmd === 'tentativas') {

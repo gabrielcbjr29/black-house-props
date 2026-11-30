@@ -145,7 +145,8 @@ export function buildBotData(slate, { w = .4, full = false, kalshi = null, novig
     // acerto por nível da defesa adversária nesta temporada: [fracas, parecidas com a de hoje, fortes], cada um [acertos, jogos]
     if (s.hits?.DF && (s.hits.DF[1] || s.hits.DP[1] || s.hits.DT[1])) row.dn = [s.hits.DF, s.hits.DP, s.hits.DT];
     const tr = trendOK(row); if (tr) row.tr = 1;
-    // Foco: odd da 99play no lado (o9) e o EV pelo preço justo (Kalshi, senão Golazo, senão Novig): pz = chance, zs = fonte, ez = EV
+    // Foco: odd da 99play no lado (o9) e o EV pelo preço justo (Kalshi, senão Novig): pz = chance, zs = fonte, ez = EV.
+    // 29/11: a Golazo NÃO é juiz do Foco até a auditoria provar que ela erra pouco (teste em ~13/12); aqui só mostra a odd dela
     const b9 = pr.book?.books?.['99play'], o9 = b9 ? (row.s === 'o' ? b9.o : b9.u) : null;
     if (o9 > 1) row.o9 = o9;
     // Golazo na linha da 99play: og = melhor odd do lado, gq = dinheiro nela, pg = chance sem margem (spread até 8%)
@@ -154,7 +155,6 @@ export function buildBotData(slate, { w = .4, full = false, kalshi = null, novig
     if (Gr?.p != null && Gr.spread <= GZ_SPREAD) row.pg = r3(Gr.p);
     if (tr && o9 > 1 && FOCO.mk.includes(pr.mk)) {
       let pz = row.kp ?? null, zs = pz != null ? 'K' : null;
-      if (pz == null && row.pg != null) { pz = row.pg; zs = 'G'; }
       if (pz == null) { pz = novigAt(NV.get(nvKey(pr.p.name) + '|' + pr.mk), e.line, row.s, pr.d); if (pz != null) zs = 'N'; }
       if (pz != null) { row.pz = r3(pz); row.zs = zs; row.ez = r3(pz * o9 - 1); if (focoOK(row)) row.fc = 1; }
     }
