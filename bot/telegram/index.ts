@@ -84,6 +84,71 @@ async function loadAud() {
   if (a?.total) { AUD = a; AUD_AT = Date.now(); }
   return AUD;
 }
+// /seq (30/11, pedido do dono): sequência de qualquer jogador da liga num mercado, mesmo sem jogo hoje.
+// seq.json = últimos 20 jogos de cada jogador: [data, adv, casa, min, pts, reb, oreb, ast, stl, blk, tov, pf, fgm, fga, tpm, tpa, ftm, fta]
+type SeqP = [string, string, string, (string | number)[][]];
+let SEQ: { at: number; p: SeqP[] } | null = null;
+async function loadSeq() {
+  if (SEQ && Date.now() - SEQ.at < 600_000) return SEQ.p;
+  const url = (await cfg()).dataUrl.replace(/bot\.json.*$/, 'seq.json');
+  const j = await fetch(url + '?t=' + Math.floor(Date.now() / 600_000)).then(r => r.ok ? r.json() : null).catch(() => null);
+  if (!j?.p) throw new Error('sequências indisponíveis');
+  SEQ = { at: Date.now(), p: j.p }; return SEQ.p;
+}
+const SQV: Record<string, (g: any[]) => number> = { PTS: g => g[4], REB: g => g[5], AST: g => g[7], '3PM': g => g[14], PRA: g => g[4] + g[5] + g[7], PR: g => g[4] + g[5], PA: g => g[4] + g[7], RA: g => g[5] + g[7],
+  FGM: g => g[12], FGA: g => g[13], '2PM': g => g[12] - g[14], '2PA': g => g[13] - g[15], '3PA': g => g[15], FTM: g => g[16], FTA: g => g[17], STL: g => g[8], BLK: g => g[9], SB: g => g[8] + g[9], TOV: g => g[10], PF: g => g[11] };
+const SQS: Record<string, string> = {};
+for (const [k, l] of Object.entries({ PTS: 'pontos ponto pts pt p', REB: 'rebotes rebote reb r', AST: 'assistencias assistencia assist assists ast a', '3PM': '3pm 3 3pts triplos triplo bolasde3 bolade3 de3 tres cestasde3 3convertidos',
+  PRA: 'pra ptsrebast pontosrebotesassistencias', PR: 'pr ptsreb pontosrebotes', PA: 'pa ptsast pontosassistencias', RA: 'ra rebast rebotesassistencias', FGM: 'fgm arremessosconvertidos cestas', FGA: 'fga arremessos arremessostentados',
+  '2PM': '2pm de2 de2convertidos 2convertidos', '2PA': '2pa de2tentados 2tentados tentativasde2', '3PA': '3pa de3tentados 3tentados tentativasde3 bolasde3tentadas', FTM: 'ftm ll lanceslivres lanceslivresconvertidos llconvertidos lances',
+  FTA: 'fta lltentados lanceslivrestentados lancestentados tentativasll', STL: 'roubos roubo stl', BLK: 'tocos toco blk', SB: 'sb rt roubostocos stlblk', TOV: 'erros erro tov perdas', PF: 'faltas falta pf' })) for (const w of l.split(' ')) SQS[w] = k;
+const SQN: Record<string, string> = { PTS: 'Pontos', REB: 'Rebotes', AST: 'Assistências', '3PM': 'Bolas de 3', PRA: 'Pts+Reb+Ast', PR: 'Pts+Reb', PA: 'Pts+Ast', RA: 'Reb+Ast', FGM: 'Arremessos convertidos', FGA: 'Arremessos tentados', '2PM': 'De 2 convertidos', '2PA': 'De 2 tentados', '3PA': 'Bolas de 3 tentadas', FTM: 'Lances livres convertidos', FTA: 'Lances livres tentados', STL: 'Roubos', BLK: 'Tocos', SB: 'Roubos+Tocos', TOV: 'Erros', PF: 'Faltas' };
+const SQ_USO = `<b>📈 SEQUÊNCIA DE UM JOGADOR</b>\n\nDigite o nome e o mercado, e se quiser a linha:\n<code>/seq brunson pontos</code>\n<code>/seq jokic reb+ast 18,5</code>\n<code>/seq edwards 3 3,5</code>\n\nMercados: pontos, rebotes, assistências, 3 (bolas de 3), pra, pr, pa, ra, ll (lances livres), lltentados, 2pm, 3pa, fga, roubos, tocos, sb, erros, faltas.\nSem linha, uso a da casa de hoje; se ele não joga hoje, uma linha pela média.`;
+async function seqCmd(rest: string[]): Promise<Out> {
+  if (!rest.length) return { text: SQ_USO, kb: { inline_keyboard: [HOME] } };
+  const toks = [...rest]; let linha: number | null = null;
+  if (toks.length > 1 && /^\d+([.,]\d+)?$/.test(toks.at(-1)!)) linha = parseFloat(toks.pop()!.replace(',', '.'));
+  let mk = '';
+  for (let k = Math.min(3, toks.length - 1); k >= 1 && !mk; k--) { const w = norm(toks.slice(-k).join('')).replace(/ /g, ''); const m = SQV[toks.at(-1)!.toUpperCase()] && k === 1 ? toks.at(-1)!.toUpperCase() : SQS[w]; if (m) { mk = m; toks.splice(-k); } }
+  const P = await loadSeq().catch(() => null); if (!P) return { text: 'As sequências ainda não foram publicadas. Tente depois da próxima coleta.', kb: { inline_keyboard: [HOME] } };
+  const q = norm(toks.join(' '));
+  let cand = /^\d+$/.test(q) ? P.filter(x => x[0] === q) : P.filter(x => { const n = norm(x[1]); return q.split(' ').every(w => n.split(' ').some(t => t.startsWith(w))); });
+  if (!cand.length && q.length >= 3) cand = P.filter(x => norm(x[1]).includes(q));
+  if (!cand.length) return { text: `Não achei <b>${esc(toks.join(' '))}</b> nesta temporada.\n\n` + SQ_USO, kb: { inline_keyboard: [HOME] } };
+  if (cand.length > 1) { const ex = cand.filter(x => norm(x[1]) === q); if (ex.length === 1) cand = ex; }
+  const minMed = (x: SeqP) => x[3].slice(0, 10).reduce((a, g) => a + +g[3], 0) / Math.max(1, Math.min(10, x[3].length));
+  if (cand.length > 1) return { text: `<b>📈 Qual ${esc(toks.join(' '))}?</b>`, kb: { inline_keyboard: [...[...cand].sort((a, b) => minMed(b) - minMed(a)).slice(0, 8).map(x => [BTN(`${x[1]} (${x[2]})`, `/seq ${x[0]} ${mk || 'PTS'}${linha != null ? ' ' + linha : ''}`)]), HOME] } };
+  const [pid, nome, time, logs] = cand[0];
+  if (!mk) return { text: `<b>📈 ${esc(nome)}</b> (${time})\nQual mercado?`, kb: { inline_keyboard: [[BTN('Pontos', `/seq ${pid} PTS`), BTN('Rebotes', `/seq ${pid} REB`), BTN('Assist.', `/seq ${pid} AST`)], [BTN('Bolas de 3', `/seq ${pid} 3PM`), BTN('PRA', `/seq ${pid} PRA`), BTN('Reb+Ast', `/seq ${pid} RA`)], [BTN('LL tentados', `/seq ${pid} FTA`), BTN('Roubos+Tocos', `/seq ${pid} SB`), BTN('Faltas', `/seq ${pid} PF`)], HOME] } };
+  const vals = logs.map(g => SQV[mk](g as any[]));
+  // linha da casa de hoje (bot.json), se houver
+  const d = await data().catch(() => null); const hoje = d?.rows.find(r => r.id === pid && r.m === mk) ?? null; const jogoHoje = d?.rows.find(r => r.id === pid) ?? null;
+  let fonte = '';
+  if (linha == null && hoje) { linha = hoje.l; fonte = ` <i>(linha de hoje${hoje.o9 ? ` · 99play @${n2(hoje.o9)}` : hoje.d && hoje.b ? ` · ${esc(hoje.b)} @${n2(hoje.d)}` : ''})</i>`; }
+  const med = (a: number[]) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+  if (linha == null) { linha = Math.floor(med(vals.slice(0, 10))) + .5; fonte = ' <i>(pela média dos últimos 10; ele não tem linha hoje)</i>'; }
+  const L = linha, ic = (v: number) => v > L ? '✅' : v < L ? '❌' : '➖';
+  const conta = (a: number[]) => `${a.filter(v => v > L).length}/${a.length}`;
+  const l10 = vals.slice(0, 10), mins = logs.slice(0, 10).map(g => +g[3]);
+  const opp = jogoHoje?.o ?? null, vsOpp = opp ? logs.map((g, i) => [g, vals[i]] as const).filter(([g]) => g[1] === opp) : [];
+  const dm = (s: string) => s.slice(8, 10) + '/' + s.slice(5, 7);
+  const ult = String(logs[0][0]), parado = d?.date ? Math.round((Date.parse(d.date) - Date.parse(ult)) / 864e5) : 0;
+  const jogo = logs.slice(0, 10).map((g, i) => `${dm(String(g[0]))} ${g[2] ? 'x' : '@'} ${String(g[1]).padEnd(3)} ${String(vals[i]).padStart(3)} ${ic(vals[i])} ${g[3]}min`).join('\n');
+  const txt = `<b>📈 SEQUÊNCIA · ${esc(nome.toUpperCase())}</b> (${time})
+<b>${SQN[mk]}</b> · linha <b>${n1(L)}</b>${fonte}${jogoHoje ? `\n🏀 Hoje: ${jogoHoje.home ? 'x' : '@'} ${esc(jogoHoje.o)} · ${esc(jogoHoje.h)}` : ''}
+
+${parado > 5 ? `⚠️ <b>Último jogo em ${dm(ult)}</b> (${parado} dias parado: confira se ele volta)\n\n` : ''}<b>Últimos ${l10.length}</b> (mais recente primeiro)
+${l10.map(ic).join('')} <b>${conta(l10)}</b> acima · ${l10.filter(v => v < L).length} abaixo
+🔢 <code>${l10.join('-')}</code>
+📊 Últimos 5: <b>${conta(vals.slice(0, 5))}</b> · últimos ${vals.length}: <b>${conta(vals)}</b>
+📐 Média L10 <b>${n1(Math.round(med(l10) * 10) / 10)}</b>${vals.length > l10.length ? ` · L${vals.length} ${n1(Math.round(med(vals) * 10) / 10)}` : ''} · mín ${Math.min(...l10)} · máx ${Math.max(...l10)} · ⏱️ ${n1(Math.round(med(mins) * 10) / 10)} min${vsOpp.length ? `\n🆚 Contra ${esc(opp!)} nesta temporada: ${vsOpp.map(([, v]) => `${v}${ic(v)}`).join(' ')}` : ''}
+
+<b>Jogo a jogo</b>
+<code>${jogo}</code>`;
+  const mkb = ['PTS', 'REB', 'AST', '3PM', 'PRA', 'RA'].map(k => BTN((k === mk ? '• ' : '') + ({ PTS: 'Pts', REB: 'Reb', AST: 'Ast', '3PM': '3PM', PRA: 'PRA', RA: 'R+A' } as any)[k], `/seq ${pid} ${k}`));
+  return { text: fitHTML(txt), kb: { inline_keyboard: [mkb.slice(0, 3), mkb.slice(3), [BTN(`➖ Linha ${n1(L - 1)}`, `/seq ${pid} ${mk} ${L - 1}`), BTN(`➕ Linha ${n1(L + 1)}`, `/seq ${pid} ${mk} ${L + 1}`)], HOME] } };
+}
+
 async function data(): Promise<Data> {
   if (CACHE && Date.now() - CACHE.at < 120_000) return CACHE.data;
   const [r] = await Promise.all([fetch((await cfg()).dataUrl + '?t=' + Math.floor(Date.now() / 120_000), { headers: { 'Cache-Control': 'no-cache' } }), loadAud()]);
@@ -1359,6 +1424,7 @@ const HELP = `<b>📖 COMANDOS</b>
 <b>Filtros</b>
 /mais pontos · /menos rebotes
 /jogo LAL · /jogador brunson
+/seq brunson pontos 24,5 · sequência de qualquer jogador num mercado
 
 <b>Rodada</b>
 /jogos · /desfalques · /resumo
@@ -1398,7 +1464,7 @@ Toque em 🔎 e o número para abrir a análise completa na mesma mensagem (L5, 
 As listas mostram só odds entre 1,40 e 3,50.`;
 const MENU = { inline_keyboard: [
   [BTN('🎯 FOCO · sequência + matchup + EV+', '/foco', 'success')],
-  [BTN('🟢 Golazo × 99play', '/golazo')],
+  [BTN('🟢 Golazo × 99play', '/golazo'), BTN('📈 Sequência', '/seq')],
   [BTN('🔥 Top do dia', '/top'), BTN('💰 Valor', '/valor'), BTN('🛡️ Seguras', '/seguras')],
   [BTN('🏀 Pontos', '/pontos'), BTN('🙌 Rebotes', '/rebotes'), BTN('🎯 Assist.', '/assist')],
   [BTN('👌 Bolas de 3', '/tres'), BTN('➕ PRA', '/pra'), BTN('🧩 Combinados', '/combinados')],
@@ -1551,11 +1617,12 @@ async function answer(text: string, chatId: number, page = 1): Promise<Out> {
   if (cmd === 'rodar') return rodarCmd(chatId);
   if (cmd === 'radar') return radarCmd(rest);
   if (cmd === 'ler') return rodarCmd(chatId, true);
+  if (cmd === 'seq' || cmd === 'sequencia') return seqCmd(rest);
   if (cmd === 'jogador') {
     const q = norm(arg); if (q.length < 3) return { text: 'Digite o nome assim: <code>/jogador brunson</code>', kb: { inline_keyboard: [HOME] } };
     const rows = d.rows.filter(r => norm(r.n).includes(q)); if (!rows.length) return { text: `Nenhuma linha boa hoje para <b>${esc(arg)}</b>.`, kb: { inline_keyboard: [HOME] } };
     const o = list(d, rows, '👤 ' + rows[0].n.toUpperCase(), 12, raw, page, false);
-    o.kb.inline_keyboard.unshift([BTN('🔗 Correlação', ('/correl ' + rows[0].id).slice(0, 60))]);
+    o.kb.inline_keyboard.unshift([BTN('🔗 Correlação', ('/correl ' + rows[0].id).slice(0, 60)), BTN('📈 Sequência', `/seq ${rows[0].id} ${rows[0].m}`)]);
     return o;
   }
   if (cmd === 'multipla') return multipla(d, rest[0], om);
@@ -2320,7 +2387,7 @@ Deno.serve(async (req: Request) => {
     const self = base ? `${base}/functions/v1/telegram-bot` : `https://${url.host}${url.pathname}`;
     const hook = await TG('setWebhook', { url: self, secret_token: SECRET, allowed_updates: ['message', 'callback_query', 'channel_post', 'edited_channel_post', 'my_chat_member'], drop_pending_updates: true });
     const cmds = await TG('setMyCommands', { commands: [
-      ['foco', '🎯 Foco: sequência + matchup + EV positivo'], ['golazo', '🟢 Golazo × 99play'], ['top', 'Melhores do dia (ex.: /top 20)'], ['valor', 'Valor com odd de casa'], ['seguras', 'Chance de 65% ou mais'], ['pontos', 'Melhores em pontos'], ['rebotes', 'Melhores em rebotes'],
+      ['foco', '🎯 Foco: sequência + matchup + EV positivo'], ['seq', '📈 Sequência (ex.: /seq brunson pontos 24,5)'], ['golazo', '🟢 Golazo × 99play'], ['top', 'Melhores do dia (ex.: /top 20)'], ['valor', 'Valor com odd de casa'], ['seguras', 'Chance de 65% ou mais'], ['pontos', 'Melhores em pontos'], ['rebotes', 'Melhores em rebotes'],
       ['assist', 'Melhores em assistências'], ['tres', 'Bolas de 3'], ['pra', 'Pts+Reb+Ast'], ['combinados', 'PR, PA, RA e PRA'], ['tentativas', 'Arremessos tentados'], ['convertidos', 'Arremessos convertidos'],
       ['defesa', 'Roubos, tocos, erros e faltas'], ['faltas', 'Faltas cometidas'], ['mais', 'Só "mais de" (ex.: /mais pontos)'], ['menos', 'Só "menos de"'], ['jogo', 'Linhas de um jogo (ex.: /jogo LAL)'], ['jogador', 'Linhas de um jogador'],
       ['multipla', 'Múltipla (ex.: /multipla 3 ou 4,5)'], ['jogos', 'Jogos de hoje'], ['desfalques', 'Lesões'], ['resumo', 'Resumo da rodada'], ['cards', 'Melhores do dia em imagem'], ['pdf', 'PDF com as melhores entradas do dia'], ['modelo', 'Modelo BH: chance de qualquer linha'], ['testes', 'Testes do Modelo BH'], ['toptentativas', 'Top 10 do modelo em tentativas'], ['topra', 'Top 10 do modelo em reb+ast'], ['receber', 'Receber os tops todo dia'], ['banca', 'Entradas registradas, lucro e ROI'], ['ontem', 'Resultado de ontem'], ['estrategias', 'Modelo por mercado: placar e entradas'], ['minutos', 'Método Minutos: placar e entradas do dia'], ['veredito', 'Veredito pelo fechamento (CLV) de cada método'], ['correl', 'Props correlacionadas entre companheiros (ex.: /correl wagner 8 ast)'], ['radar', 'Radar +EV: na mira agora e carteira de teste (Kelly)'], ['resultadoscanal', 'Resultados do canal Black House (gabarito)'], ['gabarito', 'Gabarito de ontem por mercado'], ['status', 'Saúde do sistema: coleta, leitor e papel'], ['placar', 'Placar da verdade: modelo × 99play × Kalshi'], ['canais', 'Canais: postagem automática e configuração'], ['escadas', 'Escadas: pontos + rebotes + assistências do mesmo jogador'], ['pauta', 'Pauta do Tipster: o melhor do dia num botão'], ['hoje', 'Listas de hoje'], ['ajuda', 'Todos os comandos'], ['app', 'Abrir o app']].map(([command, description]) => ({ command, description })) });

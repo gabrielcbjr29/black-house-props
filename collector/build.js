@@ -16,6 +16,7 @@ import { fetchKalshi, DEFAULT_SERIES } from './kalshi.js';
 import { MODES, DEFAULT_BOOKS, loadState, saveState, mergeLines, novigLines } from './oddsplan.js';
 import { USAGE } from './http.js';
 import { dailySummary, sendTelegram, radarAlerts } from './notify.js';
+import { buildSeq } from './seq.js';
 import { buildSlate, buildResults, buildPrevSeason, idAliases } from './slate.js';
 import { runBacktest } from './backtest.js';
 import { fetchBDLGames } from './bdl.js';
@@ -263,6 +264,9 @@ async function main() {
   let prevSlate = null; try { prevSlate = JSON.parse(await readFile(OUT, 'utf8')); } catch { }
   const slate = buildSlate({ date, season: curL, cur: Object.values(cur.games), prev: Object.values(prev.games), today, b2b: yTeams, injuries, gameOdds, oddsLines, lineups, prevSlate,
     names: { ...prev.names, ...cur.names }, nums: { ...prev.nums, ...cur.nums }, sources, warnings });
+  // sequência de todos os jogadores da liga (para o /seq do bot)
+  try { const sq = buildSeq({ date, cur: Object.values(cur.games), names: { ...prev.names, ...cur.names } }); await writeFile(join(dirname(OUT), 'seq.json'), JSON.stringify(sq)); log(`  seq.json: ${sq.p.length} jogadores`); }
+  catch (e) { warnings.push('seq.json falhou: ' + e.message); }
   // backtest 1x por dia → calibração automática das chances por mercado
   const BT = join(ROOT, 'public', 'data', 'backtest.json');
   let bt = null; try { bt = JSON.parse(await readFile(BT, 'utf8')); } catch { }
