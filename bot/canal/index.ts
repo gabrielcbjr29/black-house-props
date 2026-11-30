@@ -75,7 +75,7 @@ const owner = async (k?: Canal) => String(k?.owner ?? '') || await admin();
 // ---------- legenda ----------
 // duas casas com o mesmo shareCode e o mesmo id de evento (plataforma Altenar); só muda o domínio e o ref de afiliado
 const CASAS: Record<string, { nome: string; base: string; refKey: string; ref: string }> = {
-  '99': { nome: '99play', base: 'https://99play.im', refKey: 'AFF_REF', ref: 'rca5p' },
+  '99': { nome: '99play', base: 'https://99play.icu', refKey: 'AFF_REF', ref: 'rca5p' },
   '365': { nome: 'BR365', base: 'https://br365.io', refKey: 'AFF_REF_365', ref: 'nac6j' },
 };
 // domínio de cada casa em bot_config (DOM_99 / DOM_365): quando a casa trocar de domínio, muda lá sem mexer no código

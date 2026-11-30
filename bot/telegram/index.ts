@@ -29,7 +29,7 @@ async function cfg(): Promise<Cfg> {
   }
   const get = (k: string) => Deno.env.get(k) || v[k] || '';
   CFG = { token: get('TELEGRAM_BOT_TOKEN'), secret: get('WEBHOOK_SECRET'), allowed: get('ALLOWED_CHATS').split(',').map(s => s.trim()).filter(Boolean),
-    dataUrl: get('DATA_URL') || 'https://gabrielcbjr29.github.io/black-house-props/data/bot.json', report: get('REPORT_TOKEN'), affRef: get('AFF_REF') || 'rca5p', affRef365: get('AFF_REF_365') || 'nac6j', dom99: (get('DOM_99') || 'https://99play.im').replace(/\/+$/, ''), dom365: (get('DOM_365') || 'https://br365.io').replace(/\/+$/, ''), at: Date.now() };
+    dataUrl: get('DATA_URL') || 'https://gabrielcbjr29.github.io/black-house-props/data/bot.json', report: get('REPORT_TOKEN'), affRef: get('AFF_REF') || 'rca5p', affRef365: get('AFF_REF_365') || 'nac6j', dom99: (get('DOM_99') || 'https://99play.icu').replace(/\/+$/, ''), dom365: (get('DOM_365') || 'https://br365.io').replace(/\/+$/, ''), at: Date.now() };
   return CFG;
 }
 // banco (REST do próprio Supabase, com a chave de serviço): testes do Modelo BH
@@ -2168,7 +2168,7 @@ async function cfCmd(chatId: number, rest: string[]): Promise<Out> {
   }
   if (field === 'askref' && ['99', '365'].includes(v)) {
     await putCfgKey('PEND_' + chatId, `ref${v} ${k.id}`);
-    return { text: `🔗 Mande agora o seu <b>link de indicação da ${v === '99' ? '99play' : 'BR365'}</b> (o do painel de afiliado, ex.: <code>https://${v === '99' ? '99play.im' : 'br365.io'}/?ref=abc12</code>) ou só o código do ref.`, kb: { inline_keyboard: [[BTN('✖️ Cancelar', `/cn ${id} refs`)]] } };
+    return { text: `🔗 Mande agora o seu <b>link de indicação da ${v === '99' ? '99play' : 'BR365'}</b> (o do painel de afiliado, ex.: <code>https://${v === '99' ? '99play.icu' : 'br365.io'}/?ref=abc12</code>) ou só o código do ref.`, kb: { inline_keyboard: [[BTN('✖️ Cancelar', `/cn ${id} refs`)]] } };
   }
   return cnCmd(chatId, [id]);
 }

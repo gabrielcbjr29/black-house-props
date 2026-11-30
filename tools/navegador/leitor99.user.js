@@ -1,12 +1,15 @@
 // ==UserScript==
 // @name         Black House · leitor 99play
 // @namespace    blackhouse
-// @version      1.8
+// @version      1.9
 // @description  Enquanto uma aba da 99play estiver aberta, lê as linhas de jogador da NBA (com a escada de marcos e o duplo/triplo-duplo) e manda para o Black House: de hora em hora, a cada 15 min nas 3h antes dos jogos e na hora em que você pedir no bot. Desde a 1.4 também lê, de 30 em 30 min, as linhas de futebol (chutes, chutes ao gol, defesas, 1º tempo e faltas; time e jogo) e manda para o Black House Futebol. Também lê, sem clicar em nada, a odd total do Criar Aposta que a 99play mostra quando você monta o bilhete.
 // @match        https://99play.io/*
 // @match        https://99play.im/*
 // @match        https://*.99play.im/*
 // @match        https://99play.xin/*
+// @match        https://99play.icu/*
+// @match        https://*.99play.icu/*
+// @include      /^https:\/\/([a-z0-9-]+\.)?99play\.[a-z]{2,10}\//
 // @match        https://*.biahosted.com/*
 // @updateURL    __C99_SELF__
 // @downloadURL  __C99_SELF__
@@ -25,7 +28,7 @@
   const qs = x => new URLSearchParams({ culture: 'pt-BR', timezoneOffset: '180', integration: '24games1', deviceType: '1', numFormat: 'en-GB', countryCode: 'BR', ...x });
   const hhmm = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
-  const isTop = /(^|\.)99play\.(io|im|xin)$/.test(location.hostname) && window.top === window;
+  const isTop = /(^|\.)99play\.[a-z]{2,10}$/.test(location.hostname) && window.top === window;
 
   // ---------- captura passiva do Criar Aposta (1.3): lê a resposta que a própria página recebe ----------
   // Só respostas com cara de preço de bilhete/criar aposta. Tira qualquer campo pessoal antes de mandar.

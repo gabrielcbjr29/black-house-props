@@ -1,6 +1,6 @@
 // Leitor das linhas de jogador da 99play. Roda na aba da 99play no navegador do app Claude, no computador
 // do usuário (tarefa agendada), e manda a foto para a função c99-ingest do Supabase.
-// Uso: abrir https://99play.io/ e executar este código com TOKEN = valor de C99_TOKEN (tabela bot_config).
+// Uso: abrir https://99play.icu/ e executar este código com TOKEN = valor de C99_TOKEN (tabela bot_config).
 (async (TOKEN) => {
   const BASE = 'https://sb2frontend-altenar2.biahosted.com/api/widget/';
   const TYPES = new Set([768, 772, 770, 774, 773, 771, 25050, 2312, 2313, 2314, 2315, 2317, 2318, 2322, 30070, 30071, 30072, 30073, 30078]);
