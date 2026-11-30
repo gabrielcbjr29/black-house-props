@@ -179,8 +179,8 @@ export function pickStrategies(bot, games = []) {
       // Foco: odd da 99play, chance e EV pelo preço justo (o que o método viu)
       const fz = S.id === 'foco' || S.id === 'foco-fila', gzs = S.src === 'gz', gks = S.src === 'gk';
       out.push({ strategy_id: S.id, pid: r.id, name: r.n, team: r.t, opp: r.o, mk: r.m, side: r.s, line: r.l, odd: fz ? (r.o9 ?? r.d ?? null) : r.d ?? null,
-        odd_src: gks ? 'Golazo' : fz || gzs ? '99play' : r.d ? (r.k ? 'Kalshi' : (r.b || 'casa')) : 'estimada', p: fz ? r.pz : r.p,
-        edge: fz ? r.ez : gzs ? r.eg : gks ? r.ek : edgeOf(r) == null ? null : Math.round(edgeOf(r) * 1e4) / 1e4,
+        odd_src: gks ? 'Golazo' : fz || gzs ? '99play' : r.d ? (r.k ? 'Kalshi' : (r.b || 'casa')) : 'estimada', p: fz ? (r.pz ?? null) : r.p,
+        edge: fz ? (r.ez ?? null) : gzs ? r.eg : gks ? r.ek : edgeOf(r) == null ? null : Math.round(edgeOf(r) * 1e4) / 1e4,
         nota: r.nt ?? null, tip_utc: tip[r.g] || null, sq: r.sq?.length ? r.sq.slice(0, 10) : null, ...(r.t9 ? { t9: r.t9 } : {}) });
       if (++k >= S.max) break;
     }
