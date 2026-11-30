@@ -98,7 +98,7 @@ function fullAlert(x: any, r: any) {
   const dup = /^(Bateu em|Defesa do|Contra o |Sem |Temporada passada|\d+ jogos seguidos)/;
   const wy = (r?.wy ?? []).filter((t: string) => !dup.test(t)).slice(0, 3).map((t: string) => `✅ ${esc(t)}`);
   const wn = (r?.wn ?? []).filter((t: string) => !dup.test(t)).slice(0, 2).map((t: string) => `⚠️ ${esc(t)}`);
-  if (edge != null && edge > .15 && x.strategy_id !== 'foco' && !gk) wn.push('⚠️ <i>Muito acima do mercado: confira notícias antes</i>');
+  if (edge != null && edge > .15 && x.strategy_id !== 'foco') wn.push(gk ? '⚠️ <i>EV muito alto: confira a linha e o dinheiro na Golazo antes</i>' : '⚠️ <i>Muito acima do mercado: confira notícias antes</i>');
   if (r?.st === 'questionable') wn.push('🟡 <i>Jogador em dúvida</i>');
   const why = [...wy, ...wn];
   let text = `${L.slice(0, 3).join('\n')}${body}${why.length ? `\n<blockquote expandable><b>Por que sim / por que não</b>\n${why.join('\n')}</blockquote>` : ''}\n<i>No papel: 1u a @${n2(odd)} · 🔞 18+ · Aposte com responsabilidade</i>`;
