@@ -9,7 +9,8 @@
     "demo": "node collector/demo.js",
     "serve": "node scripts/serve.js",
     "backtest": "node collector/backtest.js",
-    "test": "node --test --test-concurrency=1"
+    "test": "node --test --test-concurrency=1",
+    "qa": "node scripts/qa.mjs"
   },
   "engines": { "node": ">=20" }
 }
