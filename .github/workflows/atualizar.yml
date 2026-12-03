@@ -76,6 +76,8 @@ jobs:
         env:
           # odds reais dos tops do Modelo BH (teste de lucro): reb+ast, arremessos convertidos e lances tentados
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          # 03/12: feed de props da 99play da ClearEdge (linhas da 99play sem o PC do usuário ligado)
+          CLEAREDGE_KEY: ${{ secrets.CLEAREDGE_KEY }}
         run: |
           python3 -m pip install --quiet pandas scikit-learn scipy || pip install --quiet pandas scikit-learn scipy
           python3 model/predict.py public/data/slate.json

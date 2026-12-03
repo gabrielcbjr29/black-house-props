@@ -48,8 +48,45 @@ export function parseEventLines(json, players) {
   return Object.values(best).map(b => ({ pid: b.pid, mk: b.mk, line: b.line, books: { [C99_BOOK]: { o: b.o, u: b.u } }, src: 'c99' }));
 }
 
+/* 03/12: feed de props da 99play da ClearEdge (parceiro; chave em CLEAREDGE_KEY, só no header). Atualiza a cada ~30 min,
+   cache de 5 min, só pré-jogo e só odds confirmadas nos últimos 75 min. Sem ids: jogo = siglas + horário, jogador =
+   nome + time. Preço já vem truncado como a 99play paga. "ladders" (X ou mais) e "team_lines" são outros mercados: fora. */
+export const CE_URL = 'https://api.clearedgeapp.com.br/api/v1/parceiros/99play/nba/props';
+export const CE_MARKETS = {
+  points: 'PTS', rebounds: 'REB', assists: 'AST', three_pointers_made: '3PM', three_pointers_attempted: '3PA',
+  steals: 'STL', blocks: 'BLK', turnovers: 'TOV', personal_fouls: 'PF', points_rebounds: 'PR', points_assists: 'PA',
+  rebounds_assists: 'RA', points_rebounds_assists: 'PRA', steals_blocks: 'SB', field_goals_made: 'FGM',
+  free_throws_made: 'FTM', free_throws_attempted: 'FTA', two_pointers_made: '2PM', two_pointers_attempted: '2PA',
+};
+/* feed → {gameId: [linhas]} no mesmo formato do parseEventLines (só linhas com os dois lados, como o leitor antigo) */
+export function parseFeed(feed, slate) {
+  const out = {}, byName = new Map();
+  for (const p of slate.players || []) { const k = normName(p.name) + '|' + p.team; byName.set(k, p); }
+  const loose = new Map(); for (const p of slate.players || []) { const k = normName(p.name); (loose.get(k) || loose.set(k, []).get(k)).push(p); }
+  const best = {};
+  for (const l of feed?.lines || []) {
+    const mk = CE_MARKETS[l.market]; if (!mk) continue;
+    const line = +l.line, o = +l.over, u = +l.under;
+    if (!Number.isFinite(line) || !(o > 1) || !(u > 1)) continue;
+    // mesmo confronto e mesmo horário (até 6 h de diferença): o feed traz jogos dos próximos dias
+    const g = (slate.games || []).find(x => x.away === l.away && x.home === l.home && (!x.timeUTC || !l.start_utc || Math.abs(Date.parse(x.timeUTC) - Date.parse(l.start_utc)) < 6 * 3600e3));
+    if (!g) continue;
+    const nk = normName(l.player);
+    // reserva: sobrenome + inicial no mesmo time ("Alexandre Sarr" × "Alex Sarr"), só se for um só
+    const ini = (n, t) => { const w = normName(n).split(' '); return w[0]?.[0] + ' ' + w.at(-1) + '|' + t; };
+    const pIni = () => { const c = (slate.players || []).filter(x => ini(x.name, x.team) === ini(l.player, l.team)); return c.length === 1 ? c[0] : null; };
+    const p = byName.get(nk + '|' + l.team) || (loose.get(nk) || []).find(x => x.team === g.home || x.team === g.away) || pIni();
+    if (!p) continue;
+    const key = g.id + '|' + p.id + '|' + mk, bal = Math.abs(1 / o - 1 / u), cur = best[key];
+    if (!cur || bal < cur.bal) best[key] = { g: g.id, bal, l: { pid: p.id, mk, line, books: { [C99_BOOK]: { o, u, at: l.updated_utc || feed.generated_utc } }, src: 'clearedge' } };
+  }
+  for (const b of Object.values(best)) (out[b.g] ||= []).push(b.l);
+  return out;
+}
+
 /**
- * Linhas da 99play para os jogos de hoje. A 99play recusa os servidores do GitHub, então quem lê é o navegador
+ * Linhas da 99play para os jogos de hoje. Desde 03/12 vêm do feed da ClearEdge (CLEAREDGE_KEY), sem o PC do usuário.
+ * Sem a chave ou com o feed fora, segue o caminho antigo: a 99play recusa os servidores do GitHub, então quem lê é o navegador
  * do app Claude no computador do usuário (tarefa agendada, tools/c99-reader.js), que grava a foto no Supabase
  * (função c99-ingest). Aqui a coleta lê a foto mais recente. state: data/odds-state.json (providers.c99).
  * Devolve as linhas do dia: as da foto nova + a última foto dos jogos que já começaram (somem da foto nova).
@@ -75,8 +112,24 @@ export async function fetch99({ slate, state, now = new Date(), log = console.lo
       if (lines.length) { S.events[g.id] = { at: snap.taken_at, ev: ev.id, lines }; used++; }
     }
   } else if (p) log(`  99play: foto de ${Math.round(age)}h atrás, velha demais; uso a última guardada`);
+  // id do jogo na Altenar (link do jogo nos posts e bilhete automático): a foto do leitor lista os jogos dias antes,
+  // então serve mesmo velha (até 4 dias); o feed da ClearEdge não tem id
+  const evId = {};
+  if (p && age <= 96) for (const ev of parseEvents(p)) { const g = ours.get(ev.teams.slice().sort().join('|')); if (g) evId[g.id] = ev.id; }
+  // feed da ClearEdge: passa por cima da foto do leitor nos jogos que ele traz
+  let ce = 0;
+  const key = process.env.CLEAREDGE_KEY;
+  if (key) {
+    let feed = null;
+    try { feed = await get(CE_URL, { timeout: 30000, retries: 1, headers: { 'X-API-Key': key } }); } catch (e) { log(`  99play (ClearEdge): indisponível (${e.message}); fico com a foto do leitor`); }
+    if (feed?.lines) {
+      for (const [gid, lines] of Object.entries(parseFeed(feed, slate))) { S.events[gid] = { at: feed.generated_utc, ev: evId[gid] ?? S.events[gid]?.ev ?? null, lines, src: 'clearedge' }; ce++; }
+      log(`  99play (ClearEdge): retrato de ${feed.generated_utc}, ${feed.counts?.lines ?? feed.lines.length} linhas no feed, ${ce} jogos de hoje`);
+    }
+  }
+  for (const [gid, ev] of Object.entries(evId)) if (S.events[gid] && !S.events[gid].ev) S.events[gid].ev = ev;
   const all = Object.values(S.events).flatMap(x => x.lines);
-  log(`  99play: foto de ${snap?.taken_at ?? '—'}, ${used} jogos dela, ${Object.keys(S.events).length} com linhas, ${all.length} linhas de jogador`);
+  log(`  99play: foto do leitor de ${snap?.taken_at ?? '—'} (${used} jogos), ClearEdge ${ce} jogos, ${Object.keys(S.events).length} com linhas, ${all.length} linhas de jogador`);
   return all;
 }
 

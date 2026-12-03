@@ -44,3 +44,22 @@ test('99play: lê a foto do Supabase e guarda a de jogo que já começou', async
   const st2 = { providers: {} };
   assert.equal((await fetch99({ slate, state: st2, get: async () => ({ taken_at: '2026-11-11T00:00:00Z', payload }), now: new Date('2026-11-12T21:00:00Z'), log: () => {} })).length, 0);
 });
+
+test('parseFeed: feed da ClearEdge vira linhas da 99play (jogo + horário, nome + time, só os dois lados)', async () => {
+  const { parseFeed } = await import('../collector/casa99.js');
+  const slate = { games: [{ id: 'g1', away: 'WAS', home: 'DET', timeUTC: '2026-12-04T00:00:00Z' }],
+    players: [{ id: 'p1', name: 'Cade Cunningham', team: 'DET' }, { id: 'p3', name: 'Alex Sarr', team: 'WAS' }] };
+  const base = { game: 'WAS @ DET', away: 'WAS', home: 'DET', start_utc: '2026-12-04T00:00:00+00:00', updated_utc: '2026-12-03T20:00:00+00:00' };
+  const feed = { generated_utc: '2026-12-03T20:05:00+00:00', lines: [
+    { ...base, player: 'Cade Cunningham', team: 'DET', market: 'points', line: 27.5, over: 1.85, under: 1.9 },
+    { ...base, player: 'Alexandre Sarr', team: 'WAS', market: 'rebounds_assists', line: 9.5, over: 1.8, under: 1.95 },
+    { ...base, player: 'Cade Cunningham', team: 'DET', market: 'assists', line: 8.5, over: 1.8, under: null },
+    { ...base, player: 'Cade Cunningham', team: 'DET', market: 'quarter_especiais_points', line: 7.5, over: 1.8, under: 1.9 },
+    { ...base, start_utc: '2026-12-08T00:00:00+00:00', player: 'Cade Cunningham', team: 'DET', market: 'rebounds', line: 5.5, over: 1.8, under: 1.9 },
+  ] };
+  const out = parseFeed(feed, slate);
+  assert.deepEqual(Object.keys(out), ['g1']);
+  assert.deepEqual(out.g1.map(l => [l.pid, l.mk, l.line, l.books['99play'].o, l.books['99play'].u]),
+    [['p1', 'PTS', 27.5, 1.85, 1.9], ['p3', 'RA', 9.5, 1.8, 1.95]]);
+  assert.equal(out.g1[0].books['99play'].at, '2026-12-03T20:00:00+00:00');
+});
