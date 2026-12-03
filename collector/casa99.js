@@ -123,7 +123,10 @@ export async function fetch99({ slate, state, now = new Date(), log = console.lo
     let feed = null;
     try { feed = await get(CE_URL, { timeout: 30000, retries: 1, headers: { 'X-API-Key': key } }); } catch (e) { log(`  99play (ClearEdge): indisponível (${e.message}); fico com a foto do leitor`); }
     if (feed?.lines) {
-      for (const [gid, lines] of Object.entries(parseFeed(feed, slate))) { S.events[gid] = { at: feed.generated_utc, ev: evId[gid] ?? S.events[gid]?.ev ?? null, lines, src: 'clearedge' }; ce++; }
+      let nl = 0;
+      for (const [gid, lines] of Object.entries(parseFeed(feed, slate))) { S.events[gid] = { at: feed.generated_utc, ev: evId[gid] ?? S.events[gid]?.ev ?? null, lines, src: 'clearedge' }; ce++; nl += lines.length; }
+      // hora do retrato: o bot usa para dizer se a 99play está atualizada (o feed só traz odd confirmada nos últimos 75 min)
+      S.ce = { gen: feed.generated_utc, jogos: ce, linhas: nl, lido: now.toISOString() };
       log(`  99play (ClearEdge): retrato de ${feed.generated_utc}, ${feed.counts?.lines ?? feed.lines.length} linhas no feed, ${ce} jogos de hoje`);
     }
   }

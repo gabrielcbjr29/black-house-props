@@ -78,7 +78,7 @@ function fullAlert(x: any, r: any) {
   if (gk) L.push(`📵 <i>Sem coleta da 99play hoje: odd da Golazo comparada com o preço justo de fora</i>`);
   L.push(`💵 <code>@${n2(odd)}</code> ${x.odd_src === 'Golazo' ? 'Golazo' : '99play'}${gk ? ` · 💎 EV justo <b>${pct(edge ?? 0)}</b> <i>(Kalshi/Novig ${Math.round(+x.p * 100)}%)</i>` : x.strategy_id === 'foco' ? ` · 💎 EV justo <b>${pct(edge ?? 0)}</b> <i>(Kalshi/Novig ${Math.round(+x.p * 100)}%)</i>` : x.strategy_id === 'tendencia' ? ` · <i>sinal da sequência, não do modelo</i>` : edge == null ? '' : ` · EV <b>${pct(edge)}</b>${edge >= .1 ? ' 🔥' : ''}`}`);
   const age9 = x.t9 ? (Date.now() - Date.parse(x.t9)) / 36e5 : 0;
-  if (age9 >= 2) L.push(`⏱️ <b>Odd lida às ${hourBR(x.t9)}</b> (há ${Math.floor(age9)}h): leitor da 99play parado, <b>confira a linha e a odd antes</b>`);
+  if (age9 >= 2) L.push(`⏱️ <b>Odd lida às ${hourBR(x.t9)}</b> (há ${Math.floor(age9)}h): sem confirmação recente na 99play, <b>confira a linha e a odd antes</b>`);
   if (r) {
     L.push(`${GRADE[r.gr] ?? r.gr ?? ''}${r.nt != null ? ` · Nota <b>${r.nt}</b>` : ''}  ${bar(+x.p)} <b>${pc(+x.p)}</b>${need(odd)}${r.q != null ? ` <i>(mercado ${pc(r.q)})</i>` : ''}`);
     L.push('', `📊 L5 ${hitTxt(r.l5)} · L10 ${hitTxt(r.l10)} · L20 ${hitTxt(r.l20)}`, `📅 Temp. ${hitTxt(r.ss)} · Temp. passada ${hitTxt(r.tp)} · vs ${esc(r.o)} ${hitTxt(r.hh)}`);
@@ -222,17 +222,21 @@ async function closeRest(date: string, inList: Set<string>, now: number) {
 // ---------- Leitor da 99play parado (PC do usuário desligado, aba fechada…) ----------
 // Roda junto com a gravação (a cada 15 min). Se a última leitura tem 2h+ avisa uma vez; quando volta, avisa de novo.
 // Estado em bot_config C99_ALERT (= taken_at da leitura já avisada). De 0h às 8h o aviso chega sem som.
+// 03/12: a 99play vem da API da ClearEdge (public/data/fonte99.json, hora do retrato); vale a mais nova das duas fontes
 async function leitorCheck() {
-  const last = (await sb('c99_snapshots?select=taken_at&order=taken_at.desc&limit=1'))?.[0]?.taken_at as string | undefined;
+  const pc = (await sb('c99_snapshots?select=taken_at&order=taken_at.desc&limit=1'))?.[0]?.taken_at as string | undefined;
+  const api = await fetch(APP + 'fonte99.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+  const t = Math.max(Date.parse(pc ?? '') || 0, Date.parse(api?.gen ?? '') || 0);
+  const last = t ? new Date(t).toISOString() : undefined;
   if (!last) return { skip: 'sem leitura' };
   const age = (Date.now() - Date.parse(last)) / 36e5, warned = (await cfg('C99_ALERT')) ?? '';
   const setCfg = (v: string) => sb('bot_config?on_conflict=key', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ key: 'C99_ALERT', value: v, updated_at: new Date().toISOString() }) });
   let text = '';
   if (age >= 2 && warned !== last) {
-    text = `⚠️ <b>Leitor da 99play parado</b>\nA última leitura foi às <b>${hourBR(last)}</b> (há ${Math.floor(age)}h). O bot segue com essas linhas e odds; os alertas mostram ⏱️ com a hora da leitura.\n<i>Confira a linha e a odd na 99play antes de apostar. Se o PC estiver ligado, veja se a aba da 99play está aberta com o selo BH.</i>`;
+    text = `⚠️ <b>99play sem atualização</b>\nA última linha nova foi às <b>${hourBR(last)}</b> (há ${Math.floor(age)}h): a API da ClearEdge não atualizou e o leitor do PC também não. O bot segue com essas linhas e odds; os alertas mostram ⏱️ com a hora.\n<i>Confira a linha e a odd na 99play antes de apostar.</i>`;
     await setCfg(last);
   } else if (age < 2 && warned) {
-    text = `✅ <b>Leitor da 99play voltou</b>\nNova leitura às ${hourBR(last)}. As odds do bot estão atualizadas de novo.`;
+    text = `✅ <b>99play atualizada de novo</b>\nNova linha às ${hourBR(last)}. As odds do bot estão em dia.`;
     await setCfg('');
   }
   if (!text) return { idade_h: Math.round(age * 10) / 10, aviso: warned ? 'já avisado' : 'ok' };

@@ -1015,8 +1015,12 @@ async function ghRun(minGapMin = 3): Promise<string> {
 function nextRun(now = Date.now()) { const d = new Date(now); d.setUTCSeconds(0, 0); if (d.getUTCMinutes() >= 50) d.setUTCHours(d.getUTCHours() + 1); d.setUTCMinutes(50); return d.getTime(); }
 async function rodarCmd(chatId: number, ler = false): Promise<Out> {
   if (ler) {
+    // 03/12: a 99play vem da API da ClearEdge em cada coleta: pedir leitura = rodar a coleta agora (o pedido ao leitor do PC fica de reserva)
     await putCfgKey('C99_PEDIDO', new Date().toISOString()).catch(() => null);
-    return { text: '🔵 <b>Leitura pedida.</b> Com a aba da 99play aberta no PC (leitor 1.3), ele lê em até 1 minuto e os números rodam sozinhos logo depois (~6 min no total). Toque em <b>Atualizar a pauta</b> daqui a uns 7 minutos.', kb: { inline_keyboard: [[BTN('🔄 Atualizar a pauta', '/pauta')], HOME] } };
+    const r = await ghRun(8);
+    return { text: r === 'ok' || r === 'já rodando'
+      ? '🔵 <b>Leitura pedida.</b> A coleta está rodando e puxa a 99play pela API (retrato de até 30 min). Toque em <b>Atualizar a pauta</b> daqui a uns 7 minutos.'
+      : `🔵 <b>Leitura pedida.</b> Não consegui rodar a coleta agora (${esc(r)}); a 99play entra na próxima rodada (${hourBR(new Date(nextRun()).toISOString())}).`, kb: { inline_keyboard: [[BTN('🔄 Atualizar a pauta', '/pauta')], HOME] } };
   }
   const r = await ghRun();
   const txt = r === 'ok' ? '▶️ <b>Rodando os números agora.</b> Em ~6 minutos a pauta e o bot atualizam com a última leitura da 99play. Toque em <b>Atualizar a pauta</b> depois.'
@@ -1171,9 +1175,11 @@ async function placarCmd(arg?: string): Promise<Out> {
 }
 async function statusCmd(): Promise<Out> {
   const ago = (iso?: string | null) => { if (!iso) return null; const m = Math.round((Date.now() - Date.parse(iso)) / 6e4); return m < 60 ? `há ${m} min` : `há ${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`; };
-  const [d, snap, picks, subs] = await Promise.all([
+  const [d, snap, api, picks, subs] = await Promise.all([
     data().catch(() => null),
     sb('c99_snapshots?select=taken_at,n_events,n_markets&order=taken_at.desc&limit=1').then(r => r?.[0]).catch(() => null),
+    // 03/12: a 99play vem da API da ClearEdge (hora do retrato gravada pela coleta); o leitor do PC virou reserva
+    fetch(APP_URL + 'data/fonte99.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null),
     sb(`strategy_picks?date=eq.${etDate()}&select=status,alerted,strategy_id`).catch(() => [] as any[]),
     sb('bot_subs?select=chat_id&est=eq.true').catch(() => [] as any[]),
   ]);
@@ -1181,12 +1187,13 @@ async function statusCmd(): Promise<Out> {
   const ok = (h: number, lim: number) => h < lim ? '✅' : h < lim * 2 ? '🟡' : '🔴';
   const L = ['🩺 <b>SAÚDE DO SISTEMA</b>', ''];
   L.push(`${ok(ageH(d?.gen), 1.5)} <b>Coleta</b>: ${d ? `dados das ${hourBR(d.gen)} (${ago(d.gen)}) · ${d.games.length} jogos · ${d.rows.length} linhas` : 'indisponível'}`);
-  L.push(`${ok(ageH(snap?.taken_at), 1.5)} <b>Leitor 99play</b>: ${snap ? `leitura às ${hourBR(snap.taken_at)} (${ago(snap.taken_at)}) · ${snap.n_events} jogos · ${snap.n_markets} mercados` : 'sem leitura'}`);
+  L.push(`${ok(ageH(api?.gen), 2)} <b>99play (API ClearEdge)</b>: ${api ? `retrato das ${hourBR(api.gen)} (${ago(api.gen)}) · ${api.jogos} jogos de hoje · ${api.linhas} linhas` : 'sem dados'}`);
+  L.push(`ℹ️ <b>Leitor do PC</b> (reserva, link do jogo e futebol): ${snap ? `leitura às ${hourBR(snap.taken_at)} (${ago(snap.taken_at)})` : 'sem leitura'}`);
   const n = picks?.length ?? 0, al = picks?.filter((p: any) => p.alerted).length ?? 0, ab = picks?.filter((p: any) => p.status === 'aberta').length ?? 0;
   L.push(`🧪 <b>Papel de hoje</b>: ${n} entradas · ${al} alertadas · ${ab} em aberto`);
   L.push(`📬 <b>Inscritos nos alertas</b>: ${subs?.length ?? 0}`);
-  L.push('', '<i>Coleta: de hora em hora aos :50 · leitura 99play: aos :35 · gravação e alertas: a cada 15 min · gabarito: 11h05.</i>');
-  if (ageH(snap?.taken_at) >= 2) L.push('⚠️ <i>Leitor parado há 2h+: o PC está ligado com a aba da 99play aberta e o selo BH?</i>');
+  L.push('', '<i>Coleta: de hora em hora aos :50 (99play pela API em cada coleta) · gravação e alertas: a cada 15 min · gabarito: 11h05.</i>');
+  if (ageH(api?.gen) >= 2 && ageH(snap?.taken_at) >= 2) L.push('⚠️ <i>99play sem linha nova há 2h+: a API da ClearEdge não atualizou e o leitor do PC está parado.</i>');
   if (ageH(d?.gen) >= 2.5) L.push('⚠️ <i>Coleta parada há 2h30+: confira as execuções no GitHub.</i>');
   return { text: L.join('\n'), kb: { inline_keyboard: [[BTN('🧪 Placar', '/estrategias'), BTN('📄 PDF do dia', '/pdf')], HOME] } };
 }
@@ -1786,7 +1793,7 @@ function escItem(x: any, i: number) {
 async function escadasCmd(arg: string): Promise<Out> {
   const E = await fetch(APP_URL + 'data/escadas.json?t=' + Math.floor(Date.now() / 6e4)).then(r => r.ok ? r.json() : null).catch(() => null);
   const nav = [BTN('🪜 Escadas', '/escadas'), BTN('👥 Duplas', '/escadas d'), BTN('👥 Triplas', '/escadas t')];
-  if (!E?.list?.length || E.date !== etDate()) return { text: '<b>🪜 ESCADAS DO DIA</b>\n\nAinda sem escadas hoje: elas saem quando a 99play tem as linhas de pontos, rebotes e assistências e o leitor está lendo.', kb: { inline_keyboard: [HOME] } };
+  if (!E?.list?.length || E.date !== etDate()) return { text: '<b>🪜 ESCADAS DO DIA</b>\n\nAinda sem escadas hoje: elas saem quando a 99play tem as linhas de pontos, rebotes e assistências na coleta.', kb: { inline_keyboard: [HOME] } };
   const by = Object.fromEntries(E.list.map((x: any) => [x.pid, x]));
   const sub0 = `<i>${dateBR(E.date)} · ${E.list.length} jogadores com as 3 linhas na 99play · atualizado ${hourBR(E.gen)}</i>`;
   const [sub, a1] = arg.split(/\s+/);

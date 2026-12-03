@@ -362,12 +362,15 @@ async function postFail(k: Canal, date: string, desc = '') {
 async function emptyWarn(k: Canal, date: string) {
   const key = `CANAL_AVISO_${k.id}_${date}`;
   if (await cfg(key)) return;
+  // 03/12: a 99play vem da API da ClearEdge (public/data/fonte99.json); o leitor do PC é só reserva
   const [snap] = await sb('c99_snapshots?select=taken_at&order=taken_at.desc&limit=1').catch(() => []) ?? [];
-  const age = snap ? (Date.now() - Date.parse(snap.taken_at)) / 36e5 : Infinity;
-  const quando = snap ? new Date(snap.taken_at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+  const api = await fetch(APP + 'fonte99.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+  const last = Math.max(Date.parse(snap?.taken_at ?? '') || 0, Date.parse(api?.gen ?? '') || 0);
+  const age = last ? (Date.now() - last) / 36e5 : Infinity;
+  const quando = last ? new Date(last).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
   const own = await owner(k);
   if (own) await TG('sendMessage', { chat_id: own, parse_mode: 'HTML', text: age >= 2
-    ? `📢 <b>${esc(k.title ?? 'Canal')} parado</b>: a pauta de hoje está vazia porque o leitor da 99play não lê desde <b>${quando}</b>.\nAbra a 99play no PC (com o Tampermonkey ligado) e deixe a aba aberta: na próxima atualização as entradas entram e o canal volta a postar sozinho.`
+    ? `📢 <b>${esc(k.title ?? 'Canal')} parado</b>: a pauta de hoje está vazia porque a 99play não tem linha nova desde <b>${quando}</b> (nem pela API da ClearEdge, nem pelo leitor do PC).\nSe a API voltar, as entradas entram na próxima coleta e o canal volta a postar sozinho.`
     : `📢 <b>${esc(k.title ?? 'Canal')}</b>: a pauta de hoje ainda está vazia para os filtros deste canal. Se continuar assim, afrouxe a odd mínima, o EV ou os mercados no /canais.` });
   await setCfg(key, '1');
 }

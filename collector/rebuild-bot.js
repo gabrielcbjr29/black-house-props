@@ -19,6 +19,8 @@ let n99 = 0;
 if (state) try {
   n99 = merge99(slate, await fetch99({ slate, state }));
   console.log(`99play: ${n99} linhas no slate`);
+  // 03/12: hora do último retrato da API da ClearEdge, para o bot (/status, alertas) não culpar o PC desligado
+  if (state.providers.c99?.ce) writeFileSync(new URL('fonte99.json', dir), JSON.stringify(state.providers.c99.ce));
 } catch (e) { console.log('99play: falhou (' + e.message + ')'); }
 let n = 0;
 if (state) try {
