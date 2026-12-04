@@ -94,6 +94,12 @@ jobs:
         continue-on-error: true
         timeout-minutes: 5
         run: node scripts/radar.mjs public
+      # Black House Under (04/12, teste só no bot @ do under): under da 99play × Kalshi na mesma linha, com sequência e
+      # minutos de contexto. Grava public/data/under.json, lido pela função under-bot. Sem alertas nesta fase.
+      - name: Black House Under (lista do dia)
+        continue-on-error: true
+        timeout-minutes: 3
+        run: node scripts/under.mjs public
       # Aba Jogador (23/11): jogada a jogada da ESPN de cada jogo encerrado (só os novos), arquivos por time em
       # public/data/jogador/, calibração do "quem está fora" nos jogos reais e quem ganha com os desfalques de hoje.
       - name: Aba Jogador (jogada a jogada da ESPN)
