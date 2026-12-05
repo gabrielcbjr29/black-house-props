@@ -100,6 +100,12 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         run: node scripts/under.mjs public
+      # Black House +EV (04/12, projeto à parte, teste no papel): linhas da 99play (PTS/REB/AST/3PM) para a função ev-radar,
+      # que compara com FanDuel/DraftKings/Pinnacle/Novig de 10 em 10 min. Grava public/data/ev99.json.
+      - name: Black House +EV (linhas da 99play)
+        continue-on-error: true
+        timeout-minutes: 2
+        run: node ev/ev99.mjs public
       # Aba Jogador (23/11): jogada a jogada da ESPN de cada jogo encerrado (só os novos), arquivos por time em
       # public/data/jogador/, calibração do "quem está fora" nos jogos reais e quem ganha com os desfalques de hoje.
       - name: Aba Jogador (jogada a jogada da ESPN)
