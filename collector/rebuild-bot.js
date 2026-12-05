@@ -5,6 +5,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { buildBotData, focoFile } from './botdata.js';
 import { topOdds, mergeTopLines } from './topodds.js';
 import { loadState, saveState, novigLines } from './oddsplan.js';
+import { oddsKey, euaJusto } from './http.js';
+import { fromLines, fairLines } from '../public/eua.js';
 import { fetch99, merge99 } from './casa99.js';
 import { pickStrategies } from './strategies.js';
 import { aberturaDoDia, marcaMovimento, buildCorrel } from './leitura.js';
@@ -21,10 +23,12 @@ if (state) try {
   console.log(`99play: ${n99} linhas no slate`);
   // 03/12: hora do último retrato da API da ClearEdge, para o bot (/status, alertas) não culpar o PC desligado
   if (state.providers.c99?.ce) writeFileSync(new URL('fonte99.json', dir), JSON.stringify(state.providers.c99.ce));
+  // jogos de amanhã/depois da 99play (Under)
+  if (state.providers.c99?.prox) writeFileSync(new URL('c99prox.json', dir), JSON.stringify(state.providers.c99.prox));
 } catch (e) { console.log('99play: falhou (' + e.message + ')'); }
 let n = 0;
 if (state) try {
-  const lines = await topOdds({ slate: { ...slate, prev }, key: process.env.ODDS_API_KEY, state });
+  const lines = await topOdds({ slate: { ...slate, prev }, key: await oddsKey(), state });
   n = mergeTopLines(slate, lines);
   if (n) console.log(`odds dos tops: ${n} linhas reais no slate`);
 } catch (e) { console.log('odds dos tops: falhou (' + e.message + ')'); }
@@ -36,13 +40,27 @@ if (state?.providers?.tops?.date === slate.meta?.date) try {
   const m = new Map(cur.lines.map(l => [key(l), l])); for (const l of add) m.set(key(l), l);
   if (add.length) { writeFileSync(NV, JSON.stringify({ ...cur, gen: new Date().toISOString(), lines: [...m.values()] })); console.log(`Novig (tops): ${add.length} linhas`); }
 } catch (e) { console.log('Novig (tops): falhou (' + e.message + ')'); }
+// 04/12: preço justo das casas dos EUA (FanDuel, DraftKings, Pinnacle, Novig) por jogador, mercado e linha. O radar do +EV
+// (10 em 10 min até 6 h do jogo; 2 em 2 h até 48 h) vem primeiro; as fotos da coleta (abertura e fechamento, 8 mercados,
+// e as odds dos tops) completam o que ele não lê. Vai para public/data/eua.json; o bot.json e o Under usam.
+let eua = null;
+try {
+  const J = await euaJusto(), l = { ...(J?.l ?? {}) };
+  // fotos da coleta: cada jogo com a hora da última foto; as odds dos tops com a hora delas
+  const fotos = [...Object.values(state?.providers?.oddsapi?.events ?? {}).map(x => [x.lines || [], x.snaps?.at(-1)?.at ?? null]),
+    ...(state?.providers?.tops?.date === slate.meta?.date ? [[state.providers.tops.lines || [], state.providers.tops.at ?? null]] : [])];
+  for (const [lines, at] of fotos) for (const [k, byLine] of Object.entries(fromLines(lines))) if (!l[k]) { const f = fairLines(byLine); if (f.length) l[k] = f.map(x => [...x, at]); }
+  eua = { date: slate.meta?.date, gen: new Date().toISOString(), radar: J?.jogos ?? 0, l };
+  writeFileSync(new URL('eua.json', dir), JSON.stringify(eua));
+  console.log(`EUA (FanDuel/DraftKings/Pinnacle/Novig): ${Object.keys(l).length} jogador×mercado (${J?.jogos ?? 0} jogos pelo radar)`);
+} catch (e) { console.log('EUA: falhou (' + e.message + ')'); }
 if (state) await saveState(STATE, state).catch(() => null);
 if (n || n99) writeFileSync(new URL('slate.json', dir), JSON.stringify(slate));
 let kalshi = null; try { kalshi = JSON.parse(readFileSync(new URL('kalshi.json', dir), 'utf8')); } catch { }
 // 29/11: a Finta saiu da NBA (pedido do dono: só 99play)
 let novig = null; try { novig = JSON.parse(readFileSync(new URL('novig.json', dir), 'utf8')); } catch { }
 let golazo = null; try { golazo = JSON.parse(readFileSync(new URL('golazo.json', dir), 'utf8')); } catch { }
-const bot = buildBotData({ ...slate, prev }, { w: +(process.env.BOT_W || .4), kalshi, novig, golazo });
+const bot = buildBotData({ ...slate, prev }, { w: +(process.env.BOT_W || .4), kalshi, novig, golazo, eua });
 // leitura do mercado (21/11): abertura do dia na 99play e movimento em cada linha do bot
 try { const A = aberturaDoDia(new URL('../data/abertura.json', import.meta.url).pathname, slate); console.log(`movimento de linha: ${marcaMovimento(bot.rows, A)} linhas mexeram desde a abertura`); }
 catch (e) { console.log('movimento de linha: falhou (' + e.message + ')'); }

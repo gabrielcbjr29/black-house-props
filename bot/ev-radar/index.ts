@@ -8,13 +8,17 @@
 //   4. grava em ev_picks (EV 4%+): ENTRAR (EV 7%+ e gráfico a favor), PEQUENO (EV 7%+ e neutro), NÃO ENTRAR (EV 7%+ e
 //      gráfico contra), PAPEL (EV 4–7%). O 1º veredito fica; linha/odd da 99play e a chance justa seguem até o jogo
 //      (fechamento/CLV). Liquida pelo results.json. Sem alerta até o dono mandar o token do bot do +EV.
-import { autorizado } from '../_shared/auth.ts';
+// 04/12 (pedido do dono: a The Odds API em todo o projeto): jogos de 6 a 48 h também são lidos, a cada 2 h, só para o
+// preço justo (sem entrada no +EV). A coleta pega a chave (?chave=1) e a chance justa pronta (?justo=1) com o token OIDC
+// da rodada do Actions (aud black-house-odds); o bot principal e o Under usam esse preço.
+import { autorizado, oidcOk, bearer } from '../_shared/auth.ts';
+import { fromTick, fairLines } from '../../public/eua.js';
 
 const PAGES = 'https://gabrielcbjr29.github.io/black-house-props/data/';
 const API = 'https://api.the-odds-api.com/v4/sports/basketball_nba';
 const BOOKS = ['fanduel', 'draftkings', 'pinnacle', 'novig'];
 const MKT: Record<string, string> = { player_points: 'PTS', player_rebounds: 'REB', player_assists: 'AST', player_threes: '3PM' };
-const CFG = { janelaH: 6, evMin: .07, evPapel: .04, evMax: .30, oddMin: 1.6, oddMax: 4.5, minBooks: 2, reserva: 20000, banca: 100, frac: .25, teto: 2 };
+const CFG = { janelaH: 6, longeH: 48, longeMin: 120, evMin: .07, evPapel: .04, evMax: .30, oddMin: 1.6, oddMax: 4.5, minBooks: 2, reserva: 20000, banca: 100, frac: .25, teto: 2 };
 
 async function sb(path: string, init: RequestInit = {}) {
   const url = Deno.env.get('SUPABASE_URL'), key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
@@ -80,7 +84,12 @@ async function run() {
   const C = await conf(); if (!C.EV_ODDS_API_KEY) return { ok: false, erro: 'sem EV_ODDS_API_KEY' };
   const now = Date.now();
   const events: any[] = await fetch(`${API}/events?apiKey=${C.EV_ODDS_API_KEY}`).then(r => r.ok ? r.json() : []).catch(() => []); // grátis
-  const alvo = events.filter(e => { const t = Date.parse(e.commence_time); return t > now + 5 * 6e4 && t < now + CFG.janelaH * 36e5; });
+  const todos = events.filter(e => { const t = Date.parse(e.commence_time); return t > now + 5 * 6e4 && t < now + CFG.longeH * 36e5; });
+  // jogos longe (6–48 h): só se a última foto tem 2 h+
+  const longe = todos.filter(e => Date.parse(e.commence_time) >= now + CFG.janelaH * 36e5);
+  const ult = new Map<string, number>();
+  if (longe.length) for (const t of await sb(`ev_ticks?select=event_id,ts&event_id=in.(${longe.map(e => e.id).join(',')})&order=ts.desc&limit=500`) ?? []) if (!ult.has(t.event_id)) ult.set(t.event_id, Date.parse(t.ts));
+  const alvo = todos.filter(e => Date.parse(e.commence_time) < now + CFG.janelaH * 36e5 || now - (ult.get(e.id) ?? 0) >= CFG.longeMin * 6e4);
   const out: any = { ok: true, jogos: alvo.length, creditos: 0, restante: null, fotos: 0, novas: 0, atualizadas: 0 };
   if (alvo.length) {
     const E = await fetch(PAGES + 'ev99.json?t=' + Math.floor(now / 3e5)).then(r => r.ok ? r.json() : null).catch(() => null);
@@ -93,6 +102,7 @@ async function run() {
       const data = compact(await r.json());
       const day = etDate(e.commence_time);
       await sb('ev_ticks', { method: 'POST', body: JSON.stringify({ event_id: e.id, date: day, home: e.home_team, away: e.away_team, commence: e.commence_time, data }) }); out.fotos++;
+      if (Date.parse(e.commence_time) >= now + CFG.janelaH * 36e5) continue; // longe: só a foto (preço justo)
       const first = (await sb(`ev_ticks?event_id=eq.${e.id}&select=data&order=ts.asc&limit=1`))?.[0]?.data ?? data;
       // jogadores da 99play neste jogo (casa e visitante pelo horário; o nome bate pela grafia sem acento)
       const tip = Date.parse(e.commence_time);
@@ -152,9 +162,27 @@ async function settle() {
   return n;
 }
 
+// chance justa mais recente de cada jogo que ainda não começou: { gen, l: { "nome|MK": [[linha, pOver, n, quando], ...] } }
+async function justo() {
+  const since = new Date(Date.now() - 15 * 6e4).toISOString();
+  const T: any[] = await sb(`ev_ticks?commence=gt.${since}&select=event_id,ts,data&order=ts.desc&limit=400`) ?? [];
+  const seen = new Set<string>(), l: Record<string, any[]> = {};
+  for (const t of T) {
+    if (seen.has(t.event_id)) continue; seen.add(t.event_id);
+    for (const [k, byLine] of Object.entries(fromTick(t.data))) if (!l[k]) l[k] = fairLines(byLine as any).map(x => [...x, t.ts]);
+  }
+  return { gen: new Date().toISOString(), jogos: seen.size, l };
+}
+
 Deno.serve(async req => {
   const u = new URL(req.url);
   const C = await conf().catch(() => ({} as Record<string, string>));
+  if (u.searchParams.has('chave') || u.searchParams.has('justo')) {
+    const ok = await oidcOk(bearer(req), 'black-house-odds') || autorizado(req, u, u.searchParams.has('chave') ? 'chave' : 'justo', C.EV_SECRET);
+    if (!ok) return new Response('não autorizado', { status: 401 });
+    if (u.searchParams.has('chave')) return Response.json({ key: C.EV_ODDS_API_KEY ?? null });
+    return Response.json(await justo());
+  }
   if (autorizado(req, u, 'run', C.EV_SECRET)) { try { return Response.json(await run()); } catch (e) { console.error('ev-radar', e); return Response.json({ ok: false, erro: String(e) }, { status: 500 }); } }
   return new Response('ok');
 });

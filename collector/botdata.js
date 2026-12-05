@@ -1,5 +1,6 @@
 // Dados prontos para o bot do Telegram (public/data/bot.json).
 // O modelo roda aqui, na coleta; o bot só filtra e formata, então responde rápido.
+import { euaAt } from '../public/eua.js';
 import { buildProps, evaluate, bestPrice, GRADE_ORDER, bhScore, reasons, inOddRange, L, POSLB, OFF_MK, lavada, devig, impliedMu, makeDist, overProb } from '../public/engine.js';
 import { STRATEGIES, strategyCtx, MIN_MK, FOCO } from './strategies.js';
 import { golazoAt } from './golazo.js';
@@ -75,7 +76,24 @@ export function focoFile(bot) {
 // golazo = public/data/golazo.json do dia (exchange Golazo, 29/11): preço justo (os dois lados na mesma linha, spread até
 // 8%) e comparativo de odd com a 99play (lista gz).
 export const GZ_SPREAD = .08;
-export function buildBotData(slate, { w = .4, full = false, kalshi = null, novig = null, golazo = null } = {}) {
+/* 04/12 (pedido do dono): EV da 99play pelo preço das casas dos EUA, nos DOIS lados de toda linha da 99play que as casas
+   também têm (mesma linha, 2+ casas). Lista eu do bot.json (/ev no bot), EV de 3%+, maior primeiro. Só informação. */
+export function euaList(slate, EU, evMin = .03) {
+  const P = new Map((slate.players ?? []).map(p => [String(p.id), p])), out = [];
+  for (const x of slate.lines ?? []) {
+    const b = x.books?.['99play'], p = P.get(String(x.pid)); if (!b || !p) continue;
+    const g = (slate.games ?? []).find(g => g.home === p.team || g.away === p.team); if (!g || !(Date.parse(g.timeUTC) > Date.now())) continue;
+    for (const s of ['o', 'u']) {
+      const o9 = s === 'o' ? b.o : b.u; if (!(o9 > 1)) continue;
+      const f = euaAt(EU, p.name, x.mk, x.line, s); if (!f) continue;
+      const ee = r3(f.p * o9 - 1); if (ee < evMin || ee > .35) continue;
+      out.push({ id: p.id, n: p.name, t: p.team, o: p.team === g.home ? g.away : g.home, g: g.id, h: brTime(g.timeUTC), m: x.mk, s, l: x.line, o9, pe: f.p, ne: f.n, ee, at: f.at ?? null, st: p.status ?? 'ok' });
+    }
+  }
+  return out.sort((a, b) => b.ee - a.ee).slice(0, 150);
+}
+export function buildBotData(slate, { w = .4, full = false, kalshi = null, novig = null, golazo = null, eua = null } = {}) {
+  const EU = eua?.l && (!eua.date || eua.date === slate.meta?.date) ? eua : null;
   const GZ = new Map(); if (golazo?.date === slate.meta?.date) for (const l of golazo.lines ?? []) { const k = nvKey(l.name) + '|' + l.mk; (GZ.get(k) ?? GZ.set(k, []).get(k)).push(l); }
   const gz = [], gk = [];
   const NV = new Map(); if (novig?.date === slate.meta?.date) for (const l of novig.lines ?? []) { const k = nvKey(l.name) + '|' + l.mk; (NV.get(k) ?? NV.set(k, []).get(k)).push(l); }
@@ -163,6 +181,9 @@ export function buildBotData(slate, { w = .4, full = false, kalshi = null, novig
     // 29/11: a Golazo NÃO é juiz do Foco até a auditoria provar que ela erra pouco (teste em ~13/12); aqui só mostra a odd dela
     const b9 = pr.book?.books?.['99play'], o9 = b9 ? (row.s === 'o' ? b9.o : b9.u) : null;
     if (o9 > 1) row.o9 = o9;
+    // 04/12 (pedido do dono): preço justo das casas dos EUA (FanDuel, DraftKings, Pinnacle, Novig; public/eua.js) na linha
+    // da 99play: pe = chance do lado, ne = casas, ee = EV na odd da 99play. Só informação: o Foco segue Kalshi → Novig
+    if (EU && o9 > 1) { const x = euaAt(EU, pr.p.name, pr.mk, e.line, row.s); if (x) { row.pe = x.p; row.ne = x.n; row.ee = r3(x.p * o9 - 1); } }
     // Golazo na linha da 99play: og = melhor odd do lado, gq = dinheiro nela, pg = chance sem margem (spread até 8%)
     const Gr = gzl && o9 > 1 ? golazoAt(gzl, e.line, row.s) : null;
     if (Gr?.odd) { row.og = Gr.odd; if (Gr.liq != null) row.gq = Gr.liq; }
@@ -226,5 +247,6 @@ export function buildBotData(slate, { w = .4, full = false, kalshi = null, novig
   gz.sort((a, b) => (Math.max(b.eg ?? -1, b.ek ?? -1) - Math.max(a.eg ?? -1, a.ek ?? -1)));
   return { v: 3, date: slate.meta.date, gen: slate.meta.generatedAt, demo: !!slate.meta.demo, w, games, injuries, rows, trend, mins, mdl,
     ...(GZ.size ? { gz: gz.slice(0, 200), gzg: golazo.gen } : {}),
+    ...(EU ? { eu: euaList(slate, EU), eug: EU.gen } : {}),
     ...(GZ.size && sem99 ? { gk: gk.sort((a, b) => b.ek - a.ek).slice(0, 100) } : {}) };
 }

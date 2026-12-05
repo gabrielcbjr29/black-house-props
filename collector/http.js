@@ -68,3 +68,19 @@ export async function oidcHeaders(aud) {
     return r?.value ? { Authorization: 'Bearer ' + r.value } : {};
   } catch { return {}; }
 }
+
+// 04/12 (pedido do dono: The Odds API paga em todo o projeto): a chave fica só no Supabase (bot_config.EV_ODDS_API_KEY);
+// a rodada do Actions busca com o token OIDC (aud black-house-odds). Fora do Actions (ou se falhar) vale ODDS_API_KEY.
+const EV_FN = 'https://brtexfomhlvltdsuezsi.supabase.co/functions/v1/ev-radar';
+let PAID = undefined;
+export async function oddsKey() {
+  if (PAID !== undefined) return PAID ?? process.env.ODDS_API_KEY ?? null;
+  PAID = null;
+  try { const h = await oidcHeaders('black-house-odds'); if (h.Authorization) { const r = await fetch(EV_FN + '?chave=1', { headers: h, signal: AbortSignal.timeout(20000) }); if (r.ok) PAID = (await r.json())?.key || null; } } catch { }
+  return PAID ?? process.env.ODDS_API_KEY ?? null;
+}
+export const paidOdds = async () => { await oddsKey(); return !!PAID; };
+/* chance justa mais recente das casas dos EUA (radar do +EV, de 10 em 10 min até 6 h do jogo; 2 em 2 h até 48 h) */
+export async function euaJusto() {
+  try { const h = await oidcHeaders('black-house-odds'); if (!h.Authorization) return null; const r = await fetch(EV_FN + '?justo=1', { headers: h, signal: AbortSignal.timeout(30000) }); return r.ok ? await r.json() : null; } catch { return null; }
+}

@@ -11,6 +11,7 @@ import { fetchBoxscore, fetchSchedule, fetchScoreboard, fetchLineups, gameId, se
 import { fetchOfficialInjuries } from './injuryreport.js';
 import { fetchInjuries, fetchGameOdds } from './espn.js';
 import { fetchLines } from './oddsapi.js';
+import { oddsKey, paidOdds } from './http.js';
 import { fetchSGO } from './sgo.js';
 import { fetchKalshi, DEFAULT_SERIES } from './kalshi.js';
 import { MODES, DEFAULT_BOOKS, loadState, saveState, mergeLines, novigLines } from './oddsplan.js';
@@ -213,15 +214,18 @@ async function main() {
 
   // 5. odds de props: vários provedores, cada um só quando vale a pena (ver oddsplan.js)
   const env = process.env, teams = new Set(today.flatMap(g => [g.home, g.away]));
-  const mode = MODES[env.ODDS_MODE] || MODES.padrao, closeWindow = +(env.ODDS_CLOSE_WINDOW || 150);
+  // 04/12: com a chave paga (START 100K, dividida com o radar do +EV) a coleta vai no modo completo (8 mercados, abertura e
+  // fechamento), com teto de 15 mil créditos no mês para ela; sem a chave paga, segue o ODDS_MODE de antes
+  const oKey = await oddsKey(), paid = await paidOdds();
+  const mode = paid ? MODES.completo : MODES[env.ODDS_MODE] || MODES.padrao, closeWindow = +(env.ODDS_CLOSE_WINDOW || 150);
   const tips = today.map(g => Date.parse(g.utc)).filter(Boolean), now = Date.now();
   const nearTip = tips.some(t => t - now > 5 * 6e4 && t - now <= closeWindow * 6e4);
   const lists = [], used = {}; let kalshi = [];
-  if (today.length && env.ODDS_API_KEY) {
+  if (today.length && oKey) {
     try {
-      const r = await fetchLines({ key: env.ODDS_API_KEY, date, teams, markets: env.ODDS_MARKETS || mode.markets, regions: env.ODDS_REGIONS || 'us',
+      const r = await fetchLines({ key: oKey, date, teams, markets: (!paid && env.ODDS_MARKETS) || mode.markets, regions: env.ODDS_REGIONS || 'us',
         bookmakers: env.ODDS_BOOKMAKERS === 'none' ? null : (env.ODDS_BOOKMAKERS || DEFAULT_BOOKS), state, wantOpen: mode.open || env.ODDS_FORCE === '1', wantClose: mode.close, closeWindow,
-        monthlyBudget: env.ODDS_MONTHLY_BUDGET ? +env.ODDS_MONTHLY_BUDGET : null, log });
+        monthlyBudget: paid ? 15000 : env.ODDS_MONTHLY_BUDGET ? +env.ODDS_MONTHLY_BUDGET : null, log });
       lists.push(r.lines); used.oddsapi = { credits: r.credits, remaining: r.remaining, fetched: r.fetched, skipped: r.skipped, mode: mode.label };
     } catch (e) { warnings.push('The Odds API falhou: ' + e.message); }
   }
@@ -256,7 +260,7 @@ async function main() {
   // Golazo (29/11): props da exchange Golazo pela função do Supabase (a chave fica lá). Comparativo com a 99play e preço justo
   let golazo = null;
   try { golazo = await fetchGolazo({ date, log }); if (golazo) await writeFile(join(dirname(OUT), 'golazo.json'), JSON.stringify(golazo)); } catch (e) { warnings.push('golazo.json falhou: ' + e.message); }
-  const srcs = [env.ODDS_API_KEY && 'The Odds API', env.SGO_API_KEY && 'SportsGameOdds', kalshi.length && 'Kalshi'].filter(Boolean);
+  const srcs = [oKey && (paid ? 'The Odds API (plano pago)' : 'The Odds API'), env.SGO_API_KEY && 'SportsGameOdds', kalshi.length && 'Kalshi'].filter(Boolean);
   sources.odds = oddsLines.length ? `${srcs.join(' + ')} (${oddsLines.length} linhas)` : srcs.length ? `${srcs.join(' + ')}: nenhuma linha ainda` : 'sem fonte de odds: linhas de referência e linha digitada por você';
   await saveState(STATE, state);
 

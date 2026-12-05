@@ -68,10 +68,10 @@ const TG = async (m: string, body: any) => {
   return r;
 };
 
-type Row = { id: string; n: string; t: string; o: string; home: boolean; g: string; h: string; m: string; s: 'o' | 'u'; l: number; p: number; q: number | null; d: number | null; b: string | null; k: number; e: number | null; gr: string; l10: [number, number] | null; l20: [number, number] | null; ss?: [number, number] | null; hh?: [number, number] | null; dv?: { r: number; of: number; ps: string; k: string } | null; pj: number; st: string; rl: string | null; nt?: number; sc: number; wy?: string[]; wn?: string[]; cd?: number; mb?: number; mn?: number; l5?: [number, number] | null; sk?: number; ed?: number; tp?: [number, number] | null; wo?: { q: string; h: [number, number]; a: number; x: number } | null; c9?: number; rf?: number; sq?: number[]; kp?: number; mv?: [number, number, string]; tr?: number; dn?: [number, number][]; og?: number; gq?: number; pg?: number; o9?: number; pz?: number; zs?: string; ez?: number; fc?: number };
+type Row = { id: string; n: string; t: string; o: string; home: boolean; g: string; h: string; m: string; s: 'o' | 'u'; l: number; p: number; q: number | null; d: number | null; b: string | null; k: number; e: number | null; gr: string; l10: [number, number] | null; l20: [number, number] | null; ss?: [number, number] | null; hh?: [number, number] | null; dv?: { r: number; of: number; ps: string; k: string } | null; pj: number; st: string; rl: string | null; nt?: number; sc: number; wy?: string[]; wn?: string[]; cd?: number; mb?: number; mn?: number; l5?: [number, number] | null; sk?: number; ed?: number; tp?: [number, number] | null; wo?: { q: string; h: [number, number]; a: number; x: number } | null; c9?: number; rf?: number; sq?: number[]; kp?: number; mv?: [number, number, string]; tr?: number; dn?: [number, number][]; og?: number; gq?: number; pg?: number; o9?: number; pz?: number; zs?: string; ez?: number; fc?: number; pe?: number; ne?: number; ee?: number };
 type MStat = [number, number, number[], number | null];
 type MPlayer = { n: string; t: string; o: string; home: boolean; h: string; g: string; st: string; gp: number; s: Record<string, MStat>; h2h: Record<string, number>[] };
-type Data = { date: string; gen: string; demo: boolean; w: number; mdl?: Record<string, MPlayer>; games: { id: string; a: string; h: string; t: string; utc?: string; sp: number | null; to: number | null; lv?: number | null }[]; injuries: { n: string; t: string; st: string; no: string }[]; rows: Row[]; trend?: Row[]; gz?: Gz[]; gzg?: string; gk?: { id: string; n: string; t: string; o: string; m: string; s: 'o' | 'u'; l: number; og: number; lq: number | null; pf: number; fs: 'K' | 'N'; ek: number }[] };
+type Data = { date: string; gen: string; demo: boolean; w: number; mdl?: Record<string, MPlayer>; games: { id: string; a: string; h: string; t: string; utc?: string; sp: number | null; to: number | null; lv?: number | null }[]; injuries: { n: string; t: string; st: string; no: string }[]; rows: Row[]; trend?: Row[]; gz?: Gz[]; gzg?: string; gk?: { id: string; n: string; t: string; o: string; m: string; s: 'o' | 'u'; l: number; og: number; lq: number | null; pf: number; fs: 'K' | 'N'; ek: number }[]; eu?: { id: string; n: string; t: string; o: string; g: string; h: string; m: string; s: 'o' | 'u'; l: number; o9: number; pe: number; ne: number; ee: number; at: string | null; st: string }[]; eug?: string };
 
 let CACHE: { at: number; data: Data } | null = null;
 // placar da verdade (scripts/auditoria.mjs → public/data/auditoria.json): só medição, alimenta o selo dos cards e o /placar
@@ -1291,12 +1291,14 @@ const dnTxt = (r: Row) => r.dn ? `\n🧱 Contra defesas: fracas ${hitTxt(r.dn[0]
 const ZS: Record<string, string> = { K: 'Kalshi', N: 'Novig', G: 'Golazo' };
 const ezTxt = (r: Row) => r.ez == null ? '' : `\n💎 EV justo <b>${r.ez >= 0 ? '+' : ''}${(r.ez * 100).toFixed(1).replace('.', ',')}%</b> · ${ZS[r.zs ?? ''] ?? 'bolsa'} ${pc(r.pz!)} na odd da 99play${r.o9 ? ` <code>@${n2(r.o9)}</code>` : ''}`
   + (r.og && r.o9 && r.og > r.o9 ? `\n🟢 Golazo paga mais: <code>@${n2(r.og)}</code>${r.gq ? ` (até ${r.gq} disponíveis)` : ''}${r.pz ? ` · EV ${r.pz * r.og - 1 >= 0 ? '+' : ''}${((r.pz * r.og - 1) * 100).toFixed(1).replace('.', ',')}%` : ''}` : '');
+// 04/12 (pedido do dono): preço justo das casas dos EUA (FanDuel, DraftKings, Pinnacle, Novig; The Odds API paga) na odd da 99play
+const euTxt = (r: Row) => r.ee == null ? '' : `\n🇺🇸 EV EUA <b>${r.ee >= 0 ? '+' : ''}${(r.ee * 100).toFixed(1).replace('.', ',')}%</b> · chance ${pc(r.pe!)} pela média de ${r.ne} casas (FanDuel/DraftKings/Pinnacle/Novig)`;
 function card(r: Row, i: number) {
   const over = r.s === 'o';
   const side = over ? '⬆️ <b>Mais de ' + n1(r.l) + '</b>' : '⬇️ <b>Menos de ' + n1(r.l) + '</b>';
   const vs = r.home ? `${r.t} x ${r.o}` : `${r.t} @ ${r.o}`;
   const odd = r.d ? `💵 <code>@${n2(r.d)}</code> ${esc(r.b ?? '')}${r.k ? ' <i>(bolsa)</i>' : ''}` : `💵 odd justa <code>@${n2(1 / r.p)}</code> <i>(sem casa)</i>`;
-  const ev = (r.e == null ? '' : ` · EV${r.ez != null ? ' do modelo' : ''} <b>${r.e >= 0 ? '+' : ''}${(r.e * 100).toFixed(1).replace('.', ',')}%</b>`) + ezTxt(r);
+  const ev = (r.e == null ? '' : ` · EV${r.ez != null ? ' do modelo' : ''} <b>${r.e >= 0 ? '+' : ''}${(r.e * 100).toFixed(1).replace('.', ',')}%</b>`) + ezTxt(r) + euTxt(r);
   const nota = r.nt != null ? ` · Nota <b>${r.nt}</b>` : '';
   // histórico em janelas (estilo hit rate): recente, temporada, temporada passada e confronto
   const hits = `📊 L5 ${hitTxt(r.l5)} · L10 ${hitTxt(r.l10)} · L20 ${hitTxt(r.l20)}
@@ -1414,6 +1416,7 @@ ${bar(p)} chance ${pc(p)}${need(odd)} · EV ${evx >= 0 ? '+' : ''}${evx.toFixed(
 const HELP = `<b>📖 COMANDOS</b>
 
 <b>Melhores do dia</b>
+/ev · 🇺🇸 EV da 99play pelas casas dos EUA (FanDuel, DraftKings, Pinnacle, Novig) · /ev 7 (só 7%+)
 /golazo · 🟢 Golazo × 99play: valor na 99play pelo preço da Golazo · /golazo mais (a Golazo paga mais)
 /foco · 🎯 o foco: sequência + matchup + EV positivo pelo preço justo (Kalshi/Novig) · /foco fila
 /top · /top 20 · todos os mercados
@@ -1471,7 +1474,7 @@ Toque em 🔎 e o número para abrir a análise completa na mesma mensagem (L5, 
 As listas mostram só odds entre 1,40 e 3,50.`;
 const MENU = { inline_keyboard: [
   [BTN('🎯 FOCO · sequência + matchup + EV+', '/foco', 'success')],
-  [BTN('🟢 Golazo × 99play', '/golazo'), BTN('📈 Sequência', '/seq')],
+  [BTN('🇺🇸 EV casas dos EUA', '/ev'), BTN('🟢 Golazo × 99play', '/golazo'), BTN('📈 Sequência', '/seq')],
   [BTN('🔥 Top do dia', '/top'), BTN('💰 Valor', '/valor'), BTN('🛡️ Seguras', '/seguras')],
   [BTN('🏀 Pontos', '/pontos'), BTN('🙌 Rebotes', '/rebotes'), BTN('🎯 Assist.', '/assist')],
   [BTN('👌 Bolas de 3', '/tres'), BTN('➕ PRA', '/pra'), BTN('🧩 Combinados', '/combinados')],
@@ -1590,6 +1593,18 @@ async function answer(text: string, chatId: number, page = 1): Promise<Out> {
     const txt = `<b>${tit}</b>\n<i>${L.length} linhas · leitura da Golazo ${d.gzg ? hourBR(d.gzg) : '—'}</i>\n\n` + (L.length ? L.slice(0, 15).map(ln).join('\n\n') : 'Nenhuma agora.')
       + `\n\n<i>${modo === 'mais' ? 'Mesma linha e lado. Entre parênteses, o dinheiro disponível na melhor odd da Golazo. EV da Golazo só quando há Kalshi ou Novig.' : 'EM TESTE: preço justo = chance sem margem da Golazo (os dois lados na mesma linha, spread até 8%). A Golazo ainda não provou que acerta como a Kalshi; fica no papel, medido pelo fechamento, até o teste de ~13/12.'}</i>` + FOOT;
     return { text: txt, kb: { inline_keyboard: [[BTN(`💎 Valor na 99play (${val.length})`, '/golazo'), BTN(`🟢 Golazo paga mais (${mais.length})`, '/golazo mais')], HOME] } };
+  }
+  // 🇺🇸 EV pelas casas dos EUA (04/12, pedido do dono): os dois lados de toda linha da 99play que FanDuel/DraftKings/
+  // Pinnacle/Novig também têm (mesma linha, 2+ casas, média sem margem). Só informação, não muda o Foco nem as estratégias
+  if (cmd === 'ev') {
+    const E = (d.eu ?? []).filter(x => x.st === 'ok' || !x.st), lim = (rest[0] ?? '').match(/^\d+$/) ? +rest[0] / 100 : .03;
+    const L = E.filter(x => x.ee >= lim), pct = (x: number) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1).replace('.', ',')}%`;
+    const fx = [[.03, .05], [.05, .07], [.07, .10], [.10, 1]].map(([a, b]) => E.filter(x => x.ee >= a && x.ee < b).length);
+    const ln = (x: any, i: number) => `<b>${i + 1}. ${esc(x.n)}</b> (${x.t} × ${x.o}) · ${x.h}\n   ${esc(MK[x.m] ?? x.m)} ${x.s === 'o' ? 'mais de' : 'menos de'} ${String(x.l).replace('.', ',')} · 99play <code>@${n2(x.o9)}</code> · justo ${pc(x.pe)} (${x.ne} casas) · EV <b>${pct(x.ee)}</b>`;
+    const txt = `<b>🇺🇸 EV PELAS CASAS DOS EUA</b>\n<i>${E.length} lados com EV de 3%+ hoje · 3–5%: ${fx[0]} · 5–7%: ${fx[1]} · 7–10%: ${fx[2]} · 10%+: ${fx[3]}${d.eug ? ` · preço de ${hourBR(d.eug)}` : ''}</i>\n\n`
+      + (L.length ? L.slice(0, 15).map(ln).join('\n\n') : `Nenhuma linha da 99play com EV de ${Math.round(lim * 100)}%+ pelas casas dos EUA agora.`)
+      + `\n\n<i>Chance justa = média sem margem de FanDuel, DraftKings, Pinnacle e Novig na MESMA linha da 99play (mínimo 2 casas). Perto do jogo o preço é de 10 em 10 min; antes, das fotos da coleta. Só informação: o Foco segue Kalshi → Novig até medirmos. EV acima de 15% costuma ser linha velha: confira antes.</i>` + FOOT;
+    return { text: fitHTML(txt), kb: { inline_keyboard: [[BTN('EV 3%+', '/ev'), BTN('EV 5%+', '/ev 5'), BTN('EV 7%+', '/ev 7')], HOME] } };
   }
   if (cmd === 'tentativas') {
     // primeiro escolhe o mercado (com a quantidade de entradas de hoje); "Todos" mantém a lista antiga

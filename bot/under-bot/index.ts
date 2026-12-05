@@ -51,16 +51,16 @@ const n1 = (x: number) => (Math.round(x * 10) / 10).toLocaleString('pt-BR');
 const pc = (x: number, s = false) => (s && x > 0 ? '+' : '') + (Math.round(x * 1000) / 10).toLocaleString('pt-BR') + '%';
 const un = (x: number) => (x > 0 ? '+' : '') + n2(x) + 'u';
 const hora = (utc: string) => new Date(Date.parse(utc) - 3 * 36e5).toISOString().slice(11, 16);
-const NOME: Record<string, string> = { PTS: 'Pontos', REB: 'Rebotes', AST: 'Assistências', '3PM': 'Bolas de 3' };
+const NOME: Record<string, string> = { PTS: 'Pontos', REB: 'Rebotes', AST: 'Assistências', '3PM': 'Bolas de 3', PRA: 'Pts+Reb+Ast', PR: 'Pts+Reb', PA: 'Pts+Ast', RA: 'Reb+Ast' };
 const BTN = (t: string, d: string) => ({ text: t, callback_data: d });
-const MENU = { inline_keyboard: [[BTN('📋 Hoje', '/hoje'), BTN('✅ Gabarito', '/gabarito'), BTN('📊 Placar', '/placar')], [BTN('📈 Sequência', '/seq'), BTN('ℹ️ Como funciona', '/como')]] };
+const MENU = { inline_keyboard: [[BTN('📋 Hoje', '/hoje'), BTN('📅 Amanhã', '/amanha')], [BTN('✅ Gabarito', '/gabarito'), BTN('📊 Placar', '/placar')], [BTN('📈 Sequência', '/seq'), BTN('ℹ️ Como funciona', '/como')]] };
 const VOLTA = [BTN('📋 Hoje', '/hoje'), BTN('🏠 Menu', '/menu')];
 type Out = { text: string; kb?: unknown };
 
 function card(x: any): string {
   const tag = x.st === 'entrar' ? `🟢 <b>ENTRAR · ${n2(x.stake).replace(',00', '')}u</b>` : x.st === 'mira' ? `🟡 <b>NA MIRA</b> · falta ${Math.floor(x.min / 60)}h${String(x.min % 60).padStart(2, '0')} para o jogo` : `⚪ <b>PAPEL</b>${x.trava ? ' · ' + esc(x.trava) : ' · EV abaixo de 7%'}`;
   const c = x.ctx, lin = [`${tag}`, `<b>${esc(x.n)}</b> (${x.t} × ${x.o}) · ${hora(x.tip)}`, `${NOME[x.mk] ?? x.mk} · <b>menos de ${n1(x.l)}</b> @ <b>${n2(x.odd)}</b>`,
-    `Kalshi ${pc(x.pk)} · 99play ${x.q != null ? pc(x.q) : '—'} · EV <b>${pc(x.ev, true)}</b>`];
+    `${x.fonte === 'EUA' ? `🇺🇸 Casas dos EUA ${pc(x.pf)} (${x.ne} casas)${x.pk != null ? ` · Kalshi ${pc(x.pk)}` : ''}` : `Kalshi ${pc(x.pf ?? x.pk)}`} · 99play ${x.q != null ? pc(x.q) : '—'} · EV <b>${pc(x.ev, true)}</b>`];
   if (c) {
     lin.push(`📈 Under em ${c.l10[0]}/${c.l10[1]} (últimos 5: ${c.l5[0]}/${c.l5[1]}) · média ${n1(c.med)} · ${n1(c.mn)} min${c.vs ? ` · contra o ${x.o}: ${c.vs[0]}/${c.vs[1]}` : ''}`);
     lin.push(`<code>${c.sq.map((v: number) => (v < x.l ? '✅' : '❌') + v).join(' ')}</code>`);
@@ -74,9 +74,9 @@ async function hoje(): Promise<Out> {
   if (!U?.list) return { text: 'Ainda não tenho a lista de hoje. Ela sai na próxima coleta (a cada hora).', kb: { inline_keyboard: [VOLTA] } };
   const gen = hora(U.gen), d = U.date.split('-').reverse().slice(0, 2).join('/');
   let t = `<b>🔻 BLACK HOUSE UNDER · ${d}</b>\n<i>teste no papel · atualizado às ${gen}</i>\n\n`;
-  if (!U.kalshi) t += '⚠️ A Kalshi está sem preço agora (fora do ar ou desatualizada). Sem ela não há gatilho de preço.\n\n';
+  if (!U.kalshi && !U.eua) t += '⚠️ Sem preço justo agora (Kalshi e casas dos EUA fora). Sem ele não há gatilho de preço.\n\n';
   const ent = U.list.filter((x: any) => x.st === 'entrar'), mira = U.list.filter((x: any) => x.st === 'mira'), pap = U.list.filter((x: any) => x.st === 'papel');
-  t += `🟢 Entrar: <b>${ent.length}</b> · 🟡 Na mira: <b>${mira.length}</b> · ⚪ Papel: <b>${pap.length}</b>\n<i>${U.list.length} unders da 99play com preço da Kalshi na mesma linha</i>\n`;
+  t += `🟢 Entrar: <b>${ent.length}</b> · 🟡 Na mira: <b>${mira.length}</b> · ⚪ Papel: <b>${pap.length}</b>\n<i>${U.list.length} unders da 99play com preço justo na mesma linha (casas dos EUA ou Kalshi)</i>\n`;
   for (const x of [...ent, ...mira]) t += '\n' + card(x) + '\n';
   if (!ent.length && !mira.length) t += '\nNenhum under passa na regra agora (EV de 7% ou mais pela Kalshi). Disciplina: sem gatilho, sem entrada.\n';
   if (pap.length) {
@@ -84,8 +84,25 @@ async function hoje(): Promise<Out> {
     for (const x of pap.slice(0, 8)) t += `• ${esc(x.n)} · ${NOME[x.mk] ?? x.mk} −${n1(x.l)} @ ${n2(x.odd)} · EV ${pc(x.ev, true)}${x.trava ? ` · <i>${esc(x.trava)}</i>` : ''}\n`;
     if (pap.length > 8) t += `<i>… e mais ${pap.length - 8}</i>\n`;
   }
+  const px = U.prox ?? [];
+  if (px.length) t += `\n📅 <b>Próximos dias:</b> ${px.length} unders com mercado aberto · ${px.filter((x: any) => x.st === 'mira').length} na mira → /amanha\n`;
   t += '\n<i>Notícia (titular volta ou sai): em teste nos dados antes de virar gatilho.</i>';
-  return { text: t.slice(0, 4090), kb: { inline_keyboard: [[BTN('🔄 Atualizar', '/hoje'), BTN('📊 Placar', '/placar')], [BTN('🏠 Menu', '/menu')]] } };
+  return { text: t.slice(0, 4090), kb: { inline_keyboard: [[BTN('🔄 Atualizar', '/hoje'), BTN(`📅 Amanhã (${px.length})`, '/amanha'), BTN('📊 Placar', '/placar')], [BTN('🏠 Menu', '/menu')]] } };
+}
+
+// jogos de amanhã e depois (04/12, pedido do dono): o mercado da 99play já aberto, com o preço das casas dos EUA.
+// Nada vira ENTRAR antes do dia do jogo: EV 7%+ fica NA MIRA (e entra no /hoje quando chegar a janela de 2h30).
+async function amanha(): Promise<Out> {
+  const U = await load('under.json');
+  const px = U?.prox ?? [];
+  const dia = (iso: string) => { const d = new Date(Date.parse(iso) - 3 * 36e5).toISOString(); return d.slice(8, 10) + '/' + d.slice(5, 7); };
+  let t = `<b>📅 BLACK HOUSE UNDER · PRÓXIMOS DIAS</b>\n<i>linhas da 99play que já abriram para os jogos das próximas 48 h · preço das casas dos EUA</i>\n`;
+  if (!px.length) t += '\nA 99play ainda não abriu (ou as casas dos EUA ainda não têm) os mercados dos próximos jogos. As linhas costumam sair na véspera ou na manhã do jogo.';
+  const mira = px.filter((x: any) => x.st === 'mira'), pap = px.filter((x: any) => x.st === 'papel');
+  for (const x of mira.slice(0, 8)) t += `\n📅 <b>${dia(x.tip)}</b> · ` + card(x).replace(/^🟡 <b>NA MIRA<\/b>[^\n]*\n/, '🟡 <b>NA MIRA</b>\n') + '\n';
+  if (pap.length) { t += `\n<b>⚪ Papel</b>\n`; for (const x of pap.slice(0, 10)) t += `• ${dia(x.tip)} · ${esc(x.n)} · ${NOME[x.mk] ?? x.mk} −${n1(x.l)} @ ${n2(x.odd)} · EV ${pc(x.ev, true)}${x.trava ? ` · <i>${esc(x.trava)}</i>` : ''}\n`; }
+  t += `\n<i>Antes do dia do jogo nada vira entrada: a linha e a odd ainda mudam muito. Quando o jogo entra na janela de 2h30, ele aparece no /hoje com o preço do momento.</i>`;
+  return { text: t.slice(0, 4090), kb: { inline_keyboard: [[BTN('📋 Hoje', '/hoje'), BTN('🔄 Atualizar', '/amanha')], [BTN('🏠 Menu', '/menu')]] } };
 }
 
 // ---------- registro, fechamento e gabarito ----------
@@ -101,10 +118,10 @@ async function record(U: any) {
     if (!(Date.parse(x.tip) > now + 5 * 6e4)) continue; // jogo começando: vale a última leitura
     const k = `${x.pid}|${x.mk}|${x.st}`; seen.add(k);
     const h = byKey.get(k);
-    if (h) { if (+h.line !== +x.l || +h.odd !== +x.odd) { await sb(`under_picks?id=eq.${h.id}`, { method: 'PATCH', body: JSON.stringify({ line: x.l, odd: x.odd, pk_close: x.pk, updated_at: iso }) }); atual++; } continue; }
+    if (h) { if (+h.line !== +x.l || +h.odd !== +x.odd) { await sb(`under_picks?id=eq.${h.id}`, { method: 'PATCH', body: JSON.stringify({ line: x.l, odd: x.odd, pk_close: x.pf ?? x.pk, updated_at: iso }) }); atual++; } continue; }
     novas.push({ date: U.date, gatilho: 'preco', st: x.st, pid: x.pid, name: x.n, team: x.t, opp: x.o, game: x.g, tip_utc: x.tip, mk: x.mk, side: 'u',
-      open_line: x.l, open_odd: x.odd, pk: x.pk, q: x.q ?? null, ev: x.ev, stake: x.stake || null, trava: x.trava ?? null, ctx: x.ctx ?? null,
-      line: x.l, odd: x.odd, pk_close: x.pk, updated_at: iso });
+      open_line: x.l, open_odd: x.odd, pk: x.pf ?? x.pk, q: x.q ?? null, ev: x.ev, stake: x.stake || null, trava: x.trava ?? null, ctx: { ...(x.ctx ?? {}), fonte: x.fonte ?? 'Kalshi', kalshi: x.pk ?? null, eua: x.pe ?? null, casas: x.ne ?? null },
+      line: x.l, odd: x.odd, pk_close: x.pf ?? x.pk, updated_at: iso });
   }
   if (novas.length) await sb('under_picks?on_conflict=date,pid,mk,st', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates' }, body: JSON.stringify(novas) });
   // fechamento das gravadas que saíram da lista (EV caiu, Kalshi sumiu…): segue a linha da 99play até o jogo
@@ -235,13 +252,14 @@ async function seq(args: string[]): Promise<Out> {
   return { text: t, kb: { inline_keyboard: [mks.map(m => BTN(SQN[m].split(' ')[0], `/seq ${pid} ${m}`)), [BTN(`−1 (${n1(linha - 1)})`, `/seq ${pid} ${mk} ${linha - 1}`), BTN(`+1 (${n1(linha + 1)})`, `/seq ${pid} ${mk} ${linha + 1}`)], VOLTA] } };
 }
 
-const COMO = `<b>ℹ️ COMO O BLACK HOUSE UNDER DECIDE</b>\n\n<b>Só duas coisas mandam entrar:</b>\n1. <b>Preço</b> · o under da 99play paga 7% ou mais acima da chance da Kalshi na mesma linha, com odd de 1,60 ou mais, até 2h30 antes do jogo.\n2. <b>Notícia</b> · titular volta ou sai e a linha ainda não ajustou. <i>Em teste nos dados; ainda não gera entrada.</i>\n\n<b>Só explicam ou barram:</b> sequência, minutos e matchup. Barram a entrada: odd abaixo de 1,60, under em 3/10 ou menos, minutos subindo, jogador em dúvida, EV acima de 30% (linha suspeita).\n\n🟢 <b>Entrar</b> · stake pelo Kelly ¼ (banca 100u, teto 2u)\n🟡 <b>Na mira</b> · EV bom, mas ainda cedo para a Kalshi\n⚪ <b>Papel</b> · gravo e meço, não entro\n\n<b>Gabarito:</b> toda entrada e todo papel ficam gravados na odd do momento, o fechamento é acompanhado até o jogo (CLV) e a correção sai sozinha pelo boxscore.\n\n<i>Tudo em teste, sem dinheiro. Quem confirma aposta é sempre você.</i>`;
-const MENU_TXT = `<b>🔻 BLACK HOUSE UNDER</b>\nBot de teste, só under. Preço da 99play contra a Kalshi, com sequência e minutos de contexto.\n\n/hoje · entradas e papel do dia\n/seq nome mercado linha · sequência do under\n/gabarito · resultado de ontem, entrada por entrada\n/placar · acumulado com ROI e CLV\n/como · as regras\n\n<i>Tudo o que o bot aponta é gravado e corrigido sozinho; o gabarito chega aqui quando os jogos do dia acabam.</i>`;
+const COMO = `<b>ℹ️ COMO O BLACK HOUSE UNDER DECIDE</b>\n\n<b>Só duas coisas mandam entrar:</b>\n1. <b>Preço</b> · o under da 99play paga 7% ou mais acima da chance justa na mesma linha (média sem margem de FanDuel, DraftKings, Pinnacle e Novig; sem elas, a Kalshi), com odd de 1,60 ou mais, até 2h30 antes do jogo.\n2. <b>Notícia</b> · titular volta ou sai e a linha ainda não ajustou. <i>Em teste nos dados; ainda não gera entrada.</i>\n\n<b>Só explicam ou barram:</b> sequência, minutos e matchup. Barram a entrada: odd abaixo de 1,60, under em 3/10 ou menos, minutos subindo, jogador em dúvida, EV acima de 30% (linha suspeita).\n\n🟢 <b>Entrar</b> · stake pelo Kelly ¼ (banca 100u, teto 2u)\n🟡 <b>Na mira</b> · EV bom, mas ainda cedo para a Kalshi\n⚪ <b>Papel</b> · gravo e meço, não entro\n\n<b>Gabarito:</b> toda entrada e todo papel ficam gravados na odd do momento, o fechamento é acompanhado até o jogo (CLV) e a correção sai sozinha pelo boxscore.\n\n<i>Tudo em teste, sem dinheiro. Quem confirma aposta é sempre você.</i>`;
+const MENU_TXT = `<b>🔻 BLACK HOUSE UNDER</b>\nBot de teste, só under. Odd da 99play contra o preço justo das casas dos EUA (FanDuel, DraftKings, Pinnacle, Novig) e da Kalshi, com sequência e minutos de contexto.\n\n/hoje · entradas e papel do dia\n/amanha · jogos das próximas 48 h com mercado aberto\n/seq nome mercado linha · sequência do under\n/gabarito · resultado de ontem, entrada por entrada\n/placar · acumulado com ROI e CLV\n/como · as regras\n\n<i>Tudo o que o bot aponta é gravado e corrigido sozinho; o gabarito chega aqui quando os jogos do dia acabam.</i>`;
 
 async function route(text: string): Promise<Out> {
   const [cmd0, ...args] = text.trim().split(/\s+/), cmd = cmd0.toLowerCase().replace(/@.*$/, '');
   if (cmd === '/hoje') return hoje();
   if (cmd === '/placar') return placar();
+  if (cmd === '/amanha' || cmd === '/amanhã') return amanha();
   if (cmd === '/seq') return seq(args);
   if (cmd === '/gabarito') { const d = args[0]?.match(/^(\d{1,2})\/(\d{1,2})$/); const g = await gabaritoTxt(d ? `${new Date().getFullYear()}-${d[2].padStart(2, '0')}-${d[1].padStart(2, '0')}` : undefined); return { text: g.text, kb: { inline_keyboard: [[BTN('📊 Placar', '/placar'), BTN('📋 Hoje', '/hoje')], [BTN('🏠 Menu', '/menu')]] } }; }
   if (cmd === '/como' || cmd === '/ajuda' || cmd === '/help') return { text: COMO, kb: { inline_keyboard: [VOLTA] } };
@@ -256,7 +274,7 @@ Deno.serve(async req => {
     if (autorizado(req, url, 'setup', c.secret)) {
       const fn = 'https://brtexfomhlvltdsuezsi.supabase.co/functions/v1/under-bot';
       const a = await TG('setWebhook', { url: fn, secret_token: c.secret, allowed_updates: ['message', 'callback_query'], drop_pending_updates: true });
-      const b = await TG('setMyCommands', { commands: [{ command: 'hoje', description: 'Entradas e papel do dia' }, { command: 'seq', description: 'Sequência do under: nome mercado linha' }, { command: 'gabarito', description: 'Resultado das entradas, uma a uma' }, { command: 'placar', description: 'Acumulado com ROI e CLV' }, { command: 'como', description: 'Como o bot decide' }] });
+      const b = await TG('setMyCommands', { commands: [{ command: 'hoje', description: 'Entradas e papel do dia' }, { command: 'amanha', description: 'Jogos das próximas 48 h com mercado aberto' }, { command: 'seq', description: 'Sequência do under: nome mercado linha' }, { command: 'gabarito', description: 'Resultado das entradas, uma a uma' }, { command: 'placar', description: 'Acumulado com ROI e CLV' }, { command: 'como', description: 'Como o bot decide' }] });
       const me = await TG('getMe', {});
       return Response.json({ webhook: a.ok, comandos: b.ok, bot: me.result?.username ?? null, erro: a.ok ? null : a.description });
     }
