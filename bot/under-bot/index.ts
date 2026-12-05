@@ -78,9 +78,9 @@ async function hoje(): Promise<Out> {
   let t = `<b>🔻 BLACK HOUSE UNDER · ${d}</b>\n<i>teste no papel · atualizado às ${gen}</i>\n\n`;
   if (!U.kalshi && !U.eua) t += '⚠️ Sem preço justo agora (Kalshi e casas dos EUA fora). Sem ele não há gatilho de preço.\n\n';
   const ent = U.list.filter((x: any) => x.st === 'entrar'), mira = U.list.filter((x: any) => x.st === 'mira'), pap = U.list.filter((x: any) => x.st === 'papel');
-  t += `🟢 Entrar: <b>${ent.length}</b> · 🟡 Na mira: <b>${mira.length}</b> · ⚪ Papel: <b>${pap.length}</b>\n<i>${U.list.length} unders da 99play com preço justo na mesma linha (casas dos EUA ou Kalshi)</i>\n`;
+  t += `🟢 Entrar: <b>${ent.length}</b> · 🟡 Na mira: <b>${mira.length}</b> · ⚪ Papel: <b>${pap.length}</b>\n<i>${U.list.length} unders da 99play com preço justo na mesma linha · 🇺🇸 ${U.list.filter((x: any) => x.fonte === 'EUA').length} pelas casas dos EUA (FanDuel, DraftKings, Pinnacle, Novig) · ${U.list.filter((x: any) => x.fonte !== 'EUA').length} pela Kalshi</i>\n`;
   for (const x of [...ent, ...mira]) t += '\n' + card(x) + '\n';
-  if (!ent.length && !mira.length) t += '\nNenhum under passa na regra agora (EV de 7% ou mais pela Kalshi). Disciplina: sem gatilho, sem entrada.\n';
+  if (!ent.length && !mira.length) t += '\nNenhum under passa na regra agora (EV de 7% ou mais pelo preço justo: casas dos EUA, ou a Kalshi onde elas não têm a linha). Disciplina: sem gatilho, sem entrada.\n';
   if (pap.length) {
     t += `\n<b>⚪ No papel</b> <i>(gravo para medir, não é entrada)</i>\n`;
     for (const x of pap.slice(0, 8)) t += `• ${esc(x.n)} · ${NOME[x.mk] ?? x.mk} −${n1(x.l)} @ ${n2(x.odd)} · EV ${pc(x.ev, true)}${x.trava ? ` · <i>${esc(x.trava)}</i>` : ''}\n`;
