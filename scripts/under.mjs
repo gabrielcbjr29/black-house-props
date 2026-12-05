@@ -76,10 +76,14 @@ export function build({ slate, kalshi, novig, seq, bot, eua = null, prox = null,
     const und = a => [a.filter(x => x < c.line).length, a.length], m10 = pr.ctx?.m10 ?? 0;
     const ctx = { l10: und(v.slice(0, 10)), l5: und(v.slice(0, 5)), med: P.fat.media, mn: r1(m10), mn3: r1(pr.ctx?.m5 ?? m10), vs: P.fat.vs, sq: v.slice(0, 10) };
     const trava = travaOf({ odd: c.odd, why: c.why, ev, ctx: null, mins });
-    const st = ev >= cfg.evMin && !trava ? (mins > cfg.window ? 'mira' : 'entrar') : P.nota >= PESO.notaMin && c.odd >= cfg.oddMin && c.odd <= cfg.oddMax && !/dúvida|poucos minutos|começando/.test(trava) ? 'papel' : null;
+    // 🔥 quente pro under (04/12, pedido do dono: "mesmo sem EV, quero receber e eu avalio"): 7+ dos últimos 10 e 3+ dos
+    // últimos 5 abaixo da linha, minutos previstos sem subir 2+, sem dúvida/poucos minutos, odd 1,40+
+    const subindo = (pr.ctx?.exp ?? m10) - m10 >= cfg.minUp, bloqueio = /dúvida|poucos minutos|começando/.test(trava);
+    const quente = P.fat.seq10 >= .7 && P.fat.seq5 >= .6 && !subindo && !bloqueio && c.odd >= 1.4;
+    const st = ev >= cfg.evMin && !trava ? (mins > cfg.window ? 'mira' : 'entrar') : (quente || (P.nota >= PESO.notaMin && c.odd >= cfg.oddMin && c.odd <= cfg.oddMax)) && !bloqueio ? 'papel' : null;
     if (!st) continue;
     tent.push({ pid: c.pid, n: c.name, t: c.team, o: c.opp, g: c.game, tip: c.tip, mk: c.mk, l: c.line, odd: c.odd, pf: P.p, fonte: 'Peso', gatilho: 'peso', pk: null, pe: null, ne: null,
-      q: c.q, ev, min: mins, st, trava: trava || null, stake: st === 'entrar' ? stakeOf(P.p, c.odd, RCFG) : 0, ctx, dv: null, nota: P.nota, fat: P.fat });
+      q: c.q, ev, min: mins, st, trava: trava || null, stake: st === 'entrar' ? stakeOf(P.p, c.odd, RCFG) : 0, ctx, dv: null, nota: P.nota, fat: P.fat, quente, subindo });
   }
   tent.sort((a, b) => ord[a.st] - ord[b.st] || b.nota - a.nota || b.ev - a.ev);
   // jogos de amanhã e depois (04/12, pedido do dono): linhas da 99play que já abriram (c99prox.json, da coleta), com o
@@ -100,8 +104,8 @@ export function build({ slate, kalshi, novig, seq, bot, eua = null, prox = null,
   }
   px.sort((a, b) => ord[a.st] - ord[b.st] || b.ev - a.ev);
   const games = (slate?.games ?? []).map(g => ({ id: g.id, a: g.away, h: g.home, utc: g.timeUTC }));
-  return { v: 2, gen: new Date(now).toISOString(), date: S.date, cfg, kalshi: !!kalshi?.list?.length, eua: !!eua?.l, lidas: S.lidas, games, list, l9, prox: px.slice(0, 60), tent: tent.filter(x => x.st !== 'papel').concat(tent.filter(x => x.st === 'papel').slice(0, 10)),
-    n: { tent: tent.length, tentEntrar: tent.filter(x => x.st === 'entrar').length, entrar: list.filter(x => x.st === 'entrar').length, mira: list.filter(x => x.st === 'mira').length, papel: list.filter(x => x.st === 'papel').length, prox: px.length, proxMira: px.filter(x => x.st === 'mira').length, proxAbertas: pAb, proxComPreco: pPr, proxJogos: [...pj].map(x => { const [g, t] = x.split('|'); return { g, t }; }).sort((a, b) => a.t.localeCompare(b.t)) } };
+  return { v: 2, gen: new Date(now).toISOString(), date: S.date, cfg, kalshi: !!kalshi?.list?.length, eua: !!eua?.l, lidas: S.lidas, games, list, l9, prox: px.slice(0, 60), tent: tent.filter(x => x.st !== 'papel').concat(tent.filter(x => x.st === 'papel').sort((a, b) => (b.quente - a.quente) || b.nota - a.nota).slice(0, 15)),
+    n: { tent: tent.length, quentes: tent.filter(x => x.quente).length, tentEntrar: tent.filter(x => x.st === 'entrar').length, entrar: list.filter(x => x.st === 'entrar').length, mira: list.filter(x => x.st === 'mira').length, papel: list.filter(x => x.st === 'papel').length, prox: px.length, proxMira: px.filter(x => x.st === 'mira').length, proxAbertas: pAb, proxComPreco: pPr, proxJogos: [...pj].map(x => { const [g, t] = x.split('|'); return { g, t }; }).sort((a, b) => a.t.localeCompare(b.t)) } };
 }
 
 // Gabarito automático (04/12, pedido do dono): manda a lista para a função under-bot, que grava as entradas (ENTRAR e
