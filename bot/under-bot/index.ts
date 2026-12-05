@@ -53,29 +53,42 @@ const un = (x: number) => (x > 0 ? '+' : '') + n2(x) + 'u';
 const hora = (utc: string) => new Date(Date.parse(utc) - 3 * 36e5).toISOString().slice(11, 16);
 const NOME: Record<string, string> = { PTS: 'Pontos', REB: 'Rebotes', AST: 'Assistências', '3PM': 'Bolas de 3', PRA: 'Pts+Reb+Ast', PR: 'Pts+Reb', PA: 'Pts+Ast', RA: 'Reb+Ast', FTA: 'Lances livres tentados', '3PA': 'Tentativas de 3', '2PA': 'Tentativas de 2' };
 const BTN = (t: string, d: string) => ({ text: t, callback_data: d });
-const MENU = { inline_keyboard: [[BTN('📋 Hoje', '/hoje'), BTN('🏹 Tentativas', '/tentativas'), BTN('📅 Amanhã', '/amanha')], [BTN('✅ Gabarito', '/gabarito'), BTN('📊 Placar', '/placar')], [BTN('📈 Sequência', '/seq'), BTN('ℹ️ Como funciona', '/como')]] };
+const MENU = { inline_keyboard: [[BTN('📋 Hoje', '/hoje'), BTN('🏹 Tentativas', '/tentativas'), BTN('📅 Amanhã', '/amanha')], [BTN('💼 Minha banca', '/banca'), BTN('✅ Gabarito', '/gabarito'), BTN('📊 Placar', '/placar')], [BTN('📈 Sequência', '/seq'), BTN('ℹ️ Como funciona', '/como')]] };
 const VOLTA = [BTN('📋 Hoje', '/hoje'), BTN('🏠 Menu', '/menu')];
 type Out = { text: string; kb?: unknown };
 
+// 05/12 (pedido do dono): card no padrão do bot principal — bloco, EV em destaque, barra de chance, sequência em bolinhas
+const bar = (p: number, n = 10) => { const k = Math.max(0, Math.min(n, Math.round(p * n))); return '▰'.repeat(k) + '▱'.repeat(n - k); };
+const dots = (sq: number[], L: number) => sq.map(v => v < L ? '🟢' : '🔴').join('');
+const evTag = (ev: number) => ev >= .07 ? '💎' : ev >= .03 ? '✨' : ev >= 0 ? '▫️' : '🔻';
 function card(x: any): string {
-  const tag = x.st === 'entrar' ? `🟢 <b>ENTRAR · ${n2(x.stake).replace(',00', '')}u</b>` : x.st === 'mira' ? `🟡 <b>NA MIRA</b> · falta ${Math.floor(x.min / 60)}h${String(x.min % 60).padStart(2, '0')} para o jogo` : `⚪ <b>PAPEL</b>${x.trava ? ' · ' + esc(x.trava) : ' · EV abaixo de 7%'}`;
-  const c = x.ctx, lin = [`${tag}`, `<b>${esc(x.n)}</b> (${x.t} × ${x.o}) · ${hora(x.tip)}`, `${NOME[x.mk] ?? x.mk} · <b>menos de ${n1(x.l)}</b> @ <b>${n2(x.odd)}</b>`,
-    x.fonte === 'Peso' ? `⚖️ Peso <b>${n1(x.nota)}/10</b> (sem casa sharp) · 99play ${pc(x.q)} → estimado ${pc(x.pf)} · EV <b>${pc(x.ev, true)}</b>` :
-    `${x.fonte === 'EUA' ? `🇺🇸 Casas dos EUA ${pc(x.pf)} (${x.ne} casas)${x.pk != null ? ` · Kalshi ${pc(x.pk)}` : ''}` : `Kalshi ${pc(x.pf ?? x.pk)}`} · 99play ${x.q != null ? pc(x.q) : '—'} · EV <b>${pc(x.ev, true)}</b>`];
-  if (c) {
-    lin.push(`📈 Under em ${c.l10[0]}/${c.l10[1]} (últimos 5: ${c.l5[0]}/${c.l5[1]}) · média ${n1(c.med)} · ${n1(c.mn)} min${c.vs ? ` · contra o ${x.o}: ${c.vs[0]}/${c.vs[1]}` : ''}`);
-    lin.push(`<code>${c.sq.map((v: number) => (v < x.l ? '✅' : '❌') + v).join(' ')}</code>`);
+  const c = x.ctx;
+  const head = x.st === 'entrar' ? `🟢 <b>ENTRAR · ${n2(x.stake).replace(',00', '')}u</b>` : x.st === 'mira' ? `🟡 <b>NA MIRA</b> · falta ${Math.floor(x.min / 60)}h${String(x.min % 60).padStart(2, '0')}` : `⚪ <b>PAPEL</b>${x.trava ? ` · <i>${esc(x.trava)}</i>` : ''}`;
+  const fonte = x.fonte === 'Peso' ? `⚖️ Peso <b>${n1(x.nota)}/10</b> · 99play ${pc(x.q)} → estimado ${pc(x.pf)}`
+    : x.fonte === 'EUA' ? `🇺🇸 Casas dos EUA <b>${pc(x.pf)}</b> (${x.ne})${x.pk != null ? ` · Kalshi ${pc(x.pk)}` : ''}${x.q != null ? ` · 99play cobra ${pc(x.q)}` : ''}`
+    : `📊 Kalshi <b>${pc(x.pf ?? x.pk)}</b>${x.q != null ? ` · 99play cobra ${pc(x.q)}` : ''}`;
+  const L: string[] = [
+    `${head}  <i>${x.t} × ${x.o} · ${hora(x.tip)}</i>`,
+    `⬇️ <b>${esc(x.n)}</b> · ${NOME[x.mk] ?? x.mk} <b>menos de ${n1(x.l)}</b>`,
+    ``,
+    `${evTag(x.ev)} EV <b>${pc(x.ev, true)}</b>  ${bar(x.pf ?? 0)} <b>${pc(x.pf ?? 0)}</b>`,
+    fonte,
+    `💵 99play <code>@${n2(x.odd)}</code>${x.og ? ` · 🟢 Golazo <code>@${n2(x.og)}</code>${x.evG != null ? ` (EV ${pc(x.evG, true)})` : ''}` : ''}`,
+  ];
+  if (x.top?.length) L.push(`🏆 ${x.top.map((t: any, i: number) => `${['🥇', '🥈', '🥉'][i]} ${esc(t[0])} ${n2(t[1])}`).join(' · ')}`);
+  if (x.oml) L.push(`🎯 Mínima <code>@${n2(x.oml)}</code> · EV 7% em <code>@${n2(x.om7)}</code>`);
+  if (c?.sq?.length) {
+    L.push(``, `📈 L5 <b>${c.l5[0]}/${c.l5[1]}</b> · L10 <b>${c.l10[0]}/${c.l10[1]}</b>${c.vs ? ` · vs ${x.o} <b>${c.vs[0]}/${c.vs[1]}</b>` : ''}`);
+    L.push(`${dots(c.sq, x.l)}`);
+    L.push(`🔢 <code>${c.sq.join('-')}</code>  <i>média ${n1(c.med)} · ${n1(c.mn)} min</i>`);
   }
-  if (x.dv) lin.push(`🧱 Defesa do ${x.o}: ${x.dv.r}ª de ${x.dv.of} contra ${esc(x.dv.ps)} em ${esc(x.dv.k)}`);
-  // 05/12: onde está a melhor odd do under (20 casas dos EUA), 99play × Golazo e a odd mínima
-  if (x.top || x.og || x.oml) {
-    const tp = (x.top ?? []).map((t: any) => `${esc(t[0])} ${n2(t[1])}`).join(' · ');
-    lin.push(`💰 <b>Odds no under</b> · 99play <b>${n2(x.odd)}</b> · Golazo ${x.og ? `<b>${n2(x.og)}</b>` : '—'}${tp ? `\n   🏆 Top 3: ${tp}` : ''}`);
-    if (x.oml) lin.push(`🎯 Odd mínima <b>${n2(x.oml)}</b> (abaixo, sem valor) · <b>${n2(x.om7)}</b> para EV 7%${x.og && x.evG != null ? ` · Golazo EV ${pc(x.evG, true)}` : ''}`);
-  }
-  if (x.fat) { const f = x.fat; lin.push(`⚖️ <i>L10 ${Math.round(f.seq10 * 10)}/10 · L5 ${Math.round(f.seq5 * 5)}/5${f.vs ? ` · vs ${x.o} ${f.vs[0]}/${f.vs[1]}` : ''}${f.def ? ` · defesa ${f.def[0]}ª de ${f.def[1]} (1ª = a que menos cede)` : ''}${f.colega ? ` · sem ${esc(f.colega.nome)}${f.colega.ganho > 0 ? ' (ele rende mais)' : ''}` : ''} · ${f.min[0]} min previstos × ${f.min[1]} de média</i>`); }
-  return lin.join('\n');
+  if (x.dv) L.push(`🛡️ Defesa ${x.o}: ${x.dv.r}ª/${x.dv.of} contra ${esc(x.dv.ps)}`);
+  if (x.fat) { const f = x.fat; L.push(`🧩 <i>${f.def ? `defesa ${f.def[0]}ª/${f.def[1]} (1ª = menos cede)` : ''}${f.colega ? ` · sem ${esc(f.colega.nome)}${f.colega.ganho > 0 ? ' ⚠️ rende mais' : ''}` : ''} · ${f.min[0]} min prev. × ${f.min[1]}</i>`); }
+  return `<blockquote>${L.join('\n')}</blockquote>`;
 }
+// chave da entrada no botão (cabe nos 64 bytes do Telegram): data|jogador|mercado|e/p
+const kOf = (x: any, date: string) => `${date}|${x.pid}|${x.mk}|${x.st === 'entrar' ? 'e' : 'p'}`;
+const apBtn = (x: any, date: string, u = 1) => BTN(`✅ Apostei ${u === 1 ? '' : u + 'u '}· ${String(x.n).split(' ').slice(-1)[0]}`, `ap:${kOf(x, date)}|${u}`);
 
 async function hoje(): Promise<Out> {
   const U = await load('under.json');
@@ -106,7 +119,8 @@ async function hoje(): Promise<Out> {
   const px = U.prox ?? [];
   if (px.length) t += `\n📅 <b>Próximos dias:</b> ${px.length} unders com mercado aberto · ${px.filter((x: any) => x.st === 'mira').length} na mira → /amanha\n`;
   t += '\n<i>Notícia (titular volta ou sai): em teste nos dados antes de virar gatilho.</i>';
-  return { text: t.slice(0, 4090), kb: { inline_keyboard: [[BTN('🔄 Atualizar', '/hoje'), BTN(`📅 Amanhã (${px.length})`, '/amanha'), BTN('📊 Placar', '/placar')], [BTN('🏠 Menu', '/menu')]] } };
+  const apb = [...ent, ...tn.filter((x: any) => x.st === 'entrar')].slice(0, 6).map((x: any) => [apBtn(x, U.date)]);
+  return { text: t.slice(0, 4090), kb: { inline_keyboard: [...apb, [BTN('🔄 Atualizar', '/hoje'), BTN(`📅 Amanhã (${px.length})`, '/amanha')], [BTN('💼 Banca', '/banca'), BTN('📊 Placar', '/placar'), BTN('🏠 Menu', '/menu')]] } };
 }
 
 // 🏹 todas as tentativas do dia (quentes primeiro), com a nota de peso e os motivos
@@ -115,7 +129,8 @@ async function tentativas(): Promise<Out> {
   let t = `<b>🏹 TENTATIVAS · UNDER</b>\n<i>lances livres tentados, tentativas de 3 e de 2 · sem casa sharp · 🔥 = 7+/10 e 3+/5 abaixo da linha, minutos sem subir</i>\n`;
   if (!T.length) t += '\nNenhum jogador com sequência boa de under nas tentativas agora (as linhas da 99play entram ao longo do dia).';
   for (const x of T.slice(0, 10)) t += '\n' + (x.quente ? '🔥 ' : '') + card(x) + '\n';
-  return { text: t.slice(0, 4090), kb: { inline_keyboard: [[BTN('📋 Hoje', '/hoje'), BTN('🔄 Atualizar', '/tentativas')], [BTN('🏠 Menu', '/menu')]] } };
+  const apb = T.slice(0, 8).filter((x: any) => x.pid).map((x: any) => [apBtn(x, U.date)]);
+  return { text: t.slice(0, 4090), kb: { inline_keyboard: [...apb, [BTN('📋 Hoje', '/hoje'), BTN('🔄 Atualizar', '/tentativas')], [BTN('💼 Banca', '/banca'), BTN('🏠 Menu', '/menu')]] } };
 }
 // jogos de amanhã e depois (04/12, pedido do dono): o mercado da 99play já aberto, com o preço das casas dos EUA.
 // Nada vira ENTRAR antes do dia do jogo: EV 7%+ fica NA MIRA (e entra no /hoje quando chegar a janela de 2h30).
@@ -173,7 +188,7 @@ async function avisos(U: any, novas: any[]) {
   const send = async (text: string, kb: any) => { for (const chat of c.allowed) await TG('sendMessage', { chat_id: chat, text: text.slice(0, 4090), parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: quiet, reply_markup: kb }); };
   const nk = new Set(novas.filter(x => x.st === 'entrar').map(x => `${x.pid}|${x.mk}`));
   for (const x of [...(U.list ?? []), ...(U.tent ?? [])].filter((x: any) => x.st === 'entrar' && nk.has(`${x.pid}|${x.mk}`))) {
-    await send(`🔔 <b>NOVA ENTRADA · BLACK HOUSE UNDER</b>\n\n${card(x)}\n\n<i>Teste no papel. Confira a linha e a odd na 99play antes; quem confirma é você.</i>`, { inline_keyboard: [[BTN('📋 Hoje', '/hoje'), BTN('📈 Sequência', `/seq ${x.pid} ${x.mk} ${x.l}`)]] });
+    await send(`🔔 <b>NOVA ENTRADA · BLACK HOUSE UNDER</b>\n\n${card(x)}\n<i>Confira a linha e a odd na casa antes; quem confirma é você.</i>`, { inline_keyboard: [[apBtn(x, U.date, 1), BTN('½u', `ap:${kOf(x, U.date)}|0.5`), BTN('2u', `ap:${kOf(x, U.date)}|2`)], [BTN('📋 Hoje', '/hoje'), BTN('📈 Sequência', `/seq ${x.pid} ${x.mk} ${x.l}`), BTN('💼 Banca', '/banca')]] });
     out.entrar++;
   }
   const flag = 'UNDER_Q_' + U.date;
@@ -181,9 +196,9 @@ async function avisos(U: any, novas: any[]) {
   const Q = (U.tent ?? []).filter((x: any) => x.quente && x.min > 10 && !sent.includes(`${x.pid}|${x.mk}`)).sort((a: any, b: any) => b.nota - a.nota);
   if (Q.length) {
     const ln = (x: any) => { const f = x.fat ?? {};
-      return `🔥 <b>${esc(x.n)}</b> (${x.t} × ${x.o}) · ${hora(x.tip)}\n   ${NOME[x.mk] ?? x.mk} <b>−${n1(x.l)}</b> @ ${n2(x.odd)} · peso ${n1(x.nota)} · EV ${pc(x.ev, true)}\n   <i>L10 ${Math.round(f.seq10 * 10)}/10 · L5 ${Math.round(f.seq5 * 5)}/5${f.vs ? ` · vs ${x.o} ${f.vs[0]}/${f.vs[1]}` : ''}${f.def ? ` · defesa ${f.def[0]}ª/${f.def[1]}` : ''}${f.colega ? ` · sem ${esc(f.colega.nome)}${f.colega.ganho > 0 ? ' ⚠️ rende mais' : ''}` : ''} · ${f.min?.[0]} min prev. × ${f.min?.[1]}</i>`; };
-    await send(`🔥 <b>QUENTES PRO UNDER · TENTATIVAS</b>\n<i>sequência + matchup + minutos + lesões · sem casa sharp, avaliação sua</i>\n\n${Q.slice(0, 12).map(ln).join('\n\n')}\n\n<i>Defesa: 1ª = a que menos cede. "Rende mais" = nos jogos sem esse colega a média dele sobe (pesa contra o under). EV pela nota de peso (a 99play cobra ~9% nesses mercados).</i>`,
-      { inline_keyboard: [[BTN('📋 Hoje', '/hoje'), BTN('🏹 Todas as tentativas', '/tentativas')]] });
+      return `<blockquote>🔥 <b>${esc(x.n)}</b>  <i>${x.t} × ${x.o} · ${hora(x.tip)}</i>\n⬇️ ${NOME[x.mk] ?? x.mk} <b>menos de ${n1(x.l)}</b> · 💵 <code>@${n2(x.odd)}</code>${x.og ? ` · Golazo <code>@${n2(x.og)}</code>` : ''}\n${evTag(x.ev)} EV <b>${pc(x.ev, true)}</b> · ⚖️ peso <b>${n1(x.nota)}</b>${x.oml ? ` · 🎯 mín. ${n2(x.oml)}` : ''}\n📈 L5 <b>${Math.round(f.seq5 * 5)}/5</b> · L10 <b>${Math.round(f.seq10 * 10)}/10</b>${f.vs ? ` · vs ${x.o} <b>${f.vs[0]}/${f.vs[1]}</b>` : ''}${x.ctx?.sq ? `\n${dots(x.ctx.sq, x.l)}` : ''}\n🧩 <i>${f.def ? `defesa ${f.def[0]}ª/${f.def[1]}` : ''}${f.colega ? ` · sem ${esc(f.colega.nome)}${f.colega.ganho > 0 ? ' ⚠️ rende mais' : ''}` : ''} · ${f.min?.[0]} min prev. × ${f.min?.[1]}</i></blockquote>`; };
+    await send(`🔥 <b>QUENTES PRO UNDER · TENTATIVAS</b>\n<i>sequência + matchup + minutos + lesões · sem casa sharp, avaliação sua</i>\n\n${Q.slice(0, 10).map(ln).join('\n')}\n\n<i>Defesa: 1ª = a que menos cede. "Rende mais" = nos jogos sem esse colega a média dele sobe (pesa contra o under). EV pela nota de peso (a 99play cobra ~9% nesses mercados).</i>`,
+      { inline_keyboard: [...Q.slice(0, 8).filter((x: any) => x.pid).map((x: any) => [apBtn(x, U.date)]), [BTN('📋 Hoje', '/hoje'), BTN('🏹 Todas as tentativas', '/tentativas')]] });
     await sb('bot_config?on_conflict=key', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ key: flag, value: JSON.stringify([...sent, ...Q.map((x: any) => `${x.pid}|${x.mk}`)]), updated_at: new Date().toISOString() }) });
     out.quentes = Q.length;
   }
@@ -310,18 +325,113 @@ async function seq(args: string[]): Promise<Out> {
 }
 
 const COMO = `<b>ℹ️ COMO O BLACK HOUSE UNDER DECIDE</b>\n\n<b>Só duas coisas mandam entrar:</b>\n1. <b>Preço</b> · o under da 99play paga 7% ou mais acima da chance justa na mesma linha (média sem margem de FanDuel, DraftKings, Pinnacle e Novig; sem elas, a Kalshi), com odd de 1,60 ou mais, até 2h30 antes do jogo.\n🏹 <b>Tentativas</b> (lances livres tentados, tentativas de 3 e de 2) · sem casa sharp, a chance sai da 99play sem margem ajustada pelo <b>peso</b>: sequência, contra o adversário, defesa, colega fora e minutos. Mesma régua de EV 7%; as de peso 7,5+ vão para o papel.\n2. <b>Notícia</b> · titular volta ou sai e a linha ainda não ajustou. <i>Em teste nos dados; ainda não gera entrada.</i>\n\n<b>Só explicam ou barram:</b> sequência, minutos e matchup. Barram a entrada: odd abaixo de 1,60, under em 3/10 ou menos, minutos subindo, jogador em dúvida, EV acima de 30% (linha suspeita).\n\n🟢 <b>Entrar</b> · stake pelo Kelly ¼ (banca 100u, teto 2u)\n🟡 <b>Na mira</b> · EV bom, mas ainda cedo para a Kalshi\n⚪ <b>Papel</b> · gravo e meço, não entro\n\n<b>Gabarito:</b> toda entrada e todo papel ficam gravados na odd do momento, o fechamento é acompanhado até o jogo (CLV) e a correção sai sozinha pelo boxscore.\n\n<i>Tudo em teste, sem dinheiro. Quem confirma aposta é sempre você.</i>`;
-const MENU_TXT = `<b>🔻 BLACK HOUSE UNDER</b>\nBot de teste, só under. Odd da 99play contra o preço justo das casas dos EUA (FanDuel, DraftKings, Pinnacle, Novig) e da Kalshi, com sequência e minutos de contexto.\n\n/hoje · entradas e papel do dia\n/amanha · jogos das próximas 48 h com mercado aberto\n/tentativas · quentes pro under nos lances livres e tentativas\n/seq nome mercado linha · sequência do under\n/gabarito · resultado de ontem, entrada por entrada\n/placar · acumulado com ROI e CLV\n/como · as regras\n\n🔔 <b>Avisos:</b> toda entrada nova (EV 7%+) chega na hora; os 🔥 quentes das tentativas chegam a cada coleta, mesmo sem EV; o gabarito chega quando os jogos do dia acabam.`;
+const MENU_TXT = `<b>🔻 BLACK HOUSE UNDER</b>\nBot de teste, só under. Odd da 99play contra o preço justo das casas dos EUA (FanDuel, DraftKings, Pinnacle, Novig) e da Kalshi, com sequência e minutos de contexto.\n\n/hoje · entradas e papel do dia\n/amanha · jogos das próximas 48 h com mercado aberto\n/tentativas · quentes pro under nos lances livres e tentativas\n/seq nome mercado linha · sequência do under\n/banca · suas apostas, lucro em R$ e calendário do mês\n/unidade 150 · muda o valor da unidade (padrão R$ 100)\n/gabarito · resultado de ontem, entrada por entrada\n/placar · acumulado com ROI e CLV\n/como · as regras\n\n🔔 <b>Avisos:</b> toda entrada nova (EV 7%+) chega na hora; os 🔥 quentes das tentativas chegam a cada coleta, mesmo sem EV; o gabarito chega quando os jogos do dia acabam.`;
 
-async function route(text: string): Promise<Out> {
+// ---------- 💼 BANCA (05/12, pedido do dono): "Apostei" marca a aposta feita (1u padrão, unidade R$ 100), painel e calendário ----------
+// A aposta fica na própria entrada (under_picks.ctx.bet = { u, odd, casa, at }): sem tabela nova; o resultado vem da liquidação.
+async function unidade(): Promise<number> { const v = (await sb('bot_config?key=eq.UNDER_UNIDADE&select=value').catch(() => null))?.[0]?.value; return +v > 0 ? +v : 100; }
+const brl = (x: number) => 'R$ ' + Math.abs(x).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const brlS = (x: number) => (x >= 0 ? '+' : '−') + brl(x);
+const uS = (x: number) => (x >= 0 ? '+' : '') + n2(x) + 'u';
+const setCfg = (key: string, value: string) => sb('bot_config?on_conflict=key', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ key, value, updated_at: new Date().toISOString() }) });
+const betProfit = (r: any) => { const b = r.ctx?.bet; if (!b) return 0; return r.status === 'green' ? b.u * (b.odd - 1) : r.status === 'red' ? -b.u : 0; };
+
+async function apostar(chat: number, key: string): Promise<Out> {
+  const [date, pid, mk, st, u] = key.split('|'), stt = st === 'e' ? 'entrar' : 'papel';
+  const sel = `under_picks?date=eq.${date}&pid=eq.${pid}&mk=eq.${encodeURIComponent(mk)}&st=eq.${stt}&select=id,name,mk,open_line,open_odd,status,ctx,tip_utc`;
+  let row = (await sb(sel))?.[0];
+  if (!row) { // a entrada ainda não estava gravada (ex.: fora do top do papel): grava agora a partir da lista do dia
+    const U = await load('under.json', 30_000), x = [...(U?.list ?? []), ...(U?.tent ?? [])].find((y: any) => String(y.pid) === pid && y.mk === mk);
+    if (!x) return { text: 'Não achei essa entrada na lista de agora. Atualize o /hoje e tente de novo.', kb: { inline_keyboard: [VOLTA] } };
+    await sb('under_picks?on_conflict=date,pid,mk,st', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates' }, body: JSON.stringify({ date, gatilho: x.gatilho ?? 'preco', st: stt, pid, name: x.n, team: x.t, opp: x.o, game: x.g, tip_utc: x.tip, mk, side: 'u',
+      open_line: x.l, open_odd: x.odd, pk: x.pf ?? null, q: x.q ?? null, ev: x.ev, stake: x.stake || null, trava: x.trava ?? null, ctx: { ...(x.ctx ?? {}), fonte: x.fonte ?? null, nota: x.nota ?? null }, line: x.l, odd: x.odd, pk_close: x.pf ?? null }) });
+    row = (await sb(sel))?.[0];
+    if (!row) return { text: 'Não consegui registrar agora. Tente de novo em instantes.', kb: { inline_keyboard: [VOLTA] } };
+  }
+  const bet = { u: +u > 0 ? +u : 1, odd: +row.open_odd, casa: '99play', at: new Date().toISOString() }, un = await unidade();
+  await sb(`under_picks?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ ctx: { ...(row.ctx ?? {}), bet } }) });
+  await setCfg('UNDER_PEND_' + chat, JSON.stringify({ id: row.id, at: Date.now() }));
+  const comecou = Date.parse(row.tip_utc) < Date.now();
+  return { text: `✅ <b>Aposta registrada</b>\n<blockquote>⬇️ <b>${esc(row.name)}</b> · ${NOME[row.mk] ?? row.mk} menos de ${n1(+row.open_line)}\n💵 <code>@${n2(bet.odd)}</code> na 99play · ${n1(bet.u)}u = <b>${brl(bet.u * un)}</b></blockquote>${comecou ? '\n⚠️ <i>O jogo já começou.</i>' : ''}\nPegou outra odd ou outra casa? Responda só com a odd, ex.: <code>1,92</code> ou <code>1,95 golazo</code>.`,
+    kb: { inline_keyboard: [[BTN('↩️ Desfazer', `ud:${row.id}`), BTN('💼 Banca', '/banca')]] } };
+}
+async function ajustarOdd(chat: number, text: string): Promise<Out | null> {
+  const m = text.trim().toLowerCase().match(/^(\d+(?:[.,]\d+)?)(?:\s+(.+))?$/); if (!m) return null;
+  const odd = parseFloat(m[1].replace(',', '.')); if (!(odd >= 1.01 && odd <= 20)) return null;
+  const pend = JSON.parse((await sb(`bot_config?key=eq.UNDER_PEND_${chat}&select=value`).catch(() => null))?.[0]?.value ?? 'null');
+  if (!pend || Date.now() - pend.at > 6 * 36e5) return null;
+  const row = (await sb(`under_picks?id=eq.${pend.id}&select=id,name,mk,open_line,ctx`))?.[0]; if (!row?.ctx?.bet) return null;
+  const casa = m[2] ? m[2].replace(/\b\w/g, c => c.toUpperCase()).slice(0, 20) : row.ctx.bet.casa;
+  await sb(`under_picks?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ ctx: { ...row.ctx, bet: { ...row.ctx.bet, odd, casa } } }) });
+  const un = await unidade();
+  return { text: `✏️ Odd ajustada: <b>${esc(row.name)}</b> · menos de ${n1(+row.open_line)} ${NOME[row.mk] ?? row.mk} <code>@${n2(odd)}</code> na <b>${esc(casa)}</b> · ${n1(row.ctx.bet.u)}u = ${brl(row.ctx.bet.u * un)}`, kb: { inline_keyboard: [[BTN('↩️ Desfazer', `ud:${row.id}`), BTN('💼 Banca', '/banca')]] } };
+}
+async function desfazer(id: string): Promise<Out> {
+  const row = (await sb(`under_picks?id=eq.${+id}&select=id,name,ctx`))?.[0];
+  if (row?.ctx?.bet) { const { bet: _b, ...rest } = row.ctx; await sb(`under_picks?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ ctx: rest }) }); }
+  return { text: row ? `↩️ Aposta em <b>${esc(row.name)}</b> desfeita.` : 'Não achei essa aposta.', kb: { inline_keyboard: [[BTN('💼 Banca', '/banca'), BTN('📋 Hoje', '/hoje')]] } };
+}
+const MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+async function banca(arg?: string): Promise<Out> {
+  let R: any[] = [];
+  try { R = await sb('under_picks?ctx->bet=not.is.null&select=id,date,name,mk,open_line,status,result,ctx,gatilho&order=date.desc,id.desc&limit=2000') ?? []; } catch { return { text: 'Não consegui ler a banca agora.', kb: { inline_keyboard: [VOLTA] } }; }
+  const un = await unidade();
+  if (!R.length) return { text: `<b>💼 MINHA BANCA · BLACK HOUSE UNDER</b>\n<i>unidade ${brl(un)} · mude com <code>/unidade 150</code></i>\n\nNenhuma aposta marcada ainda. Nos alertas, no /hoje e no /tentativas toque em <b>✅ Apostei</b>: registro 1u na odd do card (e você ajusta a odd se pegou outra).`, kb: { inline_keyboard: [[BTN('📋 Hoje', '/hoje'), BTN('🏹 Tentativas', '/tentativas')], [BTN('🏠 Menu', '/menu')]] } };
+  const S = R.filter(r => r.status === 'green' || r.status === 'red');
+  const agg = (a: any[]) => { const st = a.reduce((t, r) => t + r.ctx.bet.u, 0), pr = a.reduce((t, r) => t + betProfit(r), 0), g = a.filter(r => r.status === 'green').length; return { n: a.length, g, r: a.length - g, st, pr, roi: st ? pr / st : 0 }; };
+  const T = agg(S), hoje = new Date(Date.now() - 5 * 36e5).toISOString().slice(0, 10), d7 = new Date(Date.now() - 7 * 864e5 - 5 * 36e5).toISOString().slice(0, 10);
+  const H = agg(S.filter(r => r.date === hoje)), W = agg(S.filter(r => r.date >= d7));
+  const odM = S.length ? S.reduce((t, r) => t + r.ctx.bet.odd, 0) / S.length : 0;
+  let t = `<b>💼 MINHA BANCA · BLACK HOUSE UNDER</b>\n<i>unidade ${brl(un)} · ${R.length} apostas marcadas</i>\n`;
+  t += `<blockquote>${T.pr >= 0 ? '🟢' : '🔴'} Lucro <b>${uS(T.pr)}</b> · <b>${brlS(T.pr * un)}</b>\n📈 ROI <b>${(T.roi >= 0 ? '+' : '') + n1(T.roi * 100)}%</b> · apostado ${n1(T.st)}u (${brl(T.st * un)})\n✅ <b>${T.g}</b> · ❌ <b>${T.r}</b> · ➖ ${R.filter(r => r.status === 'void').length} · ⏳ ${R.filter(r => r.status === 'aberta').length} em aberto\n🎯 Acerto ${S.length ? n1(T.g / S.length * 100) : '0'}%${odM ? ` · odd média ${n2(odM)}` : ''}</blockquote>`;
+  t += `\n📆 Hoje ${uS(H.pr)} (${brlS(H.pr * un)}) · 7 dias ${uS(W.pr)} (${brlS(W.pr * un)})\n`;
+  const grp: Record<string, any[]> = {}; for (const r of S) (grp[r.gatilho === 'peso' ? '🏹 Tentativas (peso)' : '💎 Preço'] ??= []).push(r);
+  if (Object.keys(grp).length > 1) t += Object.entries(grp).map(([k, a]) => { const x = agg(a); return `${k}: ${x.g}✅ ${x.r}❌ · ${uS(x.pr)} · ROI ${(x.roi >= 0 ? '+' : '') + n1(x.roi * 100)}%`; }).join('\n') + '\n';
+  // calendário do mês
+  const now = new Date(Date.now() - 3 * 36e5), ym = /^\d{4}-\d{2}$/.test(arg ?? '') ? arg! : now.toISOString().slice(0, 7);
+  const [yy, mm] = ym.split('-').map(Number), first = new Date(Date.UTC(yy, mm - 1, 1)), dias = new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+  const porDia: Record<string, any[]> = {}; for (const r of R) if (r.date.startsWith(ym)) (porDia[r.date] ??= []).push(r);
+  const hojeBR = now.toISOString().slice(0, 10);
+  const cel: string[] = Array(first.getUTCDay()).fill('▪️');
+  for (let d = 1; d <= dias; d++) {
+    const ds = `${ym}-${String(d).padStart(2, '0')}`, a = porDia[ds];
+    if (!a) { cel.push(ds > hojeBR ? '▪️' : '⬜'); continue; }
+    const fech = a.filter(r => r.status === 'green' || r.status === 'red'), pr = fech.reduce((t, r) => t + betProfit(r), 0);
+    cel.push(!fech.length ? '⏳' : pr > 0 ? '🟩' : pr < 0 ? '🟥' : '🟨');
+  }
+  while (cel.length % 7) cel.push('▪️');
+  const semanas: string[] = []; for (let i = 0; i < cel.length; i += 7) semanas.push(cel.slice(i, i + 7).join(''));
+  const M = agg(Object.values(porDia).flat().filter(r => r.status === 'green' || r.status === 'red'));
+  t += `\n🗓️ <b>${MES[mm - 1][0].toUpperCase() + MES[mm - 1].slice(1)} ${yy}</b> · ${uS(M.pr)} (${brlS(M.pr * un)})\n<code>D S T Q Q S S</code>\n${semanas.join('\n')}\n`;
+  const ld = Object.keys(porDia).sort().reverse().slice(0, 10).map(ds => {
+    const a = porDia[ds], f = a.filter(r => r.status === 'green' || r.status === 'red'), pr = f.reduce((t, r) => t + betProfit(r), 0), g = f.filter(r => r.status === 'green').length;
+    const wd = new Date(ds + 'T12:00:00Z').toLocaleDateString('pt-BR', { weekday: 'short', timeZone: 'UTC' }).replace('.', '');
+    if (!f.length) return `⏳ ${wd} ${ds.slice(8)}/${ds.slice(5, 7)} · ${a.length} em aberto`;
+    return `${pr > 0 ? '🟩' : pr < 0 ? '🟥' : '🟨'} ${wd} ${ds.slice(8)}/${ds.slice(5, 7)} · <b>${uS(pr)}</b> · ${brlS(pr * un)} · ${g}✅ ${f.length - g}❌${a.length > f.length ? ` · ${a.length - f.length}⏳` : ''}`;
+  });
+  if (ld.length) t += ld.join('\n') + '\n';
+  t += `<i>🟩 lucro · 🟥 prejuízo · 🟨 zerado · ⏳ em aberto · ⬜ sem aposta</i>\n`;
+  const ic = (r: any) => r.status === 'green' ? '✅' : r.status === 'red' ? '❌' : r.status === 'void' ? '➖' : '⏳';
+  t += `\n<b>Últimas</b>\n` + R.slice(0, 8).map(r => `${ic(r)} ${esc(r.name)} · ${NOME[r.mk] ?? r.mk} −${n1(+r.open_line)} <code>@${n2(r.ctx.bet.odd)}</code> ${n1(r.ctx.bet.u)}u${r.result != null ? ` <i>(fez ${n1(+r.result)})</i>` : ''}${r.status === 'green' || r.status === 'red' ? ` ${uS(betProfit(r))}` : ''}`).join('\n');
+  const prev = new Date(Date.UTC(yy, mm - 2, 1)).toISOString().slice(0, 7), next = new Date(Date.UTC(yy, mm, 1)).toISOString().slice(0, 7);
+  return { text: t.slice(0, 4090), kb: { inline_keyboard: [[BTN('◀️ ' + MES[+prev.slice(5) - 1].slice(0, 3), `/banca ${prev}`), BTN('🔄', `/banca ${ym}`), BTN(MES[+next.slice(5) - 1].slice(0, 3) + ' ▶️', `/banca ${next}`)], [BTN('📋 Hoje', '/hoje'), BTN('📊 Placar do bot', '/placar'), BTN('🏠 Menu', '/menu')]] } };
+}
+
+async function route(text: string, chat = 0): Promise<Out> {
+  if (text.startsWith('ap:')) return apostar(chat, text.slice(3));
+  if (text.startsWith('ud:')) return desfazer(text.slice(3));
   const [cmd0, ...args] = text.trim().split(/\s+/), cmd = cmd0.toLowerCase().replace(/@.*$/, '');
   if (cmd === '/hoje') return hoje();
   if (cmd === '/placar') return placar();
+  if (cmd === '/banca') return banca(args[0]);
+  if (cmd === '/unidade') { const v = parseFloat((args[0] ?? '').replace(',', '.')); if (!(v > 0)) return { text: `Unidade atual: <b>${brl(await unidade())}</b>. Para mudar: <code>/unidade 150</code>.`, kb: { inline_keyboard: [VOLTA] } }; await setCfg('UNDER_UNIDADE', String(v)); return { text: `✅ Unidade agora é <b>${brl(v)}</b>.`, kb: { inline_keyboard: [[BTN('💼 Banca', '/banca')], VOLTA] } }; }
   if (cmd === '/tentativas') return tentativas();
   if (cmd === '/amanha' || cmd === '/amanhã') return amanha();
   if (cmd === '/seq') return seq(args);
   if (cmd === '/gabarito') { const d = args[0]?.match(/^(\d{1,2})\/(\d{1,2})$/); const g = await gabaritoTxt(d ? `${new Date().getFullYear()}-${d[2].padStart(2, '0')}-${d[1].padStart(2, '0')}` : undefined); return { text: g.text, kb: { inline_keyboard: [[BTN('📊 Placar', '/placar'), BTN('📋 Hoje', '/hoje')], [BTN('🏠 Menu', '/menu')]] } }; }
   if (cmd === '/como' || cmd === '/ajuda' || cmd === '/help') return { text: COMO, kb: { inline_keyboard: [VOLTA] } };
   if (cmd === '/noticias') return { text: '📰 O gatilho de notícia (titular volta ou sai) está em teste nos 16 dias de dados. Ligo só depois de te mostrar os números.', kb: { inline_keyboard: [VOLTA] } };
+  if (!cmd.startsWith('/')) { const o = await ajustarOdd(chat, text).catch(() => null); if (o) return o; }
   if (!cmd.startsWith('/') && text.trim().length > 2) return seq(text.trim().split(/\s+/));
   return { text: MENU_TXT, kb: MENU };
 }
@@ -332,7 +442,7 @@ Deno.serve(async req => {
     if (autorizado(req, url, 'setup', c.secret)) {
       const fn = 'https://brtexfomhlvltdsuezsi.supabase.co/functions/v1/under-bot';
       const a = await TG('setWebhook', { url: fn, secret_token: c.secret, allowed_updates: ['message', 'callback_query'], drop_pending_updates: true });
-      const b = await TG('setMyCommands', { commands: [{ command: 'hoje', description: 'Entradas e papel do dia' }, { command: 'amanha', description: 'Jogos das próximas 48 h com mercado aberto' }, { command: 'tentativas', description: 'Quentes pro under nas tentativas' }, { command: 'seq', description: 'Sequência do under: nome mercado linha' }, { command: 'gabarito', description: 'Resultado das entradas, uma a uma' }, { command: 'placar', description: 'Acumulado com ROI e CLV' }, { command: 'como', description: 'Como o bot decide' }] });
+      const b = await TG('setMyCommands', { commands: [{ command: 'hoje', description: 'Entradas e papel do dia' }, { command: 'amanha', description: 'Jogos das próximas 48 h com mercado aberto' }, { command: 'tentativas', description: 'Quentes pro under nas tentativas' }, { command: 'seq', description: 'Sequência do under: nome mercado linha' }, { command: 'banca', description: 'Minhas apostas, lucro em R$ e calendário' }, { command: 'gabarito', description: 'Resultado das entradas, uma a uma' }, { command: 'placar', description: 'Acumulado com ROI e CLV' }, { command: 'como', description: 'Como o bot decide' }] });
       const me = await TG('getMe', {});
       return Response.json({ webhook: a.ok, comandos: b.ok, bot: me.result?.username ?? null, erro: a.ok ? null : a.description });
     }
@@ -355,7 +465,7 @@ Deno.serve(async req => {
     const text = cb ? String(cb.data ?? '') : String(msg?.text ?? '');
     if (cb) await TG('answerCallbackQuery', { callback_query_id: cb.id });
     if (!text) return new Response('ok');
-    const o = await route(text);
+    const o = await route(text, chat);
     await TG('sendMessage', { chat_id: chat, text: o.text, parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: o.kb });
   } catch (e) {
     console.error('under-bot', e);
