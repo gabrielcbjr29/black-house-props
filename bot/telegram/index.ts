@@ -71,7 +71,7 @@ const TG = async (m: string, body: any) => {
 type Row = { id: string; n: string; t: string; o: string; home: boolean; g: string; h: string; m: string; s: 'o' | 'u'; l: number; p: number; q: number | null; d: number | null; b: string | null; k: number; e: number | null; gr: string; l10: [number, number] | null; l20: [number, number] | null; ss?: [number, number] | null; hh?: [number, number] | null; dv?: { r: number; of: number; ps: string; k: string } | null; pj: number; st: string; rl: string | null; nt?: number; sc: number; wy?: string[]; wn?: string[]; cd?: number; mb?: number; mn?: number; l5?: [number, number] | null; sk?: number; ed?: number; tp?: [number, number] | null; wo?: { q: string; h: [number, number]; a: number; x: number } | null; c9?: number; rf?: number; sq?: number[]; kp?: number; mv?: [number, number, string]; tr?: number; dn?: [number, number][]; og?: number; gq?: number; pg?: number; o9?: number; pz?: number; zs?: string; ez?: number; fc?: number; pe?: number; ne?: number; ee?: number };
 type MStat = [number, number, number[], number | null];
 type MPlayer = { n: string; t: string; o: string; home: boolean; h: string; g: string; st: string; gp: number; s: Record<string, MStat>; h2h: Record<string, number>[] };
-type Data = { date: string; gen: string; demo: boolean; w: number; mdl?: Record<string, MPlayer>; games: { id: string; a: string; h: string; t: string; utc?: string; sp: number | null; to: number | null; lv?: number | null }[]; injuries: { n: string; t: string; st: string; no: string }[]; rows: Row[]; trend?: Row[]; gz?: Gz[]; gzg?: string; gk?: { id: string; n: string; t: string; o: string; m: string; s: 'o' | 'u'; l: number; og: number; lq: number | null; pf: number; fs: 'K' | 'N'; ek: number }[]; eu?: { id: string; n: string; t: string; o: string; g: string; h: string; m: string; s: 'o' | 'u'; l: number; o9: number; pe: number; ne: number; ee: number; at: string | null; st: string }[]; eug?: string };
+type Data = { date: string; gen: string; demo: boolean; w: number; mdl?: Record<string, MPlayer>; games: { id: string; a: string; h: string; t: string; utc?: string; sp: number | null; to: number | null; lv?: number | null }[]; injuries: { n: string; t: string; st: string; no: string }[]; rows: Row[]; trend?: Row[]; gz?: Gz[]; gzg?: string; gk?: { id: string; n: string; t: string; o: string; m: string; s: 'o' | 'u'; l: number; og: number; lq: number | null; pf: number; fs: 'K' | 'N'; ek: number }[]; eu?: { id: string; n: string; t: string; o: string; g: string; h: string; m: string; s: 'o' | 'u'; l: number; o9: number; pe: number; ne: number; ee: number; at: string | null; st: string }[]; eug?: string; euc?: Record<string, [number, number]> };
 
 let CACHE: { at: number; data: Data } | null = null;
 // placar da verdade (scripts/auditoria.mjs → public/data/auditoria.json): só medição, alimenta o selo dos cards e o /placar
@@ -209,7 +209,7 @@ const okOdd = (o: number | null | undefined, om: number) => !om || (o != null &&
 // cards em imagem (gerados no publicar do GitHub Pages)
 // comparativo Golazo × 99play (29/11): uma linha da 99play com a Golazo na mesma linha e lado
 type Gz = { id: string; n: string; t: string; o: string; g: string; m: string; s: 'o' | 'u'; l: number; o9: number; og: number | null; lq: number | null;
-  pg?: number; eg?: number; mais?: number; pf?: number; ek?: number; fs?: string };
+  pg?: number; eg?: number; mais?: number; pf?: number; ek?: number; fs?: string; pe?: number; ne?: number; eu?: number; e9?: number };
 const keyOf = (r: Row) => `${r.id}-${r.m}-${r.s}`;
 // linhas do dia + as da Tendência (lado que o modelo não escolheu): o Foco e o registro procuram nas duas
 const allRows = (d: Data) => [...d.rows, ...(d.trend ?? [])];
@@ -1587,10 +1587,14 @@ async function answer(text: string, chatId: number, page = 1): Promise<Out> {
     const pct = (x: number) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1).replace('.', ',')}%`;
     const SL = (x: Gz) => `${x.s === 'o' ? 'mais de' : 'menos de'} ${String(x.l).replace('.', ',')}`;
     const ln = (x: Gz, i: number) => `<b>${i + 1}. ${esc(x.n)}</b> · ${esc(MK[x.m] ?? x.m)} ${SL(x)}\n   99play <code>@${n2(x.o9)}</code> · Golazo ${x.og ? `<code>@${n2(x.og)}</code>${x.lq ? ` (${x.lq})` : ''}` : '—'}`
-      + (x.eg != null ? ` · justo ${pc(x.pg!)} · EV 99play <b>${pct(x.eg)}</b>` : '') + (x.ek != null ? ` · EV Golazo pela ${x.fs === 'K' ? 'Kalshi' : 'Novig'} <b>${pct(x.ek)}</b>` : '');
-    const val = G.filter(x => (x.eg ?? -1) >= .03).sort((a, b) => b.eg! - a.eg!), mais = G.filter(x => x.mais).sort((a, b) => ((b.ek ?? -1) - (a.ek ?? -1)) || (b.og! / b.o9 - a.og! / a.o9));
+      + (x.eg != null ? ` · justo ${pc(x.pg!)} · EV 99play <b>${pct(x.eg)}</b>` : '') + (x.ek != null ? ` · EV Golazo pela ${x.fs === 'K' ? 'Kalshi' : 'Novig'} <b>${pct(x.ek)}</b>` : '')
+      + (x.eu != null ? `\n   🇺🇸 EUA ${pc(x.pe!)} (${x.ne} casas) · EV Golazo <b>${pct(x.eu)}</b> · EV 99play ${pct(x.e9!)}` : '');
+    const val = G.filter(x => (x.eg ?? -1) >= .03).sort((a, b) => b.eg! - a.eg!), mais = G.filter(x => x.mais).sort((a, b) => ((b.eu ?? b.ek ?? -1) - (a.eu ?? a.ek ?? -1)) || (b.og! / b.o9 - a.og! / a.o9));
+    // Golazo × casas dos EUA: quanto a chance sem margem da Golazo se afasta da média de FanDuel/DraftKings/Pinnacle/Novig
+    const par = G.filter(x => x.pg != null && x.pe != null), dif = par.length ? par.reduce((t, x) => t + Math.abs(x.pg! - x.pe!), 0) / par.length : null;
+    const regua = dif != null ? `\n📏 <b>Golazo × casas dos EUA</b>: diferença média de ${(dif * 100).toFixed(1).replace('.', ',')} pt na chance, em ${par.length} linhas iguais.` : '';
     const L = modo === 'mais' ? mais : val, tit = modo === 'mais' ? '🟢 GOLAZO PAGA MAIS QUE A 99PLAY' : '💎 VALOR NA 99PLAY PELO PREÇO DA GOLAZO';
-    const txt = `<b>${tit}</b>\n<i>${L.length} linhas · leitura da Golazo ${d.gzg ? hourBR(d.gzg) : '—'}</i>\n\n` + (L.length ? L.slice(0, 15).map(ln).join('\n\n') : 'Nenhuma agora.')
+    const txt = `<b>${tit}</b>\n<i>${L.length} linhas · leitura da Golazo ${d.gzg ? hourBR(d.gzg) : '—'}</i>\n\n` + (L.length ? L.slice(0, 15).map(ln).join('\n\n') : 'Nenhuma agora.') + regua
       + `\n\n<i>${modo === 'mais' ? 'Mesma linha e lado. Entre parênteses, o dinheiro disponível na melhor odd da Golazo. EV da Golazo só quando há Kalshi ou Novig.' : 'EM TESTE: preço justo = chance sem margem da Golazo (os dois lados na mesma linha, spread até 8%). A Golazo ainda não provou que acerta como a Kalshi; fica no papel, medido pelo fechamento, até o teste de ~13/12.'}</i>` + FOOT;
     return { text: txt, kb: { inline_keyboard: [[BTN(`💎 Valor na 99play (${val.length})`, '/golazo'), BTN(`🟢 Golazo paga mais (${mais.length})`, '/golazo mais')], HOME] } };
   }
@@ -1601,8 +1605,10 @@ async function answer(text: string, chatId: number, page = 1): Promise<Out> {
     const L = E.filter(x => x.ee >= lim), pct = (x: number) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1).replace('.', ',')}%`;
     const fx = [[.03, .05], [.05, .07], [.07, .10], [.10, 1]].map(([a, b]) => E.filter(x => x.ee >= a && x.ee < b).length);
     const ln = (x: any, i: number) => `<b>${i + 1}. ${esc(x.n)}</b> (${x.t} × ${x.o}) · ${x.h}\n   ${esc(MK[x.m] ?? x.m)} ${x.s === 'o' ? 'mais de' : 'menos de'} ${String(x.l).replace('.', ',')} · 99play <code>@${n2(x.o9)}</code> · justo ${pc(x.pe)} (${x.ne} casas) · EV <b>${pct(x.ee)}</b>`;
+    const cob = Object.entries(d.euc ?? {}).filter(([, v]) => v[1] >= 5).sort((a, b) => b[1][1] - a[1][1]).map(([m, v]) => `${m} ${Math.round(v[0] / v[1] * 100)}%`).join(' · ');
     const txt = `<b>🇺🇸 EV PELAS CASAS DOS EUA</b>\n<i>${E.length} lados com EV de 3%+ hoje · 3–5%: ${fx[0]} · 5–7%: ${fx[1]} · 7–10%: ${fx[2]} · 10%+: ${fx[3]}${d.eug ? ` · preço de ${hourBR(d.eug)}` : ''}</i>\n\n`
       + (L.length ? L.slice(0, 15).map(ln).join('\n\n') : `Nenhuma linha da 99play com EV de ${Math.round(lim * 100)}%+ pelas casas dos EUA agora.`)
+      + (cob ? `\n\n📶 <b>Cobertura</b> (linhas da 99play com a mesma linha em 2+ casas): ${cob}` : '')
       + `\n\n<i>Chance justa = média sem margem de FanDuel, DraftKings, Pinnacle e Novig na MESMA linha da 99play (mínimo 2 casas). Perto do jogo o preço é de 10 em 10 min; antes, das fotos da coleta. Só informação: o Foco segue Kalshi → Novig até medirmos. EV acima de 15% costuma ser linha velha: confira antes.</i>` + FOOT;
     return { text: fitHTML(txt), kb: { inline_keyboard: [[BTN('EV 3%+', '/ev'), BTN('EV 5%+', '/ev 5'), BTN('EV 7%+', '/ev 7')], HOME] } };
   }
