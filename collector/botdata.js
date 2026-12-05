@@ -1,6 +1,6 @@
 // Dados prontos para o bot do Telegram (public/data/bot.json).
 // O modelo roda aqui, na coleta; o bot só filtra e formata, então responde rápido.
-import { euaAt } from '../public/eua.js';
+import { euaAt, bestAt, BOOK_NAME } from '../public/eua.js';
 import { buildProps, evaluate, bestPrice, GRADE_ORDER, bhScore, reasons, inOddRange, L, POSLB, OFF_MK, lavada, devig, impliedMu, makeDist, overProb } from '../public/engine.js';
 import { STRATEGIES, strategyCtx, MIN_MK, FOCO } from './strategies.js';
 import { golazoAt } from './golazo.js';
@@ -96,7 +96,8 @@ export function euaList(slate, EU, evMin = .03) {
       const o9 = s === 'o' ? b.o : b.u; if (!(o9 > 1)) continue;
       const f = euaAt(EU, p.name, x.mk, x.line, s); if (!f) continue;
       const ee = r3(f.p * o9 - 1); if (ee < evMin || ee > .35) continue;
-      out.push({ id: p.id, n: p.name, t: p.team, o: p.team === g.home ? g.away : g.home, g: g.id, h: brTime(g.timeUTC), m: x.mk, s, l: x.line, o9, pe: f.p, ne: f.n, ee, at: f.at ?? null, st: p.status ?? 'ok' });
+      const bk = bestAt(EU, p.name, x.mk, x.line, s)[0];
+      out.push({ id: p.id, n: p.name, t: p.team, o: p.team === g.home ? g.away : g.home, g: g.id, h: brTime(g.timeUTC), m: x.mk, s, l: x.line, o9, pe: f.p, ne: f.n, ee, at: f.at ?? null, st: p.status ?? 'ok', ...(bk ? { bk: [BOOK_NAME[bk[0]] ?? bk[0], bk[1]] } : {}) });
     }
   }
   return out.sort((a, b) => b.ee - a.ee).slice(0, 150);

@@ -50,7 +50,7 @@ try {
   const fotos = [...Object.values(state?.providers?.oddsapi?.events ?? {}).map(x => [x.lines || [], x.snaps?.at(-1)?.at ?? null]),
     ...(state?.providers?.tops?.date === slate.meta?.date ? [[state.providers.tops.lines || [], state.providers.tops.at ?? null]] : [])];
   for (const [lines, at] of fotos) for (const [k, byLine] of Object.entries(fromLines(lines))) if (!l[k]) { const f = fairLines(byLine); if (f.length) l[k] = f.map(x => [...x, at]); }
-  eua = { date: slate.meta?.date, gen: new Date().toISOString(), radar: J?.jogos ?? 0, l };
+  eua = { date: slate.meta?.date, gen: new Date().toISOString(), radar: J?.jogos ?? 0, l, m: J?.m ?? {} };
   writeFileSync(new URL('eua.json', dir), JSON.stringify(eua));
   console.log(`EUA (FanDuel/DraftKings/Pinnacle/Novig): ${Object.keys(l).length} jogador×mercado (${J?.jogos ?? 0} jogos pelo radar)`);
 } catch (e) { console.log('EUA: falhou (' + e.message + ')'); }

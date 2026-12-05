@@ -12,7 +12,7 @@
 // preço justo (sem entrada no +EV). A coleta pega a chave (?chave=1) e a chance justa pronta (?justo=1) com o token OIDC
 // da rodada do Actions (aud black-house-odds); o bot principal e o Under usam esse preço.
 import { autorizado, oidcOk, bearer } from '../_shared/auth.ts';
-import { fromTick, fairLines } from '../../public/eua.js';
+import { fromTick, fairLines, topOdds, WIDE_BOOKS } from '../../public/eua.js';
 
 const PAGES = 'https://gabrielcbjr29.github.io/black-house-props/data/';
 const API = 'https://api.the-odds-api.com/v4/sports/basketball_nba';
@@ -97,10 +97,15 @@ async function run() {
     const L99 = (E?.l ?? []).filter((x: any[]) => Date.parse(x[5]) > now + 5 * 6e4);
     for (const e of alvo) {
       const rem0 = out.restante; if (rem0 != null && rem0 < CFG.reserva) { out.parou = 'reserva de créditos'; break; }
-      const r = await fetch(`${API}/events/${e.id}/odds?apiKey=${C.EV_ODDS_API_KEY}&bookmakers=${BOOKS.join(',')}&markets=${Object.keys(MKT).join(',')}&oddsFormat=decimal`).catch(() => null);
+      // 05/12: uma leitura ampla (20 casas, top 3 de odds) por hora para os jogos das próximas 6 h; nas outras, as 4 casas de sempre
+      const perto = Date.parse(e.commence_time) < now + CFG.janelaH * 36e5;
+      const ultW = perto ? (await sb(`ev_ticks?event_id=eq.${e.id}&data->>_wide=not.is.null&select=ts&order=ts.desc&limit=1`))?.[0]?.ts : null;
+      const wide = perto && (!ultW || now - Date.parse(ultW) >= 55 * 6e4);
+      const r = await fetch(`${API}/events/${e.id}/odds?apiKey=${C.EV_ODDS_API_KEY}&bookmakers=${(wide ? WIDE_BOOKS : BOOKS).join(',')}&markets=${Object.keys(MKT).join(',')}&oddsFormat=decimal`).catch(() => null);
       if (!r?.ok) { out.erro = 'odds ' + (r?.status ?? 'rede'); continue; }
       out.creditos += +(r.headers.get('x-requests-last') ?? 0); out.restante = +(r.headers.get('x-requests-remaining') ?? 0);
-      const data = compact(await r.json());
+      const data: any = compact(await r.json());
+      if (wide) { data._wide = 1; out.amplas = (out.amplas ?? 0) + 1; }
       const day = etDate(e.commence_time);
       await sb('ev_ticks', { method: 'POST', body: JSON.stringify({ event_id: e.id, date: day, home: e.home_team, away: e.away_team, commence: e.commence_time, data }) }); out.fotos++;
       if (Date.parse(e.commence_time) >= now + CFG.janelaH * 36e5) continue; // longe: só a foto (preço justo)
@@ -166,13 +171,20 @@ async function settle() {
 // chance justa mais recente de cada jogo que ainda não começou: { gen, l: { "nome|MK": [[linha, pOver, n, quando], ...] } }
 async function justo() {
   const since = new Date(Date.now() - 15 * 6e4).toISOString();
-  const T: any[] = await sb(`ev_ticks?commence=gt.${since}&select=event_id,ts,data&order=ts.desc&limit=400`) ?? [];
-  const seen = new Set<string>(), l: Record<string, any[]> = {};
+  const T: any[] = await sb(`ev_ticks?commence=gt.${since}&select=event_id,ts,data&order=ts.desc&limit=600`) ?? [];
+  const seen = new Set<string>(), sw = new Set<string>(), l: Record<string, any[]> = {}, m: Record<string, any> = {};
   for (const t of T) {
-    if (seen.has(t.event_id)) continue; seen.add(t.event_id);
-    for (const [k, byLine] of Object.entries(fromTick(t.data))) if (!l[k]) l[k] = fairLines(byLine as any).map(x => [...x, t.ts]);
+    if (!seen.has(t.event_id)) {
+      seen.add(t.event_id);
+      for (const [k, byLine] of Object.entries(fromTick(t.data))) if (!l[k]) l[k] = fairLines(byLine as any).map(x => [...x, t.ts]);
+    }
+    // melhores odds: a foto ampla mais recente de cada jogo (até 2 h)
+    if (t.data?._wide && !sw.has(t.event_id) && Date.now() - Date.parse(t.ts) < 2 * 36e5) {
+      sw.add(t.event_id);
+      for (const [k, v] of Object.entries(topOdds(t.data))) if (!m[k]) m[k] = { ...(v as any), _at: t.ts };
+    }
   }
-  return { gen: new Date().toISOString(), jogos: seen.size, l };
+  return { gen: new Date().toISOString(), jogos: seen.size, amplas: sw.size, l, m };
 }
 
 Deno.serve(async req => {

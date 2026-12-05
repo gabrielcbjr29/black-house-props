@@ -5,6 +5,27 @@
 export const EUA_BOOKS = ['fanduel', 'draftkings', 'pinnacle', 'novig'];
 export const EUA_TITLES = { FanDuel: 'fanduel', DraftKings: 'draftkings', Pinnacle: 'pinnacle', Novig: 'novig' };
 export const EUA_MIN = 2;
+// 05/12 (pedido do dono: top 3 casas com a melhor odd): leitura ampla de 20 casas (2 grupos de 10 = 2 créditos por mercado)
+export const WIDE_BOOKS = ['fanduel', 'draftkings', 'betmgm', 'williamhill_us', 'fanatics', 'espnbet', 'betrivers', 'hardrockbet', 'ballybet', 'fliff',
+  'betonlineag', 'bovada', 'betus', 'lowvig', 'mybookieag', 'pinnacle', 'novig', 'prophetx', 'betopenly', 'betfair_ex_eu'];
+export const BOOK_NAME = { fanduel: 'FanDuel', draftkings: 'DraftKings', betmgm: 'BetMGM', williamhill_us: 'Caesars', fanatics: 'Fanatics', espnbet: 'theScore Bet',
+  betrivers: 'BetRivers', hardrockbet: 'Hard Rock', ballybet: 'Bally Bet', fliff: 'Fliff', betonlineag: 'BetOnline', bovada: 'Bovada', betus: 'BetUS', lowvig: 'LowVig',
+  mybookieag: 'MyBookie', pinnacle: 'Pinnacle', novig: 'Novig', prophetx: 'ProphetX', betopenly: 'BetOpenly', betfair_ex_eu: 'Betfair' };
+/* melhores odds de uma foto ampla: { "nome|MK": { linha: { o: [[casa, odd]×3], u: [...] } } } */
+export function topOdds(data, n = 3) {
+  const m = {};
+  for (const [b, keys] of Object.entries(data ?? {})) {
+    if (b.startsWith('_')) continue;
+    for (const [k, v] of Object.entries(keys ?? {})) for (const e of (Array.isArray(v?.[0]) ? v : [v])) {
+      const L = (m[k] ??= {})[e[0]] ??= { o: [], u: [] };
+      if (e[1] > 1) L.o.push([b, e[1]]); if (e[2] > 1) L.u.push([b, e[2]]);
+    }
+  }
+  for (const k in m) for (const L in m[k]) for (const sd of ['o', 'u']) m[k][L][sd] = m[k][L][sd].sort((a, b) => b[1] - a[1]).slice(0, n);
+  return m;
+}
+/* top 3 do lado na linha: [[casa, odd], ...] ou [] */
+export const bestAt = (E, name, mk, L, side) => E?.m?.[nk(name) + '|' + mk]?.[+L]?.[side] ?? [];
 export const nk = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\b(jr|sr|ii|iii|iv)\b\.?/g, '').replace(/[^a-z]/g, '');
 export const pOverOf = (o, u) => o > 1 && u > 1 ? (1 / o) / (1 / o + 1 / u) : null;
 const r3 = x => Math.round(x * 1e3) / 1e3;

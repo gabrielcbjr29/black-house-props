@@ -67,6 +67,12 @@ function card(x: any): string {
     lin.push(`<code>${c.sq.map((v: number) => (v < x.l ? '✅' : '❌') + v).join(' ')}</code>`);
   }
   if (x.dv) lin.push(`🧱 Defesa do ${x.o}: ${x.dv.r}ª de ${x.dv.of} contra ${esc(x.dv.ps)} em ${esc(x.dv.k)}`);
+  // 05/12: onde está a melhor odd do under (20 casas dos EUA), 99play × Golazo e a odd mínima
+  if (x.top || x.og || x.oml) {
+    const tp = (x.top ?? []).map((t: any) => `${esc(t[0])} ${n2(t[1])}`).join(' · ');
+    lin.push(`💰 <b>Odds no under</b> · 99play <b>${n2(x.odd)}</b> · Golazo ${x.og ? `<b>${n2(x.og)}</b>` : '—'}${tp ? `\n   🏆 Top 3: ${tp}` : ''}`);
+    if (x.oml) lin.push(`🎯 Odd mínima <b>${n2(x.oml)}</b> (abaixo, sem valor) · <b>${n2(x.om7)}</b> para EV 7%${x.og && x.evG != null ? ` · Golazo EV ${pc(x.evG, true)}` : ''}`);
+  }
   if (x.fat) { const f = x.fat; lin.push(`⚖️ <i>L10 ${Math.round(f.seq10 * 10)}/10 · L5 ${Math.round(f.seq5 * 5)}/5${f.vs ? ` · vs ${x.o} ${f.vs[0]}/${f.vs[1]}` : ''}${f.def ? ` · defesa ${f.def[0]}ª de ${f.def[1]} (1ª = a que menos cede)` : ''}${f.colega ? ` · sem ${esc(f.colega.nome)}${f.colega.ganho > 0 ? ' (ele rende mais)' : ''}` : ''} · ${f.min[0]} min previstos × ${f.min[1]} de média</i>`); }
   return lin.join('\n');
 }
@@ -85,6 +91,11 @@ async function hoje(): Promise<Out> {
     t += `\n<b>⚪ No papel</b> <i>(gravo para medir, não é entrada)</i>\n`;
     for (const x of pap.slice(0, 8)) t += `• ${esc(x.n)} · ${NOME[x.mk] ?? x.mk} −${n1(x.l)} @ ${n2(x.odd)} · EV ${pc(x.ev, true)}${x.trava ? ` · <i>${esc(x.trava)}</i>` : ''}\n`;
     if (pap.length > 8) t += `<i>… e mais ${pap.length - 8}</i>\n`;
+  }
+  const fo = U.fora ?? [];
+  if (fo.length) {
+    t += `\n<b>🛒 Valor em outras casas</b> <i>(a 99play não paga, mas uma casa dos EUA paga; procure o espelho)</i>\n`;
+    for (const x of fo.slice(0, 6)) t += `• <b>${esc(x.n)}</b> · ${NOME[x.mk] ?? x.mk} −${n1(x.l)} · ${hora(x.tip)}\n   ${x.top.map((b: any) => `${esc(b[0])} ${n2(b[1])}`).join(' · ')} · 99play ${n2(x.odd)}${x.og ? ` · Golazo ${n2(x.og)}` : ''} · EV na melhor <b>${pc(x.evTop, true)}</b> · mínima ${n2(x.oml)}\n`;
   }
   const tn = U.tent ?? [];
   if (tn.length) {

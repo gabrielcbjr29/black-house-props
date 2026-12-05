@@ -13,7 +13,8 @@ import { fileURLToPath } from 'node:url';
 import { scan, stakeOf, CFG as RCFG } from './radar.mjs';
 import { ALV } from './alavanca.mjs';
 import { oidcHeaders } from '../collector/http.js';
-import { euaAt, nk } from '../public/eua.js';
+import { euaAt, nk, bestAt, BOOK_NAME } from '../public/eua.js';
+import { golazoAt } from '../collector/golazo.js';
 import { buildProps } from '../public/engine.js';
 import { pesoOf, PESO } from './peso.mjs';
 
@@ -37,7 +38,18 @@ function ctxOf(games, mk, line, opp) {
     vs: vs.length ? under(vs) : null, sq: g10.map(v) };
 }
 
-export function build({ slate, kalshi, novig, seq, bot, eua = null, prox = null, now = Date.now(), cfg = UCFG }) {
+// 05/12 (pedido do dono): em cada under, as 3 casas com a melhor odd (leitura ampla de 20 casas dos EUA), a odd da Golazo na
+// mesma linha e a odd mínima (abaixo dela o EV some; e a de EV 7%). Lista `fora`: unders da 99play cujo preço é melhor em outra
+// casa (EV 5%+ pela chance justa), para o dono procurar um espelho no Brasil.
+const r2 = x => Math.round(x * 100) / 100;
+function precos(x, eua, GZ) {
+  const top = bestAt(eua, x.n, x.mk, x.l, 'u').map(([b, o]) => [BOOK_NAME[b] ?? b, o]);
+  const g = golazoAt(GZ.get(nk(x.n) + '|' + x.mk), x.l, 'u');
+  return { top, og: g?.odd ?? null, oml: x.pf ? r2(1 / x.pf) : null, om7: x.pf ? r2(1.07 / x.pf) : null,
+    evTop: top[0] && x.pf ? r3(x.pf * top[0][1] - 1) : null, evG: g?.odd && x.pf ? r3(x.pf * g.odd - 1) : null };
+}
+export function build({ slate, kalshi, novig, seq, bot, eua = null, prox = null, golazo = null, now = Date.now(), cfg = UCFG }) {
+  const GZ = new Map(); for (const l of golazo?.lines ?? []) (GZ.get(nk(l.name) + '|' + l.mk) ?? GZ.set(nk(l.name) + '|' + l.mk, []).get(nk(l.name) + '|' + l.mk)).push(l);
   const S = scan({ slate, kalshi, novig, now });
   const SQ = new Map((seq?.p ?? []).map(x => [String(x[0]), x[3]]));
   const DV = new Map((bot?.rows ?? []).filter(r => r.dv).map(r => [r.id + '|' + r.m, r.dv]));
@@ -48,7 +60,7 @@ export function build({ slate, kalshi, novig, seq, bot, eua = null, prox = null,
     : ctx && ctx.l10[0] <= cfg.seqVeto ? `sequência do under só ${ctx.l10[0]}/${ctx.l10[1]}`
     : ctx && ctx.mn3 - ctx.mn >= cfg.minUp ? `minutos subindo (${ctx.mn3} nos últimos 3 × ${ctx.mn} nos 10)`
     : mins < cfg.leadMin ? 'jogo começando' : '';
-  const list = [], l9 = {};
+  const list = [], l9 = {}, fora = [];
   for (const c of S.cands) {
     if (c.casa !== '99play' || c.side !== 'u' || !MKS.includes(c.mk) || PESO.mk.includes(c.mk)) continue; // tentativas (FTA inclusive) vão pela lista tent
     const eu = euaAt(eua, c.name, c.mk, c.line, 'u'), pk = ALV.mk.includes(c.mk) ? c.pk : null;
@@ -58,6 +70,8 @@ export function build({ slate, kalshi, novig, seq, bot, eua = null, prox = null,
     const ctx = ctxOf(SQ.get(c.pid), c.mk, c.line, c.opp);
     const trava = travaOf({ odd: c.odd, why: c.why, ev, ctx, mins });
     const st = ev < 0 ? 'fora' : ev < cfg.evMin || trava ? 'papel' : mins > cfg.window ? 'mira' : 'entrar';
+    if (eu && mins > 10) { const P = precos({ n: c.name, mk: c.mk, l: c.line, pf }, eua, GZ); if (P.evTop >= .05 && P.evTop <= cfg.evMax && P.top[0][1] > c.odd)
+      fora.push({ pid: c.pid, n: c.name, t: c.team, o: c.opp, tip: c.tip, mk: c.mk, l: c.line, odd: c.odd, pf, ne: eu.n, ev, min: mins, ...P }); }
     if (st === 'fora') continue;
     list.push({ pid: c.pid, n: c.name, t: c.team, o: c.opp, g: c.game, tip: c.tip, mk: c.mk, l: c.line, odd: c.odd, pf, fonte: eu ? 'EUA' : 'Kalshi', pk, pe: eu?.p ?? null, ne: eu?.n ?? null,
       q: c.q, ev, min: mins, st, trava: trava || null, stake: st === 'entrar' ? stakeOf(pf, c.odd, RCFG) : 0, ctx, dv: DV.get(c.pid + '|' + c.mk) ?? null });
@@ -105,8 +119,10 @@ export function build({ slate, kalshi, novig, seq, bot, eua = null, prox = null,
       ev, min: mins, st: ev >= cfg.evMin && !trava ? 'mira' : 'papel', trava: trava || null, stake: 0, ctx, dv: null });
   }
   px.sort((a, b) => ord[a.st] - ord[b.st] || b.ev - a.ev);
+  for (const x of [...list, ...tent, ...px]) Object.assign(x, precos(x, eua, GZ));
+  fora.sort((a, b) => b.evTop - a.evTop);
   const games = (slate?.games ?? []).map(g => ({ id: g.id, a: g.away, h: g.home, utc: g.timeUTC }));
-  return { v: 2, gen: new Date(now).toISOString(), date: S.date, cfg, kalshi: !!kalshi?.list?.length, eua: !!eua?.l, lidas: S.lidas, games, list, l9, prox: px.slice(0, 60), tent: tent.filter(x => x.st !== 'papel').concat(tent.filter(x => x.st === 'papel').sort((a, b) => (b.quente - a.quente) || b.nota - a.nota).slice(0, 15)),
+  return { v: 2, gen: new Date(now).toISOString(), date: S.date, cfg, kalshi: !!kalshi?.list?.length, eua: !!eua?.l, lidas: S.lidas, games, list, l9, fora: fora.slice(0, 15), prox: px.slice(0, 60), tent: tent.filter(x => x.st !== 'papel').concat(tent.filter(x => x.st === 'papel').sort((a, b) => (b.quente - a.quente) || b.nota - a.nota).slice(0, 15)),
     n: { tent: tent.length, quentes: tent.filter(x => x.quente).length, tentEntrar: tent.filter(x => x.st === 'entrar').length, entrar: list.filter(x => x.st === 'entrar').length, mira: list.filter(x => x.st === 'mira').length, papel: list.filter(x => x.st === 'papel').length, prox: px.length, proxMira: px.filter(x => x.st === 'mira').length, proxAbertas: pAb, proxComPreco: pPr, proxJogos: [...pj].map(x => { const [g, t] = x.split('|'); return { g, t }; }).sort((a, b) => a.t.localeCompare(b.t)) } };
 }
 
@@ -122,7 +138,7 @@ async function main() {
   const pub = join(ROOT, process.argv[2] && !process.argv[2].startsWith('-') ? process.argv[2] : 'public');
   const J = f => { try { return JSON.parse(readFileSync(join(pub, 'data', f), 'utf8')); } catch { return null; } };
   const slate = J('slate.json'); if (!slate?.meta?.date) { console.log('under: sem slate'); return; }
-  const U = build({ slate, kalshi: J('kalshi.json'), novig: J('novig.json'), seq: J('seq.json'), bot: J('bot.json'), eua: J('eua.json'), prox: J('c99prox.json') });
+  const U = build({ slate, kalshi: J('kalshi.json'), novig: J('novig.json'), seq: J('seq.json'), bot: J('bot.json'), eua: J('eua.json'), prox: J('c99prox.json'), golazo: J('golazo.json') });
   writeFileSync(join(pub, 'data', 'under.json'), JSON.stringify(U));
   console.log(`under: ${U.list.length} unders com preço justo (EUA ${U.list.filter(x => x.fonte === 'EUA').length}, Kalshi ${U.list.filter(x => x.fonte === 'Kalshi').length}) · ${U.n.entrar} entrar · ${U.n.mira} na mira · ${U.n.papel} papel · próximos dias ${U.n.prox} (${U.n.proxMira} na mira)`);
   console.log('under: gabarito →', await push(U));
