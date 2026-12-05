@@ -129,7 +129,7 @@ export async function fetch99({ slate, state, now = new Date(), log = console.lo
       S.ce = { gen: feed.generated_utc, jogos: ce, linhas: nl, lido: now.toISOString() };
       // 04/12 (pedido do dono: Under com os jogos de amanhã e depois): linhas de PTS/REB/AST/3PM dos jogos que NÃO são de
       // hoje e começam nas próximas 48 h, como vieram do feed (rebuild-bot grava public/data/c99prox.json)
-      const hoje = new Set(Object.keys(parseFeed(feed, slate))), PX = new Set(['PTS', 'REB', 'AST', '3PM']);
+      const hoje = new Set(Object.keys(parseFeed(feed, slate))), PX = new Set(['PTS', 'REB', 'AST', '3PM', 'FTA']);
       const isHoje = l => (slate.games || []).some(x => hoje.has(x.id) && x.away === l.away && x.home === l.home && Math.abs(Date.parse(x.timeUTC) - Date.parse(l.start_utc)) < 6 * 3600e3);
       S.prox = { gen: feed.generated_utc, l: feed.lines.filter(l => PX.has(CE_MARKETS[l.market]) && +l.over > 1 && +l.under > 1 && Date.parse(l.start_utc) > now.getTime() + 5 * 6e4 && Date.parse(l.start_utc) < now.getTime() + 48 * 3600e3 && !isHoje(l))
         .map(l => [l.player, l.team, l.home, l.away, l.start_utc, CE_MARKETS[l.market], +l.line, +l.over, +l.under, l.updated_utc ?? feed.generated_utc]) };

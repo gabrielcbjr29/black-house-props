@@ -17,7 +17,8 @@ import { fromTick, fairLines } from '../../public/eua.js';
 const PAGES = 'https://gabrielcbjr29.github.io/black-house-props/data/';
 const API = 'https://api.the-odds-api.com/v4/sports/basketball_nba';
 const BOOKS = ['fanduel', 'draftkings', 'pinnacle', 'novig'];
-const MKT: Record<string, string> = { player_points: 'PTS', player_rebounds: 'REB', player_assists: 'AST', player_threes: '3PM' };
+// 05/12 (pedido do dono): lances livres tentados também (player_frees_attempts), 5 créditos por jogo por leitura
+const MKT: Record<string, string> = { player_points: 'PTS', player_rebounds: 'REB', player_assists: 'AST', player_threes: '3PM', player_frees_attempts: 'FTA' };
 const CFG = { janelaH: 6, longeH: 48, longeMin: 120, evMin: .07, evPapel: .04, evMax: .30, oddMin: 1.6, oddMax: 4.5, minBooks: 2, reserva: 20000, banca: 100, frac: .25, teto: 2 };
 
 async function sb(path: string, init: RequestInit = {}) {

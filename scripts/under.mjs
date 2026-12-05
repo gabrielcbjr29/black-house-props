@@ -20,7 +20,7 @@ import { pesoOf, PESO } from './peso.mjs';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const UCFG = { evMin: .07, evMax: .30, window: 150, leadMin: 10, oddMin: 1.6, oddMax: 4.5, seqVeto: 3, minUp: 2 };
 // seq.json: [data, adv, casa, min, pts, reb, oreb, ast, stl, blk, tov, pf, fgm, fga, tpm, tpa, ftm, fta]
-const VAL = { PTS: g => g[4], REB: g => g[5], AST: g => g[7], '3PM': g => g[14], PRA: g => g[4] + g[5] + g[7], PR: g => g[4] + g[5], PA: g => g[4] + g[7], RA: g => g[5] + g[7] };
+const VAL = { PTS: g => g[4], REB: g => g[5], AST: g => g[7], '3PM': g => g[14], PRA: g => g[4] + g[5] + g[7], PR: g => g[4] + g[5], PA: g => g[4] + g[7], RA: g => g[5] + g[7], FTA: g => g[17] };
 // 04/12 (pedido do dono): preço justo pelas casas dos EUA (FanDuel/DraftKings/Pinnacle/Novig, public/eua.js) e, onde elas não
 // têm a linha, a Kalshi. Com as casas dos EUA entram também os combinados (a Kalshi só tem PTS/REB/AST/3PM).
 const MKS = Object.keys(VAL);
@@ -50,7 +50,7 @@ export function build({ slate, kalshi, novig, seq, bot, eua = null, prox = null,
     : mins < cfg.leadMin ? 'jogo começando' : '';
   const list = [], l9 = {};
   for (const c of S.cands) {
-    if (c.casa !== '99play' || c.side !== 'u' || !MKS.includes(c.mk)) continue;
+    if (c.casa !== '99play' || c.side !== 'u' || !MKS.includes(c.mk) || PESO.mk.includes(c.mk)) continue; // tentativas (FTA inclusive) vão pela lista tent
     const eu = euaAt(eua, c.name, c.mk, c.line, 'u'), pk = ALV.mk.includes(c.mk) ? c.pk : null;
     const pf = eu?.p ?? pk; l9[c.pid + '|' + c.mk] = [c.line, c.odd, pf]; // fechamento (CLV) das gravadas que saem da lista
     if (pf == null) continue;
@@ -72,7 +72,9 @@ export function build({ slate, kalshi, novig, seq, bot, eua = null, prox = null,
   for (const c of S.cands) {
     if (c.casa !== '99play' || c.side !== 'u' || !PESO.mk.includes(c.mk) || c.q == null) continue;
     const pr = PR.get(c.pid + '|' + c.mk), P = pesoOf(pr, c.line, c.q); if (!P) continue;
-    const mins = Math.round((Date.parse(c.tip) - now) / 6e4), ev = r3(P.p * c.odd - 1), v = pr.vals ?? [];
+    // 05/12: lances livres tentados com 2+ casas dos EUA na mesma linha → o preço delas manda (gatilho de preço); sem elas, o peso
+    const eu = c.mk === 'FTA' ? euaAt(eua, c.name, c.mk, c.line, 'u') : null, pf = eu?.p ?? P.p;
+    const mins = Math.round((Date.parse(c.tip) - now) / 6e4), ev = r3(pf * c.odd - 1), v = pr.vals ?? [];
     const und = a => [a.filter(x => x < c.line).length, a.length], m10 = pr.ctx?.m10 ?? 0;
     const ctx = { l10: und(v.slice(0, 10)), l5: und(v.slice(0, 5)), med: P.fat.media, mn: r1(m10), mn3: r1(pr.ctx?.m5 ?? m10), vs: P.fat.vs, sq: v.slice(0, 10) };
     const trava = travaOf({ odd: c.odd, why: c.why, ev, ctx: null, mins });
@@ -82,8 +84,8 @@ export function build({ slate, kalshi, novig, seq, bot, eua = null, prox = null,
     const quente = P.fat.seq10 >= .7 && P.fat.seq5 >= .6 && !subindo && !bloqueio && c.odd >= 1.4;
     const st = ev >= cfg.evMin && !trava ? (mins > cfg.window ? 'mira' : 'entrar') : (quente || (P.nota >= PESO.notaMin && c.odd >= cfg.oddMin && c.odd <= cfg.oddMax)) && !bloqueio ? 'papel' : null;
     if (!st) continue;
-    tent.push({ pid: c.pid, n: c.name, t: c.team, o: c.opp, g: c.game, tip: c.tip, mk: c.mk, l: c.line, odd: c.odd, pf: P.p, fonte: 'Peso', gatilho: 'peso', pk: null, pe: null, ne: null,
-      q: c.q, ev, min: mins, st, trava: trava || null, stake: st === 'entrar' ? stakeOf(P.p, c.odd, RCFG) : 0, ctx, dv: null, nota: P.nota, fat: P.fat, quente, subindo });
+    tent.push({ pid: c.pid, n: c.name, t: c.team, o: c.opp, g: c.game, tip: c.tip, mk: c.mk, l: c.line, odd: c.odd, pf, fonte: eu ? 'EUA' : 'Peso', gatilho: eu ? 'preco' : 'peso', pk: null, pe: eu?.p ?? null, ne: eu?.n ?? null,
+      q: c.q, ev, min: mins, st, trava: trava || null, stake: st === 'entrar' ? stakeOf(pf, c.odd, RCFG) : 0, ctx, dv: null, nota: P.nota, fat: P.fat, quente, subindo });
   }
   tent.sort((a, b) => ord[a.st] - ord[b.st] || b.nota - a.nota || b.ev - a.ev);
   // jogos de amanhã e depois (04/12, pedido do dono): linhas da 99play que já abriram (c99prox.json, da coleta), com o

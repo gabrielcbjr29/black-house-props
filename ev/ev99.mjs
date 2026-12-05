@@ -6,7 +6,7 @@ import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const MK = new Set(['PTS', 'REB', 'AST', '3PM']);
+const MK = new Set(['PTS', 'REB', 'AST', '3PM', 'FTA']); // FTA desde 05/12
 export function build(slate, now = Date.now()) {
   const P = new Map((slate?.players ?? []).map(p => [String(p.id), p]));
   const G = new Map((slate?.games ?? []).map(g => [g.id, g]));
