@@ -14,6 +14,8 @@ import { scan, stakeOf, CFG as RCFG } from './radar.mjs';
 import { ALV } from './alavanca.mjs';
 import { oidcHeaders } from '../collector/http.js';
 import { euaAt, nk } from '../public/eua.js';
+import { buildProps } from '../public/engine.js';
+import { pesoOf, PESO } from './peso.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const UCFG = { evMin: .07, evMax: .30, window: 150, leadMin: 10, oddMin: 1.6, oddMax: 4.5, seqVeto: 3, minUp: 2 };
@@ -62,6 +64,24 @@ export function build({ slate, kalshi, novig, seq, bot, eua = null, prox = null,
   }
   const ord = { entrar: 0, mira: 1, papel: 2 };
   list.sort((a, b) => ord[a.st] - ord[b.st] || b.ev - a.ev);
+  // 🏹 Tentativas pelo peso (04/12, pedido do dono): FTA, 3PA e 2PA não têm casa sharp; a chance sai da 99play sem margem
+  // ajustada por sequência, matchup, defesa, colega fora e minutos (scripts/peso.mjs). Mesma regra: EV 7%+ = ENTRAR
+  // (quase nunca: no teste de 16 dias, nenhuma); nota 7,5+ vai para o papel com gatilho 'peso' para medir.
+  const tent = [];
+  let PR = new Map(); try { PR = new Map(buildProps(slate, { calib: true }).map(pr => [String(pr.p.id) + '|' + pr.mk, pr])); } catch { }
+  for (const c of S.cands) {
+    if (c.casa !== '99play' || c.side !== 'u' || !PESO.mk.includes(c.mk) || c.q == null) continue;
+    const pr = PR.get(c.pid + '|' + c.mk), P = pesoOf(pr, c.line, c.q); if (!P) continue;
+    const mins = Math.round((Date.parse(c.tip) - now) / 6e4), ev = r3(P.p * c.odd - 1), v = pr.vals ?? [];
+    const und = a => [a.filter(x => x < c.line).length, a.length], m10 = pr.ctx?.m10 ?? 0;
+    const ctx = { l10: und(v.slice(0, 10)), l5: und(v.slice(0, 5)), med: P.fat.media, mn: r1(m10), mn3: r1(pr.ctx?.m5 ?? m10), vs: P.fat.vs, sq: v.slice(0, 10) };
+    const trava = travaOf({ odd: c.odd, why: c.why, ev, ctx: null, mins });
+    const st = ev >= cfg.evMin && !trava ? (mins > cfg.window ? 'mira' : 'entrar') : P.nota >= PESO.notaMin && c.odd >= cfg.oddMin && c.odd <= cfg.oddMax && !/dúvida|poucos minutos|começando/.test(trava) ? 'papel' : null;
+    if (!st) continue;
+    tent.push({ pid: c.pid, n: c.name, t: c.team, o: c.opp, g: c.game, tip: c.tip, mk: c.mk, l: c.line, odd: c.odd, pf: P.p, fonte: 'Peso', gatilho: 'peso', pk: null, pe: null, ne: null,
+      q: c.q, ev, min: mins, st, trava: trava || null, stake: st === 'entrar' ? stakeOf(P.p, c.odd, RCFG) : 0, ctx, dv: null, nota: P.nota, fat: P.fat });
+  }
+  tent.sort((a, b) => ord[a.st] - ord[b.st] || b.nota - a.nota || b.ev - a.ev);
   // jogos de amanhã e depois (04/12, pedido do dono): linhas da 99play que já abriram (c99prox.json, da coleta), com o
   // preço das casas dos EUA (o radar lê esses jogos de 2 em 2 h). Nunca ENTRAR antes do dia: EV 7%+ = NA MIRA; o resto, papel.
   const byName = new Map(); for (const x of seq?.p ?? []) (byName.get(nk(x[1])) ?? byName.set(nk(x[1]), []).get(nk(x[1]))).push(x);
@@ -80,8 +100,8 @@ export function build({ slate, kalshi, novig, seq, bot, eua = null, prox = null,
   }
   px.sort((a, b) => ord[a.st] - ord[b.st] || b.ev - a.ev);
   const games = (slate?.games ?? []).map(g => ({ id: g.id, a: g.away, h: g.home, utc: g.timeUTC }));
-  return { v: 2, gen: new Date(now).toISOString(), date: S.date, cfg, kalshi: !!kalshi?.list?.length, eua: !!eua?.l, lidas: S.lidas, games, list, l9, prox: px.slice(0, 60),
-    n: { entrar: list.filter(x => x.st === 'entrar').length, mira: list.filter(x => x.st === 'mira').length, papel: list.filter(x => x.st === 'papel').length, prox: px.length, proxMira: px.filter(x => x.st === 'mira').length, proxAbertas: pAb, proxComPreco: pPr, proxJogos: [...pj].map(x => { const [g, t] = x.split('|'); return { g, t }; }).sort((a, b) => a.t.localeCompare(b.t)) } };
+  return { v: 2, gen: new Date(now).toISOString(), date: S.date, cfg, kalshi: !!kalshi?.list?.length, eua: !!eua?.l, lidas: S.lidas, games, list, l9, prox: px.slice(0, 60), tent: tent.filter(x => x.st !== 'papel').concat(tent.filter(x => x.st === 'papel').slice(0, 10)),
+    n: { tent: tent.length, tentEntrar: tent.filter(x => x.st === 'entrar').length, entrar: list.filter(x => x.st === 'entrar').length, mira: list.filter(x => x.st === 'mira').length, papel: list.filter(x => x.st === 'papel').length, prox: px.length, proxMira: px.filter(x => x.st === 'mira').length, proxAbertas: pAb, proxComPreco: pPr, proxJogos: [...pj].map(x => { const [g, t] = x.split('|'); return { g, t }; }).sort((a, b) => a.t.localeCompare(b.t)) } };
 }
 
 // Gabarito automático (04/12, pedido do dono): manda a lista para a função under-bot, que grava as entradas (ENTRAR e
