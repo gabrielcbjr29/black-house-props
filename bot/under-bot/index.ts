@@ -11,6 +11,10 @@
 //   UNDER_WEBHOOK_SECRET  protege o webhook (cabeçalho do Telegram) e a instalação (?setup=1 com x-bh-key)
 //   UNDER_ALLOWED         IDs liberados, separados por vírgula (opcional; padrão = o 1º de ALLOWED_CHATS, o dono)
 import { autorizado, safeEq, oidcOk, bearer } from '../_shared/auth.ts';
+// @ts-ignore módulo JS compartilhado com o pipeline
+import { parseEntry, marketOf, sideLine, oddsOf, nrm } from '../../public/gabarito.js';
+// @ts-ignore
+import { euaAt, bestAt, nk, BOOK_NAME } from '../../public/eua.js';
 
 const PAGES = 'https://gabrielcbjr29.github.io/black-house-props/data/';
 type Cfg = { token: string; secret: string; allowed: string[]; at: number };
@@ -53,7 +57,7 @@ const un = (x: number) => (x > 0 ? '+' : '') + n2(x) + 'u';
 const hora = (utc: string) => new Date(Date.parse(utc) - 3 * 36e5).toISOString().slice(11, 16);
 const NOME: Record<string, string> = { PTS: 'Pontos', REB: 'Rebotes', AST: 'Assistências', '3PM': 'Bolas de 3', PRA: 'Pts+Reb+Ast', PR: 'Pts+Reb', PA: 'Pts+Ast', RA: 'Reb+Ast', FTA: 'Lances livres tentados', '3PA': 'Tentativas de 3', '2PA': 'Tentativas de 2' };
 const BTN = (t: string, d: string) => ({ text: t, callback_data: d });
-const MENU = { inline_keyboard: [[BTN('📋 Hoje', '/hoje'), BTN('🏹 Tentativas', '/tentativas'), BTN('📅 Amanhã', '/amanha')], [BTN('💼 Minha banca', '/banca'), BTN('✅ Gabarito', '/gabarito'), BTN('📊 Placar', '/placar')], [BTN('📈 Sequência', '/seq'), BTN('ℹ️ Como funciona', '/como')]] };
+const MENU = { inline_keyboard: [[BTN('📋 Hoje', '/hoje'), BTN('🏹 Tentativas', '/tentativas'), BTN('📅 Amanhã', '/amanha')], [BTN('🔍 Avaliar entrada', '/avaliar')], [BTN('💼 Minha banca', '/banca'), BTN('✅ Gabarito', '/gabarito'), BTN('📊 Placar', '/placar')], [BTN('📈 Sequência', '/seq'), BTN('ℹ️ Como funciona', '/como')]] };
 const VOLTA = [BTN('📋 Hoje', '/hoje'), BTN('🏠 Menu', '/menu')];
 type Out = { text: string; kb?: unknown };
 
@@ -208,7 +212,7 @@ async function avisos(U: any, novas: any[]) {
 const VAL: Record<string, (a: number[]) => number> = { PTS: a => a[1], REB: a => a[2], AST: a => a[3], '3PM': a => a[10], PRA: a => a[1] + a[2] + a[3], PR: a => a[1] + a[2], PA: a => a[1] + a[3], RA: a => a[2] + a[3],
   FTA: a => a[13], '3PA': a => a[11], '2PA': a => a[9] - a[11] };
 async function settle() {
-  const open: any[] = await sb('under_picks?status=eq.aberta&select=id,date,pid,team,mk,open_line,open_odd,stake') ?? [];
+  const open: any[] = await sb('under_picks?status=eq.aberta&select=id,date,pid,team,mk,side,open_line,open_odd,stake') ?? [];
   if (!open.length) return 0;
   const res = await fetch(PAGES + 'results.json?t=' + Math.floor(Date.now() / 6e5)).then(r => r.ok ? r.json() : null).catch(() => null);
   if (!res?.stats) return 'results.json indisponível';
@@ -219,7 +223,7 @@ async function settle() {
     if (!a && (!res.upTo || (Date.parse(res.upTo) - Date.parse(r.date)) / 864e5 <= 2)) continue; // fora do boxscore: espera até 2 dias
     const L = +r.open_line, O = +r.open_odd, S = +r.stake || 0;
     let status = 'void', result: number | null = null;
-    if (a && a[0] > 0) { result = VAL[r.mk]?.(a) ?? null; if (result != null) status = result === L ? 'void' : result < L ? 'green' : 'red'; }
+    if (a && a[0] > 0) { result = VAL[r.mk]?.(a) ?? null; if (result != null) status = result === L ? 'void' : (r.side === 'o' ? result > L : result < L) ? 'green' : 'red'; }
     const profit = status === 'green' ? r2(O - 1) : status === 'red' ? -1 : 0;
     const profit_k = S ? (status === 'green' ? r2(S * (O - 1)) : status === 'red' ? -S : 0) : null;
     await sb(`under_picks?id=eq.${r.id}`, { method: 'PATCH', body: JSON.stringify({ status, result, profit, profit_k, settled_at: new Date().toISOString() }) }); n++;
@@ -241,6 +245,7 @@ async function placar(): Promise<Out> {
   let P: any[] = [];
   try { P = await sb('under_picks?select=date,st,gatilho,status,profit,profit_k,stake,line,odd,open_line,open_odd&order=date') ?? []; } catch { return { text: 'Não consegui ler o placar agora.', kb: { inline_keyboard: [VOLTA] } }; }
   const d7 = new Date(Date.now() - 7 * 864e5 - 3 * 36e5).toISOString().slice(0, 10);
+  P = P.filter(x => x.gatilho !== 'print');
   const W = P.filter(x => x.gatilho === 'peso'); P = P.filter(x => x.gatilho !== 'peso');
   const E = P.filter(x => x.st === 'entrar'), Pa = P.filter(x => x.st === 'papel');
   let t = `<b>📊 PLACAR · BLACK HOUSE UNDER</b>\n<i>teste no papel · entrada na odd do momento em que o bot apontou · 1u por entrada</i>\n\n`;
@@ -261,7 +266,7 @@ async function placar(): Promise<Out> {
 async function gabaritoTxt(date?: string): Promise<{ text: string; date: string | null }> {
   if (!date) date = (await sb('under_picks?status=neq.aberta&select=date&order=date.desc&limit=1'))?.[0]?.date ?? (await sb('under_picks?select=date&order=date.desc&limit=1'))?.[0]?.date;
   if (!date) return { text: 'Ainda não há entradas gravadas.', date: null };
-  const P: any[] = await sb(`under_picks?date=eq.${date}&select=*&order=st,ev.desc`) ?? [];
+  const P: any[] = await sb(`under_picks?date=eq.${date}&gatilho=neq.print&select=*&order=st,ev.desc`) ?? [];
   const E = P.filter(x => x.st === 'entrar'), Pa = P.filter(x => x.st === 'papel');
   const lin = (x: any, k = false) => `${ICO[x.status] ?? '•'} ${x.gatilho === 'peso' ? '🏹 ' : ''}${esc(x.name)} · ${NOME[x.mk] ?? x.mk} −${n1(+x.open_line)} @ ${n2(+x.open_odd)}${x.result != null ? ` · fez <b>${n1(+x.result)}</b>` : ''}${x.status === 'green' || x.status === 'red' ? ` · ${un(+x.profit)}${k && x.profit_k != null ? ` (Kelly ${un(+x.profit_k)})` : ''}` : ''}`;
   let t = `<b>✅ GABARITO · UNDER · ${dm(date)}</b>\n\n🟢 <b>Entradas</b>\n${E.length ? E.map(x => lin(x, true)).join('\n') : '<i>nenhuma entrada nesse dia</i>'}\n`;
@@ -324,8 +329,9 @@ async function seq(args: string[]): Promise<Out> {
   return { text: t, kb: { inline_keyboard: [mks.map(m => BTN(SQN[m].split(' ')[0], `/seq ${pid} ${m}`)), [BTN(`−1 (${n1(linha - 1)})`, `/seq ${pid} ${mk} ${linha - 1}`), BTN(`+1 (${n1(linha + 1)})`, `/seq ${pid} ${mk} ${linha + 1}`)], VOLTA] } };
 }
 
+const AV_USO = `<b>🔍 AVALIAR UMA ENTRADA</b>\n\nMande o <b>print</b> do bilhete (foto) ou digite:\n<code>hart rebotes menos 8,5 @1,87</code>\n<code>brunson pontos mais 26,5 1,90 betano</code>\n\nEu acho o preço justo na mesma linha (casas dos EUA, senão Kalshi; nas tentativas, o peso), calculo o EV na sua odd e mostro a sequência, o matchup e as melhores casas.`;
 const COMO = `<b>ℹ️ COMO O BLACK HOUSE UNDER DECIDE</b>\n\n<b>Só duas coisas mandam entrar:</b>\n1. <b>Preço</b> · o under da 99play paga 7% ou mais acima da chance justa na mesma linha (média sem margem de FanDuel, DraftKings, Pinnacle e Novig; sem elas, a Kalshi), com odd de 1,60 ou mais, até 2h30 antes do jogo.\n🏹 <b>Tentativas</b> (lances livres tentados, tentativas de 3 e de 2) · sem casa sharp, a chance sai da 99play sem margem ajustada pelo <b>peso</b>: sequência, contra o adversário, defesa, colega fora e minutos. Mesma régua de EV 7%; as de peso 7,5+ vão para o papel.\n2. <b>Notícia</b> · titular volta ou sai e a linha ainda não ajustou. <i>Em teste nos dados; ainda não gera entrada.</i>\n\n<b>Só explicam ou barram:</b> sequência, minutos e matchup. Barram a entrada: odd abaixo de 1,60, under em 3/10 ou menos, minutos subindo, jogador em dúvida, EV acima de 30% (linha suspeita).\n\n🟢 <b>Entrar</b> · stake pelo Kelly ¼ (banca 100u, teto 2u)\n🟡 <b>Na mira</b> · EV bom, mas ainda cedo para a Kalshi\n⚪ <b>Papel</b> · gravo e meço, não entro\n\n<b>Gabarito:</b> toda entrada e todo papel ficam gravados na odd do momento, o fechamento é acompanhado até o jogo (CLV) e a correção sai sozinha pelo boxscore.\n\n<i>Tudo em teste, sem dinheiro. Quem confirma aposta é sempre você.</i>`;
-const MENU_TXT = `<b>🔻 BLACK HOUSE UNDER</b>\nBot de teste, só under. Odd da 99play contra o preço justo das casas dos EUA (FanDuel, DraftKings, Pinnacle, Novig) e da Kalshi, com sequência e minutos de contexto.\n\n/hoje · entradas e papel do dia\n/amanha · jogos das próximas 48 h com mercado aberto\n/tentativas · quentes pro under nos lances livres e tentativas\n/seq nome mercado linha · sequência do under\n/banca · suas apostas, lucro em R$ e calendário do mês\n/unidade 150 · muda o valor da unidade (padrão R$ 100)\n/gabarito · resultado de ontem, entrada por entrada\n/placar · acumulado com ROI e CLV\n/como · as regras\n\n🔔 <b>Avisos:</b> toda entrada nova (EV 7%+) chega na hora; os 🔥 quentes das tentativas chegam a cada coleta, mesmo sem EV; o gabarito chega quando os jogos do dia acabam.`;
+const MENU_TXT = `<b>🔻 BLACK HOUSE UNDER</b>\nBot de teste, só under. Odd da 99play contra o preço justo das casas dos EUA (FanDuel, DraftKings, Pinnacle, Novig) e da Kalshi, com sequência e minutos de contexto.\n\n/hoje · entradas e papel do dia\n/amanha · jogos das próximas 48 h com mercado aberto\n/tentativas · quentes pro under nos lances livres e tentativas\n/seq nome mercado linha · sequência do under\n📸 <b>mande um print</b> (ou /avaliar) · digo se a entrada tem valor\n/banca · suas apostas, lucro em R$ e calendário do mês\n/unidade 150 · muda o valor da unidade (padrão R$ 100)\n/gabarito · resultado de ontem, entrada por entrada\n/placar · acumulado com ROI e CLV\n/como · as regras\n\n🔔 <b>Avisos:</b> toda entrada nova (EV 7%+) chega na hora; os 🔥 quentes das tentativas chegam a cada coleta, mesmo sem EV; o gabarito chega quando os jogos do dia acabam.`;
 
 // ---------- 💼 BANCA (05/12, pedido do dono): "Apostei" marca a aposta feita (1u padrão, unidade R$ 100), painel e calendário ----------
 // A aposta fica na própria entrada (under_picks.ctx.bet = { u, odd, casa, at }): sem tabela nova; o resultado vem da liquidação.
@@ -351,6 +357,7 @@ async function apostar(chat: number, key: string): Promise<Out> {
   const bet = { u: +u > 0 ? +u : 1, odd: +row.open_odd, casa: '99play', at: new Date().toISOString() }, un = await unidade();
   await sb(`under_picks?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ ctx: { ...(row.ctx ?? {}), bet } }) });
   await setCfg('UNDER_PEND_' + chat, JSON.stringify({ id: row.id, at: Date.now() }));
+  await setCfg('UNDER_AV_' + chat, 'null');
   const comecou = Date.parse(row.tip_utc) < Date.now();
   return { text: `✅ <b>Aposta registrada</b>\n<blockquote>⬇️ <b>${esc(row.name)}</b> · ${NOME[row.mk] ?? row.mk} menos de ${n1(+row.open_line)}\n💵 <code>@${n2(bet.odd)}</code> na 99play · ${n1(bet.u)}u = <b>${brl(bet.u * un)}</b></blockquote>${comecou ? '\n⚠️ <i>O jogo já começou.</i>' : ''}\nPegou outra odd ou outra casa? Responda só com a odd, ex.: <code>1,92</code> ou <code>1,95 golazo</code>.`,
     kb: { inline_keyboard: [[BTN('↩️ Desfazer', `ud:${row.id}`), BTN('💼 Banca', '/banca')]] } };
@@ -385,7 +392,7 @@ async function banca(arg?: string): Promise<Out> {
   let t = `<b>💼 MINHA BANCA · BLACK HOUSE UNDER</b>\n<i>unidade ${brl(un)} · ${R.length} apostas marcadas</i>\n`;
   t += `<blockquote>${T.pr >= 0 ? '🟢' : '🔴'} Lucro <b>${uS(T.pr)}</b> · <b>${brlS(T.pr * un)}</b>\n📈 ROI <b>${(T.roi >= 0 ? '+' : '') + n1(T.roi * 100)}%</b> · apostado ${n1(T.st)}u (${brl(T.st * un)})\n✅ <b>${T.g}</b> · ❌ <b>${T.r}</b> · ➖ ${R.filter(r => r.status === 'void').length} · ⏳ ${R.filter(r => r.status === 'aberta').length} em aberto\n🎯 Acerto ${S.length ? n1(T.g / S.length * 100) : '0'}%${odM ? ` · odd média ${n2(odM)}` : ''}</blockquote>`;
   t += `\n📆 Hoje ${uS(H.pr)} (${brlS(H.pr * un)}) · 7 dias ${uS(W.pr)} (${brlS(W.pr * un)})\n`;
-  const grp: Record<string, any[]> = {}; for (const r of S) (grp[r.gatilho === 'peso' ? '🏹 Tentativas (peso)' : '💎 Preço'] ??= []).push(r);
+  const grp: Record<string, any[]> = {}; for (const r of S) (grp[r.gatilho === 'peso' ? '🏹 Tentativas (peso)' : r.gatilho === 'print' ? '📸 Suas entradas (print)' : '💎 Preço'] ??= []).push(r);
   if (Object.keys(grp).length > 1) t += Object.entries(grp).map(([k, a]) => { const x = agg(a); return `${k}: ${x.g}✅ ${x.r}❌ · ${uS(x.pr)} · ROI ${(x.roi >= 0 ? '+' : '') + n1(x.roi * 100)}%`; }).join('\n') + '\n';
   // calendário do mês
   const now = new Date(Date.now() - 3 * 36e5), ym = /^\d{4}-\d{2}$/.test(arg ?? '') ? arg! : now.toISOString().slice(0, 7);
@@ -417,9 +424,199 @@ async function banca(arg?: string): Promise<Out> {
   return { text: t.slice(0, 4090), kb: { inline_keyboard: [[BTN('◀️ ' + MES[+prev.slice(5) - 1].slice(0, 3), `/banca ${prev}`), BTN('🔄', `/banca ${ym}`), BTN(MES[+next.slice(5) - 1].slice(0, 3) + ' ▶️', `/banca ${next}`)], [BTN('📋 Hoje', '/hoje'), BTN('📊 Placar do bot', '/placar'), BTN('🏠 Menu', '/menu')]] } };
 }
 
+// ---------- 🔍 AVALIAR ENTRADA (05/12, pedido do dono): manda o print (ou digita) e o bot diz se tem valor ----------
+// Preço justo na MESMA linha: casas dos EUA (2+) → Kalshi → peso (tentativas) → só a 99play sem margem (aviso). EV na odd do print.
+// Sequência e matchup são contexto (régua do Under: o preço decide). Print: a imagem entra na fila (bot_config UNDER_PRINT_<id>)
+// e o OCR roda no GitHub Actions (.github/workflows/ler-print.yml, a cada 5 min, tesseract), que devolve o texto em ?print=ocr.
+const SQV2: Record<string, (g: any[]) => number> = { ...SQV, '2PA': g => g[13] - g[15], '3PM': g => g[14] };
+const CASAS = [[/99\s*play/i, '99play'], [/golazo/i, 'Golazo'], [/br\s*365/i, 'BR365'], [/bet\s*365/i, 'Bet365'], [/betano/i, 'Betano'], [/superbet/i, 'Superbet'], [/estrela/i, 'EstrelaBet'], [/novibet/i, 'Novibet'], [/sportingbet/i, 'Sportingbet'], [/kto/i, 'KTO'], [/pixbet/i, 'Pixbet'], [/blaze/i, 'Blaze']] as const;
+const casaDe = (t: string) => CASAS.find(([rx]) => rx.test(t))?.[1] ?? null;
+const nkey = (s: string) => nrm(s).replace(/\b(jr|sr|ii|iii|iv)\b\.?/g, '').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+
+async function jogadores() {
+  const [S, B, U] = await Promise.all([load('seq.json', 600_000), load('bot.json'), load('under.json')]);
+  const G = B?.games ?? [], P = [...(U?.prox ?? []), ...(U?.list ?? []), ...(U?.tent ?? [])];
+  return (S?.p ?? []).map(([id, name, team]: any[]) => {
+    const g = G.find((x: any) => x.a === team || x.h === team), px = P.find((x: any) => x.t === team);
+    return { id: String(id), name, team, opp: g ? (g.a === team ? g.h : g.a) : px?.o ?? '', game: g?.id ?? px?.g ?? '', tip: g?.utc ?? px?.tip ?? null };
+  });
+}
+// texto (OCR ou digitado) → pernas. Primeiro o leitor do gabarito (nome completo); digitado, aceita só o sobrenome.
+function lerTexto(text: string, players: any[]): { legs: any[]; odd: number | null; ambig?: any[] } {
+  const E = parseEntry(text, '', players);
+  if (E.legs.length) return { legs: E.legs, odd: E.odd };
+  const mk = marketOf(text), sl = sideLine(text), O = oddsOf(text);
+  const odd = O.list[0] ?? (() => { const m = nrm(text).replace(/(\d),(\d)/g, '$1.$2').match(/\b(\d\.\d{2})\b/); return m ? +m[1] : null; })();
+  if (!mk || !sl) return { legs: [], odd };
+  const stop = new Set(['menos', 'mais', 'de', 'que', 'under', 'over', 'acima', 'abaixo', 'pontos', 'rebotes', 'assistencias', 'assist', 'bolas', 'cestas', 'tentativas', 'lances', 'livres', 'tentados', 'odd', 'para']);
+  const toks = nkey(text).split(' ').filter(w => w.length >= 3 && !stop.has(w));
+  let best: any[] = [], top = 0;
+  for (const p of players) {
+    const parts = nkey(p.name).split(' '), s = toks.filter(w => parts.includes(w)).length + (toks.some(w => w === parts.at(-1)) ? .5 : 0);
+    if (s > top) { top = s; best = [p]; } else if (s === top && s > 0) best.push(p);
+  }
+  if (best.length > 1) { const hj = best.filter(p => p.opp); if (hj.length) best = hj; }
+  if (!best.length) return { legs: [], odd };
+  if (best.length > 1) return { legs: [], odd, ambig: best.slice(0, 6) };
+  const p = best[0];
+  return { legs: [{ pid: p.id, name: p.name, team: p.team, opp: p.opp, game: p.game, tip: p.tip, mk: mk.mk, side: sl.side, line: sl.line, odd }], odd };
+}
+
+async function precoJusto(leg: any) {
+  const [E, K, U, B, G] = await Promise.all([load('eua.json'), load('kalshi.json'), load('under.json'), load('bot.json'), load('golazo.json', 300_000)]);
+  const L = +leg.line, s = leg.side, nm = nk(leg.name);
+  const eu = euaAt(E, leg.name, leg.mk, L, s);
+  const kl = K?.list?.find((x: any) => nk(x.name) === nm && x.mk === leg.mk)?.lines?.[String(L)];
+  const pk = kl != null ? (s === 'o' ? kl : 1 - kl) : null;
+  const ui = [...(U?.list ?? []), ...(U?.tent ?? [])].find((x: any) => String(x.pid) === leg.pid && x.mk === leg.mk && +x.l === L);
+  const rows = [...(B?.rows ?? []), ...(B?.trend ?? []), ...(B?.mins ?? [])].filter((r: any) => String(r.id) === leg.pid && r.m === leg.mk);
+  const rw = rows.find((r: any) => +r.l === L && r.s === s), rwx = rows.find((r: any) => +r.l === L);
+  const q = rw?.q ?? (rwx ? 1 - rwx.q : null) ?? (s === 'u' ? ui?.q : null) ?? null;
+  const peso = s === 'u' && ui?.fonte === 'Peso' ? ui : null;
+  let pf: number | null = null, fonte = '';
+  if (eu) { pf = eu.p; fonte = `🇺🇸 Casas dos EUA <b>${pc(eu.p)}</b> (${eu.n})${pk != null ? ` · Kalshi ${pc(pk)}` : ''}`; }
+  else if (pk != null) { pf = pk; fonte = `📊 Kalshi <b>${pc(pk)}</b>`; }
+  else if (peso) { pf = peso.pf; fonte = `⚖️ Peso <b>${n1(peso.nota)}/10</b> · 99play ${pc(peso.q)} → estimado ${pc(peso.pf)}`; }
+  const dv = rows.find((r: any) => r.dv)?.dv ?? ui?.dv ?? null;
+  const top = bestAt(E, leg.name, leg.mk, L, s).map(([b, o]: any[]) => [BOOK_NAME[b] ?? b, o]);
+  const gl = (G?.lines ?? []).find((l: any) => nk(l.name) === nm && l.mk === leg.mk && +l.line === L);
+  const o99 = rw?.d ?? (s === 'u' && ui ? ui.odd : null);
+  const inj = (B?.injuries ?? []).find((x: any) => nk(x.n) === nm);
+  return { pf, fonte, q, dv, top, og: gl ? (s === 'o' ? gl.o : gl.u) : null, o99, ui, inj };
+}
+
+const SIDE = (s: string) => s === 'u' ? 'menos de' : 'mais de';
+async function avaliarLeg(leg: any): Promise<{ t: string; pf: number | null; ev: number | null }> {
+  const S = await load('seq.json', 600_000);
+  const P = await precoJusto(leg), L = +leg.line, odd = leg.odd ? +leg.odd : null, u = leg.side === 'u';
+  const ev = P.pf != null && odd ? P.pf * odd - 1 : null;
+  const jogos: any[] = (S?.p ?? []).find((x: any) => String(x[0]) === leg.pid)?.[3] ?? [];
+  const v = SQV2[leg.mk], hit = (g: any[]) => u ? v(g) < L : v(g) > L;
+  const g10 = jogos.slice(0, 10), g5 = jogos.slice(0, 5), vs = leg.opp ? jogos.filter(g => g[1] === leg.opp) : [];
+  const h10 = v ? g10.filter(hit).length : 0, h5 = v ? g5.filter(hit).length : 0, hv = v ? vs.filter(hit).length : 0;
+  const med = v && g10.length ? g10.reduce((t, g) => t + v(g), 0) / g10.length : null;
+  const mn = g10.length ? g10.reduce((t, g) => t + +g[3], 0) / g10.length : null;
+  const seqOk = g10.length >= 5 ? h10 >= 7 && h5 >= 3 ? 1 : h10 <= 4 ? -1 : 0 : null;
+  const dvOk = P.dv ? (u ? (P.dv.r <= 10 ? 1 : P.dv.r >= 21 ? -1 : 0) : (P.dv.r >= 21 ? 1 : P.dv.r <= 10 ? -1 : 0)) : null;
+  const vsOk = vs.length >= 2 ? (hv / vs.length >= .6 ? 1 : hv / vs.length <= .34 ? -1 : 0) : null;
+  const preco = ev == null ? null : ev >= .07 ? 2 : ev >= .03 ? 1 : ev >= 0 ? 0 : -1;
+  const ic = (x: number | null) => x == null ? '➖' : x > 0 ? '✅' : x < 0 ? '❌' : '⚠️';
+  const veredito = preco == null && P.pf != null ? `⏳ <b>FALTA A ODD</b> · com ela eu fecho o EV` : preco == null ? (seqOk === 1 && (dvOk ?? 0) >= 0 ? '🟡 <b>SEM PREÇO JUSTO</b> · a estatística ajuda, mas não dá para medir o valor' : '⚪ <b>SEM PREÇO JUSTO</b> · e a estatística não sustenta')
+    : preco === 2 ? `💎 <b>TEM VALOR</b> · EV ${pc(ev!, true)}` : preco === 1 ? `✨ <b>VALOR PEQUENO</b> · EV ${pc(ev!, true)}` : preco === 0 ? `▫️ <b>NO LIMITE</b> · EV ${pc(ev!, true)}, sem margem` : `🔻 <b>SEM VALOR</b> · EV ${pc(ev!, true)}: a odd paga menos que o justo`;
+  const tip = leg.tip ? ` · ${hora(leg.tip)}` : '';
+  const Lh: string[] = [
+    `${u ? '⬇️' : '⬆️'} <b>${esc(leg.name)}</b> · ${SQN[leg.mk] ?? leg.mk} <b>${SIDE(leg.side)} ${n1(L)}</b>${odd ? ` <code>@${n2(odd)}</code>` : ''}${leg.casa ? ` · ${esc(leg.casa)}` : ''}`,
+    `<i>${leg.team}${leg.opp ? ` × ${leg.opp}` : ''}${tip}</i>`, ``, veredito,
+  ];
+  if (P.pf != null) {
+    Lh.push(`${bar(P.pf)} <b>${pc(P.pf)}</b> de chance justa`, P.fonte);
+    if (P.q != null) Lh.push(`<i>99play sem margem: ${pc(P.q)}</i>`);
+    Lh.push(`🎯 Odd mínima <code>@${n2(1 / P.pf)}</code> · EV 7% em <code>@${n2(1.07 / P.pf)}</code>`);
+    if (P.fonte.startsWith('📊') && leg.tip && Date.parse(leg.tip) - Date.now() > 150 * 6e4) Lh.push(`<i>⚠️ Kalshi ainda fina longe do jogo: confirme mais perto.</i>`);
+  } else Lh.push(`<i>Nenhuma casa dos EUA nem a Kalshi tem essa linha agora${P.q != null ? `; a 99play sem margem dá ${pc(P.q)}` : ''}.</i>`);
+  const casas: string[] = [];
+  if (P.o99) casas.push(`99play <code>@${n2(P.o99)}</code>${P.pf ? ` (EV ${pc(P.pf * P.o99 - 1, true)})` : ''}`);
+  if (P.og) casas.push(`🟢 Golazo <code>@${n2(P.og)}</code>${P.pf ? ` (EV ${pc(P.pf * P.og - 1, true)})` : ''}`);
+  if (casas.length) Lh.push(`💵 ${casas.join(' · ')}`);
+  if (P.top?.length) Lh.push(`🏆 ${P.top.map((t: any, i: number) => `${['🥇', '🥈', '🥉'][i]} ${esc(t[0])} ${n2(t[1])}`).join(' · ')}`);
+  if (v && g10.length) {
+    Lh.push(``, `📈 L5 <b>${h5}/${g5.length}</b> · L10 <b>${h10}/${g10.length}</b>${vs.length ? ` · vs ${leg.opp} <b>${hv}/${vs.length}</b>` : ''}`);
+    Lh.push(g10.map(g => hit(g) ? '🟢' : '🔴').join(''));
+    Lh.push(`🔢 <code>${g10.map(v).join('-')}</code>  <i>média ${n1(med!)} · ${n1(mn!)} min</i>`);
+  } else if (!v) Lh.push(``, `<i>Sem sequência para esse mercado.</i>`);
+  if (P.dv) Lh.push(`🛡️ Defesa ${leg.opp || 'adversária'}: ${P.dv.r}ª/${P.dv.of} contra ${esc(P.dv.ps)} <i>(1ª = menos cede)</i>`);
+  if (P.inj) Lh.push(`🚑 ${esc(P.inj.n)}: <b>${P.inj.st === 'questionable' ? 'dúvida' : P.inj.st === 'out' ? 'fora' : esc(P.inj.st)}</b>`);
+  if (P.ui?.st === 'entrar') Lh.push(`🟢 <i>Está na lista ENTRAR do bot hoje.</i>`);
+  Lh.push(``, `Preço ${ic(preco == null ? null : preco > 0 ? 1 : preco < 0 ? -1 : 0)} · Sequência ${ic(seqOk)} · Matchup ${ic(dvOk ?? vsOk)}`);
+  return { t: `<blockquote>${Lh.join('\n')}</blockquote>`, pf: P.pf, ev };
+}
+
+async function avaliar(chat: number, legs: any[], oddTotal: number | null, casa: string | null, origem = ''): Promise<Out> {
+  if (!legs.length) return { text: 'Não achei jogador, mercado e linha. Manda assim: <code>hart rebotes menos 8,5 @1,87</code>', kb: { inline_keyboard: [VOLTA] } };
+  legs = legs.map(l => ({ ...l, casa: l.casa ?? casa }));
+  if (legs.length === 1 && !legs[0].odd && oddTotal) legs[0].odd = oddTotal;
+  const semOdd = legs.length === 1 && !legs[0].odd;
+  await setCfg('UNDER_AV_' + chat, JSON.stringify({ at: Date.now(), legs, oddTotal, casa }));
+  await setCfg('UNDER_PEND_' + chat, 'null');
+  const R = []; for (const l of legs.slice(0, 6)) R.push(await avaliarLeg(l));
+  let t = `<b>🔍 AVALIAÇÃO DA ENTRADA</b>${origem ? ` <i>${origem}</i>` : ''}\n\n` + R.map(r => r.t).join('\n');
+  if (legs.length > 1 && oddTotal) {
+    const ps = R.map(r => r.pf); const pAll = ps.every(p => p != null) ? ps.reduce((a, b) => a * b!, 1) : null;
+    t += `\n<b>Múltipla @${n2(oddTotal)}</b>: ${pAll != null ? `chance justa ${pc(pAll!)} · EV <b>${pc(pAll! * oddTotal - 1, true)}</b> <i>(sem contar a correlação entre as pernas)</i>` : 'falta preço justo em alguma perna'}`;
+  }
+  if (semOdd) t += `\n❓ Não achei a odd. Responda só com ela (ex.: <code>1,87</code> ou <code>1,90 betano</code>) que eu recalculo o EV.`;
+  const kb: any[] = [];
+  if (legs.length === 1 && legs[0].odd) kb.push([BTN('✅ Apostei 1u', 'pa:0|1'), BTN('½u', 'pa:0|0.5'), BTN('2u', 'pa:0|2')]);
+  kb.push([BTN('📋 Hoje', '/hoje'), BTN('💼 Banca', '/banca'), BTN('🏠 Menu', '/menu')]);
+  return { text: t.slice(0, 4090), kb: { inline_keyboard: kb } };
+}
+async function pendenteAv(chat: number) {
+  const v = JSON.parse((await sb(`bot_config?key=eq.UNDER_AV_${chat}&select=value`).catch(() => null))?.[0]?.value ?? 'null');
+  return v && Date.now() - v.at < 6 * 36e5 ? v : null;
+}
+// resposta só com a odd logo depois de uma avaliação sem odd (ou para trocar a odd/casa)
+async function oddAvaliacao(chat: number, text: string): Promise<Out | null> {
+  const m = text.trim().toLowerCase().match(/^@?(\d+(?:[.,]\d+)?)(?:\s+(.+))?$/); if (!m) return null;
+  const odd = parseFloat(m[1].replace(',', '.')); if (!(odd >= 1.01 && odd <= 50)) return null;
+  const v = await pendenteAv(chat); if (!v || v.legs.length !== 1) return null;
+  const casa = m[2] ? m[2].replace(/\b\w/g, c => c.toUpperCase()).slice(0, 20) : v.casa;
+  return avaliar(chat, [{ ...v.legs[0], odd, casa }], null, casa);
+}
+async function apostarAv(chat: number, arg: string): Promise<Out> {
+  const [, us] = arg.split('|'), u = +us > 0 ? +us : 1, v = await pendenteAv(chat), l = v?.legs?.[0];
+  if (!l?.odd) return { text: 'Essa avaliação expirou. Mande o print de novo.', kb: { inline_keyboard: [VOLTA] } };
+  const P = await precoJusto(l), date = l.tip ? new Date(Date.parse(l.tip) - 3 * 36e5).toISOString().slice(0, 10) : new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10);
+  const bet = { u, odd: +l.odd, casa: l.casa ?? 'casa do print', at: new Date().toISOString() };
+  const sel = `under_picks?date=eq.${date}&pid=eq.${l.pid}&mk=eq.${encodeURIComponent(l.mk)}&select=id,st,side,open_line,ctx`;
+  let row = ((await sb(sel)) ?? []).find((r: any) => +r.open_line === +l.line && (r.side ?? 'u') === l.side);
+  if (!row) {
+    await sb('under_picks?on_conflict=date,pid,mk,st', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates' }, body: JSON.stringify({ date, gatilho: 'print', st: 'papel', pid: l.pid, name: l.name, team: l.team, opp: l.opp || null, game: l.game || null,
+      tip_utc: l.tip, mk: l.mk, side: l.side, open_line: l.line, open_odd: l.odd, pk: P.pf, q: P.q, ev: P.pf != null ? P.pf * l.odd - 1 : null, stake: null, trava: null, ctx: { fonte: 'print', casa: bet.casa, bet }, line: l.line, odd: l.odd, pk_close: P.pf }) });
+    row = ((await sb(sel)) ?? []).find((r: any) => +r.open_line === +l.line && (r.side ?? 'u') === l.side);
+    if (!row) return { text: 'O bot já tem uma entrada desse jogador nesse mercado hoje com outra linha, então não consegui registrar essa. Anote à parte.', kb: { inline_keyboard: [VOLTA] } };
+  } else await sb(`under_picks?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ ctx: { ...(row.ctx ?? {}), bet } }) });
+  await setCfg('UNDER_PEND_' + chat, JSON.stringify({ id: row.id, at: Date.now() }));
+  await setCfg('UNDER_AV_' + chat, 'null');
+  const un = await unidade();
+  return { text: `✅ <b>Aposta registrada</b>\n<blockquote>${l.side === 'u' ? '⬇️' : '⬆️'} <b>${esc(l.name)}</b> · ${SQN[l.mk] ?? l.mk} ${SIDE(l.side)} ${n1(+l.line)}\n💵 <code>@${n2(bet.odd)}</code> na ${esc(bet.casa)} · ${n1(u)}u = <b>${brl(u * un)}</b></blockquote>\nA correção sai sozinha depois do jogo e entra no /banca.`,
+    kb: { inline_keyboard: [[BTN('↩️ Desfazer', `ud:${row.id}`), BTN('💼 Banca', '/banca')]] } };
+}
+// texto livre com lado e linha ("hart rebotes menos 8,5 @1,87") → avaliação
+async function avaliarTexto(chat: number, text: string, origem = ''): Promise<Out | null> {
+  if (!sideLine(text) || !marketOf(text)) return null;
+  const r = lerTexto(text, await jogadores());
+  if (r.ambig?.length) return { text: `<b>Qual jogador?</b>`, kb: { inline_keyboard: [...r.ambig.map((p: any) => [BTN(`${p.name} (${p.team})`, `av:${p.id}|${text.replace(/\s+/g, ' ').slice(0, 40)}`)]), VOLTA] } };
+  if (!r.legs.length) return null;
+  return avaliar(chat, r.legs, r.odd, casaDe(text), origem);
+}
+// ---------- fila dos prints (OCR no GitHub Actions) ----------
+async function printNovo(chat: number, msg: any): Promise<Out> {
+  const cap = String(msg.caption ?? '');
+  if (cap) { const o = await avaliarTexto(chat, cap, '(pela legenda)'); if (o) return o; }
+  const f = msg.photo ? msg.photo.at(-1).file_id : msg.document?.mime_type?.startsWith('image/') ? msg.document.file_id : null;
+  if (!f) return { text: 'Mande o print como foto.', kb: { inline_keyboard: [VOLTA] } };
+  await setCfg(`UNDER_PRINT_${msg.message_id}_${chat}`, JSON.stringify({ chat, file: f, cap, at: Date.now() }));
+  return { text: `📸 <b>Print recebido.</b> Estou lendo a imagem; a análise (preço justo, EV, sequência e matchup) chega aqui em alguns minutos.\n\n<i>Com pressa? Digite a entrada: <code>hart rebotes menos 8,5 @1,87</code></i>` };
+}
+async function printFila() { return ((await sb("bot_config?key=like.UNDER_PRINT_*&select=key,value")) ?? []).map((r: any) => ({ id: r.key.slice(12), ...JSON.parse(r.value) })); }
+async function printOcr(id: string, texts: string[]) {
+  const row = (await sb(`bot_config?key=eq.UNDER_PRINT_${encodeURIComponent(id)}&select=value`))?.[0]; if (!row) return { ok: false, erro: 'não está na fila' };
+  const it = JSON.parse(row.value), players = await jogadores();
+  let best: any = { legs: [], odd: null }, tx = '';
+  for (const t of texts) { const r = lerTexto(`${t}\n${it.cap ?? ''}`, players); if (r.legs.length > best.legs.length || (r.legs.length === best.legs.length && r.odd && !best.odd)) { best = r; tx = t; } }
+  const casa = casaDe(texts.join(' ') + ' ' + (it.cap ?? ''));
+  const o = best.legs.length ? await avaliar(it.chat, best.legs, best.odd, casa, '(lida do print)')
+    : { text: `📸 Não consegui achar jogador, mercado e linha nesse print.${texts[0]?.trim() ? `\n\n<i>Li isto:</i>\n<code>${esc(texts[0].replace(/\s+\n/g, '\n').trim().slice(0, 400))}</code>` : ''}\n\nDigite a entrada que eu avalio: <code>hart rebotes menos 8,5 @1,87</code>`, kb: { inline_keyboard: [VOLTA] } };
+  await TG('sendMessage', { chat_id: it.chat, text: o.text, parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: o.kb });
+  await sb(`bot_config?key=eq.UNDER_PRINT_${encodeURIComponent(id)}`, { method: 'DELETE' });
+  return { ok: true, legs: best.legs.length, odd: best.odd, usado: tx.length };
+}
+
 async function route(text: string, chat = 0): Promise<Out> {
   if (text.startsWith('ap:')) return apostar(chat, text.slice(3));
   if (text.startsWith('ud:')) return desfazer(text.slice(3));
+  if (text.startsWith('pa:')) return apostarAv(chat, text.slice(3));
+  if (text.startsWith('av:')) { const [pid, ...r] = text.slice(3).split('|'); const t = r.join('|'), P = (await jogadores()).find(p => p.id === pid); const x = P && lerTexto(t, [P]); return x?.legs?.length ? avaliar(chat, x.legs, x.odd, casaDe(t)) : { text: 'Não consegui ler de novo. Digite com o nome completo.', kb: { inline_keyboard: [VOLTA] } }; }
   const [cmd0, ...args] = text.trim().split(/\s+/), cmd = cmd0.toLowerCase().replace(/@.*$/, '');
   if (cmd === '/hoje') return hoje();
   if (cmd === '/placar') return placar();
@@ -431,18 +628,34 @@ async function route(text: string, chat = 0): Promise<Out> {
   if (cmd === '/gabarito') { const d = args[0]?.match(/^(\d{1,2})\/(\d{1,2})$/); const g = await gabaritoTxt(d ? `${new Date().getFullYear()}-${d[2].padStart(2, '0')}-${d[1].padStart(2, '0')}` : undefined); return { text: g.text, kb: { inline_keyboard: [[BTN('📊 Placar', '/placar'), BTN('📋 Hoje', '/hoje')], [BTN('🏠 Menu', '/menu')]] } }; }
   if (cmd === '/como' || cmd === '/ajuda' || cmd === '/help') return { text: COMO, kb: { inline_keyboard: [VOLTA] } };
   if (cmd === '/noticias') return { text: '📰 O gatilho de notícia (titular volta ou sai) está em teste nos 16 dias de dados. Ligo só depois de te mostrar os números.', kb: { inline_keyboard: [VOLTA] } };
-  if (!cmd.startsWith('/')) { const o = await ajustarOdd(chat, text).catch(() => null); if (o) return o; }
+  if (cmd === '/avaliar') return (await avaliarTexto(chat, args.join(' '))) ?? { text: AV_USO, kb: { inline_keyboard: [VOLTA] } };
+  if (!cmd.startsWith('/')) { const o = (await oddAvaliacao(chat, text).catch(() => null)) ?? (await ajustarOdd(chat, text).catch(() => null)); if (o) return o; }
+  if (!cmd.startsWith('/')) { const o = await avaliarTexto(chat, text).catch(e => { console.error('avaliar', e); return null; }); if (o) return o; }
   if (!cmd.startsWith('/') && text.trim().length > 2) return seq(text.trim().split(/\s+/));
   return { text: MENU_TXT, kb: MENU };
 }
 
 Deno.serve(async req => {
   const url = new URL(req.url), c = await cfg();
+  if (url.searchParams.has('print')) {
+    if (!(await oidcOk(bearer(req), 'black-house-under')) && !autorizado(req, url, 'print', c.secret)) return new Response('não autorizado', { status: 401 });
+    const op = url.searchParams.get('print');
+    try {
+      if (op === 'list') return Response.json((await printFila()).map((x: any) => ({ id: x.id, at: x.at })));
+      if (op === 'img') {
+        const it = (await printFila()).find((x: any) => x.id === url.searchParams.get('id')); if (!it) return new Response('não está na fila', { status: 404 });
+        const f = await TG('getFile', { file_id: it.file }); if (!f?.result?.file_path) return new Response('arquivo sumiu', { status: 410 });
+        return new Response((await fetch(`https://api.telegram.org/file/bot${c.token}/${f.result.file_path}`)).body, { headers: { 'Content-Type': 'application/octet-stream' } });
+      }
+      if (op === 'ocr' && req.method === 'POST') { const b = await req.json(); return Response.json(await printOcr(String(b.id), Array.isArray(b.texts) ? b.texts.map(String) : [String(b.text ?? '')])); }
+    } catch (e) { console.error('print', e); return Response.json({ ok: false, erro: String(e) }, { status: 500 }); }
+    return new Response('?', { status: 400 });
+  }
   if (req.method === 'GET') {
     if (autorizado(req, url, 'setup', c.secret)) {
       const fn = 'https://brtexfomhlvltdsuezsi.supabase.co/functions/v1/under-bot';
       const a = await TG('setWebhook', { url: fn, secret_token: c.secret, allowed_updates: ['message', 'callback_query'], drop_pending_updates: true });
-      const b = await TG('setMyCommands', { commands: [{ command: 'hoje', description: 'Entradas e papel do dia' }, { command: 'amanha', description: 'Jogos das próximas 48 h com mercado aberto' }, { command: 'tentativas', description: 'Quentes pro under nas tentativas' }, { command: 'seq', description: 'Sequência do under: nome mercado linha' }, { command: 'banca', description: 'Minhas apostas, lucro em R$ e calendário' }, { command: 'gabarito', description: 'Resultado das entradas, uma a uma' }, { command: 'placar', description: 'Acumulado com ROI e CLV' }, { command: 'como', description: 'Como o bot decide' }] });
+      const b = await TG('setMyCommands', { commands: [{ command: 'hoje', description: 'Entradas e papel do dia' }, { command: 'amanha', description: 'Jogos das próximas 48 h com mercado aberto' }, { command: 'tentativas', description: 'Quentes pro under nas tentativas' }, { command: 'seq', description: 'Sequência do under: nome mercado linha' }, { command: 'avaliar', description: 'Diz se uma entrada tem valor (ou mande o print)' }, { command: 'banca', description: 'Minhas apostas, lucro em R$ e calendário' }, { command: 'gabarito', description: 'Resultado das entradas, uma a uma' }, { command: 'placar', description: 'Acumulado com ROI e CLV' }, { command: 'como', description: 'Como o bot decide' }] });
       const me = await TG('getMe', {});
       return Response.json({ webhook: a.ok, comandos: b.ok, bot: me.result?.username ?? null, erro: a.ok ? null : a.description });
     }
@@ -462,6 +675,7 @@ Deno.serve(async req => {
       if (cb) await TG('answerCallbackQuery', { callback_query_id: cb.id });
       return new Response('ok');
     }
+    if (!cb && (msg?.photo || msg?.document?.mime_type?.startsWith('image/'))) { const o = await printNovo(chat, msg); await TG('sendMessage', { chat_id: chat, text: o.text, parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: o.kb }); return new Response('ok'); }
     const text = cb ? String(cb.data ?? '') : String(msg?.text ?? '');
     if (cb) await TG('answerCallbackQuery', { callback_query_id: cb.id });
     if (!text) return new Response('ok');

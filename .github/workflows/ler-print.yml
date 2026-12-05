@@ -1,0 +1,28 @@
+# Black House Under (05/12): lê os prints que o dono manda no bot (OCR com tesseract) e devolve o texto para a avaliação.
+# Roda a cada 5 min, mas só instala o tesseract quando há print na fila. Chave: token OIDC da rodada, sem secret.
+name: Ler prints do Under
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: ler-print
+  cancel-in-progress: false
+jobs:
+  ler:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ler-print.mjs
+          sparse-checkout-cone-mode: false
+      - name: Ler os prints
+        run: |
+          if node scripts/ler-print.mjs --check; then
+            sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-por > /dev/null
+            node scripts/ler-print.mjs
+          fi
