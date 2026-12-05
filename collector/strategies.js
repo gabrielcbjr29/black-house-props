@@ -78,13 +78,13 @@ STRATEGIES.push({
 });
 
 // Foco (29/11, pedido do dono: voltar aos trilhos): sequência + matchup (a regra da Tendência) com EV positivo pelo
-// preço justo de fora (Kalshi na linha; sem ela, a Novig), na odd da 99play. O EV do Modelo BH não entra: na Tendência
+// preço justo de fora (Kalshi na linha; sem ela, as casas dos EUA com 2+ casas na linha, desde 05/12; senão a Novig), na odd da 99play. O EV do Modelo BH não entra: na Tendência
 // as entradas com EV+ pelo modelo fizeram −18,9% (47) e as com EV ≤ 0, +6,8% (75). Uma por jogador, ordem pelo EV justo.
 // mercados com preço justo de fora (Kalshi: pts, reb, ast, 3pm; Novig: pts, pra, reb+ast)
 export const FOCO = { evMin: 0, mk: ['PTS', 'REB', 'AST', '3PM', 'PRA', 'RA'] };
 STRATEGIES.push({
   id: 'foco', name: 'Foco', markets: FOCO.mk, max: 10, one: true,
-  descr: 'Sequência + matchup + EV positivo: a regra da Tendência (7+ nos últimos 10, 4+ nos últimos 5, 50%+ contra o adversário, defesa a favor, odd da 99play entre 1,60 e 2,30, 24+ min) e EV acima de zero pelo preço justo da Kalshi (ou da Novig) na odd da 99play. Uma por jogador, ordem pelo EV justo.',
+  descr: 'Sequência + matchup + EV positivo: a regra da Tendência (7+ nos últimos 10, 4+ nos últimos 5, 50%+ contra o adversário, defesa a favor, odd da 99play entre 1,60 e 2,30, 24+ min) e EV acima de zero pelo preço justo da Kalshi (sem ela, das casas dos EUA: FanDuel, DraftKings, Pinnacle e Novig, 2+ casas na linha; senão da Novig) na odd da 99play. Uma por jogador, ordem pelo EV justo.',
   test: r => !OFF_MK.has(r.m) && focoOK(r),
   sort: (a, b) => (b.ez - a.ez) || (rt(b.l10) - rt(a.l10)),
 });
@@ -94,7 +94,7 @@ STRATEGIES.push({
 // jogador (cada mercado conta), odd da 99play. A liquidação e o CLV são os de sempre; a planilha do Foco lê daqui.
 STRATEGIES.push({
   id: 'foco-fila', name: 'Foco · tudo (monitor)', markets: ['PTS', 'REB', 'AST', '3PM', 'PRA', 'PR', 'PA', 'RA', 'FGM', '2PM', '2PA', '3PA', 'FTM', 'FTA', 'STL', 'BLK', 'SB', 'TOV', 'PF'], max: 80, quiet: true,
-  descr: 'Monitor do Foco: toda linha com sequência + matchup (regra da Tendência) que aparece no Foco, com ou sem EV pelo preço justo (Kalshi/Novig). Só no papel, sem alerta, uma entrada por jogador e mercado, odd da 99play.',
+  descr: 'Monitor do Foco: toda linha com sequência + matchup (regra da Tendência) que aparece no Foco, com ou sem EV pelo preço justo (Kalshi/EUA/Novig). Só no papel, sem alerta, uma entrada por jogador e mercado, odd da 99play.',
   test: r => !!r.tr,
   sort: (a, b) => ((b.fc ? 1 : 0) - (a.fc ? 1 : 0)) || ((b.ez ?? -9) - (a.ez ?? -9)) || (rt(b.l10) - rt(a.l10)),
 });

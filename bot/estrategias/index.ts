@@ -76,7 +76,7 @@ function fullAlert(x: any, r: any) {
   L.push(`${over ? '⬆️ <b>Mais de ' : '⬇️ <b>Menos de '}${n1(line)}</b> ${MKF[x.mk] ?? x.mk}`);
   const gk = x.strategy_id === 'golazo-kalshi';
   if (gk) L.push(`📵 <i>Sem coleta da 99play hoje: odd da Golazo comparada com o preço justo de fora</i>`);
-  L.push(`💵 <code>@${n2(odd)}</code> ${x.odd_src === 'Golazo' ? 'Golazo' : '99play'}${gk ? ` · 💎 EV justo <b>${pct(edge ?? 0)}</b> <i>(Kalshi/Novig ${Math.round(+x.p * 100)}%)</i>` : x.strategy_id === 'foco' ? ` · 💎 EV justo <b>${pct(edge ?? 0)}</b> <i>(Kalshi/Novig ${Math.round(+x.p * 100)}%)</i>` : x.strategy_id === 'tendencia' ? ` · <i>sinal da sequência, não do modelo</i>` : edge == null ? '' : ` · EV <b>${pct(edge)}</b>${edge >= .1 ? ' 🔥' : ''}`}`);
+  L.push(`💵 <code>@${n2(odd)}</code> ${x.odd_src === 'Golazo' ? 'Golazo' : '99play'}${gk ? ` · 💎 EV justo <b>${pct(edge ?? 0)}</b> <i>(Kalshi/Novig ${Math.round(+x.p * 100)}%)</i>` : x.strategy_id === 'foco' ? ` · 💎 EV justo <b>${pct(edge ?? 0)}</b> <i>(Kalshi/EUA/Novig ${Math.round(+x.p * 100)}%)</i>` : x.strategy_id === 'tendencia' ? ` · <i>sinal da sequência, não do modelo</i>` : edge == null ? '' : ` · EV <b>${pct(edge)}</b>${edge >= .1 ? ' 🔥' : ''}`}`);
   const age9 = x.t9 ? (Date.now() - Date.parse(x.t9)) / 36e5 : 0;
   if (age9 >= 2) L.push(`⏱️ <b>Odd lida às ${hourBR(x.t9)}</b> (há ${Math.floor(age9)}h): sem confirmação recente na 99play, <b>confira a linha e a odd antes</b>`);
   if (r) {

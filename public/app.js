@@ -87,14 +87,14 @@ async function load() {
   fetch('data/prev.json').then(r => r.ok ? r.json() : null).catch(() => null).then(pv => { if (pv?.p && SLATE) { SLATE.prev = pv; rebuild(); route(); } });
   // aba Jogador (23/11): quem ganha com os desfalques de hoje (collector/jogador.js), mostrado nos cards de jogo
   getJSON('data/jogador/fora.json').then(f => { if (f?.times) { FORA = f.times; if (state.view === 'jogos') renderGames(); } });
-  // 🎯 Foco (29/11): sequência + matchup + EV positivo pelo preço justo (Kalshi/Novig), calculado na coleta
+  // 🎯 Foco (29/11): sequência + matchup + EV positivo pelo preço justo (Kalshi/EUA/Novig), calculado na coleta
   getJSON('data/golazo.json').then(g => { if (g?.lines && g.date === SLATE?.meta?.date) { GZ = new Map(); for (const l of g.lines) { const k = gzKey(l.name) + '|' + l.mk; (GZ.get(k) || GZ.set(k, []).get(k)).push(l); } if (state.view === 'props') renderProps(); } });
   getJSON('data/foco.json').then(f => { if (f?.list && f.date === SLATE?.meta?.date) { FOCO = new Map(f.list.map(x => [`${x.id}|${x.m}|${x.s === 'o' ? 'over' : 'under'}`, x])); try { renderFigura(); } catch { } if (state.view === 'props') renderProps(); } });
 }
 let FORA = {};
 let FOCO = new Map(); // chave pid|mercado|lado → { pz, zs, ez, fc }
 const focoOf = (pr, s) => FOCO.get(`${pr.p.id}|${pr.mk}|${s.side}`);
-const ZSLB = { K: 'Kalshi', N: 'Novig', G: 'Golazo' };
+const ZSLB = { K: 'Kalshi', E: 'casas dos EUA', N: 'Novig', G: 'Golazo' };
 // Golazo (29/11): melhor odd da exchange na mesma linha e lado (data/golazo.json)
 let GZ = new Map();
 const gzKey = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
@@ -379,7 +379,7 @@ function card({ pr, e, s }) {
 /* visão Lista: uma linha por entrada, com o acerto do recorte em destaque e o minigráfico dos últimos 10 */
 function listRow({ pr, e, s }) {
   const p = pr.p, h = s.hits[F.sample] || s.hits.L10, r = h?.[1] ? h[0] / h[1] : null;
-  // Foco: o EV mostrado é o do preço justo (Kalshi/Novig), não o do modelo
+  // Foco: o EV mostrado é o do preço justo (Kalshi/EUA/Novig), não o do modelo
   const fz = focoOf(pr, s), fc = !!fz?.fc, evx = fc ? fz.ez : s.ev, evLb = fc ? `🎯 EV justo ${sgnPct(fz.ez)}` : `EV ${sgnPct(s.ev)}`;
   return `<button class="lrow ${s.side}${evx > 0 ? ' value' : ''}" data-open="${pr.id}" data-side="${s.side}" style="--tc:${teamCol(p.team)}">
     ${jer(p)}<span class="lr-name"><b>${esc(p.name)}</b><small>${matchLabel(pr)} · ${brTime(pr.game.timeUTC)}${p.status !== 'ok' ? ' · <span class="bad">' + (p.status === 'questionable' ? 'dúvida' : esc(p.status)) + '</span>' : ''}</small></span>

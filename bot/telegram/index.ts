@@ -1287,8 +1287,8 @@ const hora = (r: Row) => { const u = GUTC.get(r.g); return u ? `<tg-time unix="$
 // acerto por nível da defesa adversária nesta temporada (29/11, ideia da Propedia): fracas = as 10 que mais cedem,
 // fortes = as 10 que menos cedem, parecidas = até 4 posições da defesa de hoje
 const dnTxt = (r: Row) => r.dn ? `\n🧱 Contra defesas: fracas ${hitTxt(r.dn[0])} · <u>parecidas com a de hoje</u> ${hitTxt(r.dn[1])} · fortes ${hitTxt(r.dn[2])}` : '';
-// Foco (29/11): EV pelo preço justo (Kalshi ou Novig) na odd da 99play
-const ZS: Record<string, string> = { K: 'Kalshi', N: 'Novig', G: 'Golazo' };
+// Foco (29/11): EV pelo preço justo (Kalshi, senão casas dos EUA desde 05/12, senão Novig) na odd da 99play
+const ZS: Record<string, string> = { K: 'Kalshi', E: '🇺🇸 casas dos EUA', N: 'Novig', G: 'Golazo' };
 const ezTxt = (r: Row) => r.ez == null ? '' : `\n💎 EV justo <b>${r.ez >= 0 ? '+' : ''}${(r.ez * 100).toFixed(1).replace('.', ',')}%</b> · ${ZS[r.zs ?? ''] ?? 'bolsa'} ${pc(r.pz!)} na odd da 99play${r.o9 ? ` <code>@${n2(r.o9)}</code>` : ''}`
   + (r.og && r.o9 && r.og > r.o9 ? `\n🟢 Golazo paga mais: <code>@${n2(r.og)}</code>${r.gq ? ` (até ${r.gq} disponíveis)` : ''}${r.pz ? ` · EV ${r.pz * r.og - 1 >= 0 ? '+' : ''}${((r.pz * r.og - 1) * 100).toFixed(1).replace('.', ',')}%` : ''}` : '');
 // 04/12 (pedido do dono): preço justo das casas dos EUA (FanDuel, DraftKings, Pinnacle, Novig; The Odds API paga) na odd da 99play
@@ -1418,7 +1418,7 @@ const HELP = `<b>📖 COMANDOS</b>
 <b>Melhores do dia</b>
 /ev · 🇺🇸 EV da 99play pelas casas dos EUA (FanDuel, DraftKings, Pinnacle, Novig) · /ev 7 (só 7%+)
 /golazo · 🟢 Golazo × 99play: valor na 99play pelo preço da Golazo · /golazo mais (a Golazo paga mais)
-/foco · 🎯 o foco: sequência + matchup + EV positivo pelo preço justo (Kalshi/Novig) · /foco fila
+/foco · 🎯 o foco: sequência + matchup + EV positivo pelo preço justo (Kalshi/EUA/Novig) · /foco fila
 /top · /top 20 · todos os mercados
 /valor · odd de casa com EV de 3% a 15%
 /seguras · chance de 65% ou mais
@@ -1555,7 +1555,7 @@ async function answer(text: string, chatId: number, page = 1): Promise<Out> {
   if (cmd === 'valor') return list(d, d.rows.filter(r => r.d && !r.k && r.e != null && r.e >= .03 && r.e <= .15 && inRange(r)).sort((a, b) => (b.e! - a.e!)), '💰 VALOR COM ODD DE CASA', clampN(rest[0]), raw, page, true, '⏳ As odds das casas entram perto de cada jogo (até 2h30 antes). Tente mais perto do primeiro jogo ou veja o Top do dia.', RANGE_TXT);
   if (cmd === 'seguras') return list(d, d.rows.filter(r => r.p >= .65 && r.p <= .92 && r.st === 'ok' && inRange(r) && (r.gr === 'A+' || r.gr === 'A') && r.m !== 'PF').sort((a, b) => (+!!b.d - +!!a.d) || b.p - a.p), '🛡️ MAIS SEGURAS (CHANCE ≥ 65%)', clampN(rest[0]), raw, page, true, '', RANGE_TXT);
   // 🎯 Foco (29/11, pedido do dono: "voltar aos trilhos"): sequência + matchup (regra da Tendência) + EV positivo pelo
-  // preço justo de fora (Kalshi, senão Novig) na odd da 99play. "fila" = sequência + matchup sem preço justo para medir.
+  // preço justo de fora (Kalshi, senão casas dos EUA, senão Novig) na odd da 99play. "fila" = sequência + matchup sem preço justo para medir.
   if (cmd === 'foco') {
     const A = allRows(d), tr = A.filter(r => r.tr), fila = (rest[0] ?? '').toLowerCase() === 'fila';
     const foco = tr.filter(r => r.fc).sort((a, b) => (b.ez! - a.ez!));
@@ -1568,7 +1568,7 @@ async function answer(text: string, chatId: number, page = 1): Promise<Out> {
         tr.length ? 'Tem gente com sequência e matchup bons, mas nenhum com EV positivo pelo preço justo agora. Veja a fila.' : 'Ninguém com sequência e matchup bons agora (as linhas da 99play entram ao longo do dia).', nota);
     (o.kb as any)?.inline_keyboard?.splice(Math.max(0, ((o.kb as any).inline_keyboard.length ?? 1) - 1), 0,
       fila ? [BTN('🎯 Voltar ao Foco', '/foco')] : [BTN(`👀 Na fila, sem preço justo (${semPreco.length})`, '/foco fila'), BTN('🧪 Placar do Foco', '/estrategias foco')]);
-    if (!fila) o.text = o.text.replace(FOOT, `<i>🎯 Foco = 7+ nos últimos 10 e 4+ nos últimos 5, 50%+ contra o adversário, defesa a favor, odd 99play 1,60–2,30, 24+ min e <b>EV positivo pelo preço justo</b> (Kalshi ou Novig). O EV do Modelo BH não entra: na Tendência ele errou o lado (EV+ do modelo −18,9% em 47; EV ≤ 0, +6,8% em 75).</i>\n` + FOOT);
+    if (!fila) o.text = o.text.replace(FOOT, `<i>🎯 Foco = 7+ nos últimos 10 e 4+ nos últimos 5, 50%+ contra o adversário, defesa a favor, odd 99play 1,60–2,30, 24+ min e <b>EV positivo pelo preço justo</b> (Kalshi; sem ela, as casas dos EUA com 2+ casas na linha; senão a Novig). O EV do Modelo BH não entra: na Tendência ele errou o lado (EV+ do modelo −18,9% em 47; EV ≤ 0, +6,8% em 75).</i>\n` + FOOT);
     return o;
   }
   // 🟢 Golazo × 99play (29/11): a mesma linha nas duas casas. "valor" = a 99play paga acima do preço justo da Golazo
@@ -1609,7 +1609,7 @@ async function answer(text: string, chatId: number, page = 1): Promise<Out> {
     const txt = `<b>🇺🇸 EV PELAS CASAS DOS EUA</b>\n<i>${E.length} lados com EV de 3%+ hoje · 3–5%: ${fx[0]} · 5–7%: ${fx[1]} · 7–10%: ${fx[2]} · 10%+: ${fx[3]}${d.eug ? ` · preço de ${hourBR(d.eug)}` : ''}</i>\n\n`
       + (L.length ? L.slice(0, 15).map(ln).join('\n\n') : `Nenhuma linha da 99play com EV de ${Math.round(lim * 100)}%+ pelas casas dos EUA agora.`)
       + (cob ? `\n\n📶 <b>Cobertura</b> (linhas da 99play com a mesma linha em 2+ casas): ${cob}` : '')
-      + `\n\n<i>Chance justa = média sem margem de FanDuel, DraftKings, Pinnacle e Novig na MESMA linha da 99play (mínimo 2 casas). Perto do jogo o preço é de 10 em 10 min; antes, das fotos da coleta. Só informação: o Foco segue Kalshi → Novig até medirmos. EV acima de 15% costuma ser linha velha: confira antes.</i>` + FOOT;
+      + `\n\n<i>Chance justa = média sem margem de FanDuel, DraftKings, Pinnacle e Novig na MESMA linha da 99play (mínimo 2 casas). Perto do jogo o preço é de 10 em 10 min; antes, das fotos da coleta. Desde 05/12 é o 2º juiz do Foco (Kalshi → EUA → Novig). EV acima de 15% costuma ser linha velha: confira antes.</i>` + FOOT;
     return { text: fitHTML(txt), kb: { inline_keyboard: [[BTN('EV 3%+', '/ev'), BTN('EV 5%+', '/ev 5'), BTN('EV 7%+', '/ev 7')], HOME] } };
   }
   if (cmd === 'tentativas') {
