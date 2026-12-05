@@ -31,36 +31,40 @@ const norm = (s: string) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g,
 const r3 = (x: number) => Math.round(x * 1e3) / 1e3;
 const etDate = (iso: string) => new Date(Date.parse(iso) - 5 * 36e5).toISOString().slice(0, 10);
 
-// foto compacta de um jogo: { livro: { "nome|MK": [linha, over, under] } }
+// foto compacta de um jogo: { livro: { "nome|MK": [[linha, over, under], ...] } } (todas as linhas: a Novig e outras
+// mandam alternativas; a chance justa usa a linha igual à da 99play e o "movimento de linha" usa a principal)
+type Ent = [number, number | null, number | null];
 function compact(ev: any) {
-  const b: Record<string, Record<string, [number, number | null, number | null]>> = {};
+  const b: Record<string, Record<string, Ent[]>> = {};
   for (const bk of ev?.bookmakers ?? []) {
-    const m: Record<string, [number, number | null, number | null]> = {};
+    const m: Record<string, Ent[]> = {};
     for (const mk of bk.markets ?? []) {
       const M = MKT[mk.key]; if (!M) continue;
       for (const o of mk.outcomes ?? []) {
-        const k = norm(o.description) + '|' + M;
-        const cur = m[k] ?? [o.point, null, null];
-        if (cur[0] !== o.point) continue; // uma linha por casa (a principal)
-        if (o.name === 'Over') cur[1] = o.price; else if (o.name === 'Under') cur[2] = o.price;
-        m[k] = cur;
+        const k = norm(o.description) + '|' + M, arr = m[k] ??= [];
+        let e = arr.find(x => x[0] === o.point); if (!e) arr.push(e = [o.point, null, null]);
+        if (o.name === 'Over') e[1] = o.price; else if (o.name === 'Under') e[2] = o.price;
       }
     }
     b[bk.key] = m;
   }
   return b;
 }
-// chance do OVER sem margem, numa casa, se a casa tem a linha L
-const pOver = (v: [number, number | null, number | null] | undefined, L: number) => v && v[0] === L && v[1] && v[2] ? (1 / v[1]) / (1 / v[1] + 1 / v[2]) : null;
+const list = (v: any): Ent[] => !v ? [] : Array.isArray(v[0]) ? v : [v]; // fotos antigas: uma linha só
+const at = (v: any, L: number) => list(v).find(e => e[0] === L);
+const main = (v: any) => list(v).filter(e => e[1] && e[2]).sort((a, b) => Math.abs(1 / a[1]! - 1 / a[2]!) - Math.abs(1 / b[1]! - 1 / b[2]!))[0];
+// chance do OVER sem margem numa linha
+const pOver = (e: Ent | undefined) => e && e[1] && e[2] ? (1 / e[1]) / (1 / e[1] + 1 / e[2]) : null;
 
 function score(side: 'o' | 'u', L: number, k: string, open: any, now: any) {
-  // dP = quanto a chance justa do NOSSO lado andou desde a 1ª foto (casas com a linha nas duas); a favor = casas que subiram
-  // a nossa chance 1pt+ ou mexeram a linha para o nosso lado; contra = o inverso
+  // dP = quanto a chance justa do NOSSO lado andou desde a 1ª foto, na linha da 99play (casas com essa linha nas duas);
+  // a favor = casas que subiram a nossa chance 1pt+ ou mexeram a linha principal para o nosso lado; contra = o inverso
   let fav = 0, con = 0; const d: number[] = [];
   for (const b of BOOKS) {
-    const a = open?.[b]?.[k], z = now?.[b]?.[k]; if (!a || !z) continue;
-    if (a[0] !== z[0]) { const ok = side === 'u' ? z[0] < a[0] : z[0] > a[0]; ok ? fav++ : con++; continue; }
-    const pa = pOver(a, a[0]), pz = pOver(z, z[0]); if (pa == null || pz == null) continue;
+    const A = open?.[b]?.[k], Z = now?.[b]?.[k]; if (!A || !Z) continue;
+    const ma = main(A), mz = main(Z);
+    if (ma && mz && ma[0] !== mz[0]) { (side === 'u' ? mz[0] < ma[0] : mz[0] > ma[0]) ? fav++ : con++; continue; }
+    const pa = pOver(at(A, L)), pz = pOver(at(Z, L)); if (pa == null || pz == null) continue;
     const dd = side === 'o' ? pz - pa : pa - pz; d.push(dd);
     if (dd >= .01) fav++; else if (dd <= -.01) con++;
   }
@@ -98,7 +102,7 @@ async function run() {
       for (const x of doJogo) {
         const [pid, nome, time, adv, jogo, tipUtc, mk, L, oO, oU, lido, st] = x;
         const k = norm(nome) + '|' + mk;
-        const ps = BOOKS.map(b => pOver(data[b]?.[k], L)).filter((p): p is number => p != null);
+        const ps = BOOKS.map(b => pOver(at(data[b]?.[k], L))).filter((p): p is number => p != null);
         if (ps.length < CFG.minBooks) continue;
         const pO = ps.reduce((s, p) => s + p, 0) / ps.length;
         for (const side of ['o', 'u'] as const) {
@@ -116,7 +120,7 @@ async function run() {
           await sb('ev_picks?on_conflict=date,pid,mk,side', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates' }, body: JSON.stringify({
             date: day, event_id: e.id, pid, name: nome, team: time, opp: adv, game: jogo, tip_utc: tipUtc, mk, side, verdict, score: g.sc, score_now: g.sc,
             open_line: L, open_odd: odd, odd99_at: lido, p_fair: r3(p), ev: r3(ev), n_books: ps.length, move: { dP: g.dP, fav: g.fav, con: g.con },
-            books: Object.fromEntries(BOOKS.filter(b => data[b]?.[k]).map(b => [b, data[b][k]])), stake: stake || null,
+            books: Object.fromEntries(BOOKS.filter(b => data[b]?.[k]).map(b => [b, at(data[b][k], L) ?? main(data[b][k]) ?? null])), stake: stake || null,
             line: L, odd, p_close: r3(p) }) });
           out.novas++;
         }
