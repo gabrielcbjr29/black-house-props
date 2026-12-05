@@ -65,10 +65,12 @@ export function build({ slate, kalshi, novig, seq, bot, eua = null, prox = null,
   // jogos de amanhã e depois (04/12, pedido do dono): linhas da 99play que já abriram (c99prox.json, da coleta), com o
   // preço das casas dos EUA (o radar lê esses jogos de 2 em 2 h). Nunca ENTRAR antes do dia: EV 7%+ = NA MIRA; o resto, papel.
   const byName = new Map(); for (const x of seq?.p ?? []) (byName.get(nk(x[1])) ?? byName.set(nk(x[1]), []).get(nk(x[1]))).push(x);
-  const px = [];
+  const px = [], pj = new Set(); let pAb = 0, pPr = 0;
   for (const [player, team, home, away, start, mk, L, oO, oU] of prox?.l ?? []) {
     if (!MKS.includes(mk) || !(oU > 1)) continue;
+    pAb++; pj.add(`${away}@${home}|${start}`);
     const eu = euaAt(eua, player, mk, L, 'u'); if (!eu) continue;
+    pPr++;
     const cand = byName.get(nk(player)) ?? [], p = cand.find(x => x[2] === team) ?? (cand.length === 1 ? cand[0] : null);
     const opp = team === home ? away : home, mins = Math.round((Date.parse(start) - now) / 6e4), ev = r3(eu.p * oU - 1);
     if (ev < 0) continue;
@@ -79,7 +81,7 @@ export function build({ slate, kalshi, novig, seq, bot, eua = null, prox = null,
   px.sort((a, b) => ord[a.st] - ord[b.st] || b.ev - a.ev);
   const games = (slate?.games ?? []).map(g => ({ id: g.id, a: g.away, h: g.home, utc: g.timeUTC }));
   return { v: 2, gen: new Date(now).toISOString(), date: S.date, cfg, kalshi: !!kalshi?.list?.length, eua: !!eua?.l, lidas: S.lidas, games, list, l9, prox: px.slice(0, 60),
-    n: { entrar: list.filter(x => x.st === 'entrar').length, mira: list.filter(x => x.st === 'mira').length, papel: list.filter(x => x.st === 'papel').length, prox: px.length, proxMira: px.filter(x => x.st === 'mira').length } };
+    n: { entrar: list.filter(x => x.st === 'entrar').length, mira: list.filter(x => x.st === 'mira').length, papel: list.filter(x => x.st === 'papel').length, prox: px.length, proxMira: px.filter(x => x.st === 'mira').length, proxAbertas: pAb, proxComPreco: pPr, proxJogos: [...pj].map(x => { const [g, t] = x.split('|'); return { g, t }; }).sort((a, b) => a.t.localeCompare(b.t)) } };
 }
 
 // Gabarito automático (04/12, pedido do dono): manda a lista para a função under-bot, que grava as entradas (ENTRAR e

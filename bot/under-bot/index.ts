@@ -97,7 +97,9 @@ async function amanha(): Promise<Out> {
   const px = U?.prox ?? [];
   const dia = (iso: string) => { const d = new Date(Date.parse(iso) - 3 * 36e5).toISOString(); return d.slice(8, 10) + '/' + d.slice(5, 7); };
   let t = `<b>📅 BLACK HOUSE UNDER · PRÓXIMOS DIAS</b>\n<i>linhas da 99play que já abriram para os jogos das próximas 48 h · preço das casas dos EUA</i>\n`;
-  if (!px.length) t += '\nA 99play ainda não abriu (ou as casas dos EUA ainda não têm) os mercados dos próximos jogos. As linhas costumam sair na véspera ou na manhã do jogo.';
+  const N = U?.n ?? {};
+  if (N.proxAbertas) t += `\n${(N.proxJogos ?? []).map((j: any) => `🏀 ${j.g.replace('@', ' @ ')} · ${dia(j.t)} ${hora(j.t)}`).join('\n')}\n<i>${N.proxAbertas} unders da 99play já abertos · ${N.proxComPreco} com a mesma linha nas casas dos EUA · ${px.length} com EV positivo</i>\n`;
+  if (!px.length) t += N.proxAbertas ? `\nNenhum under dos próximos jogos paga acima do preço justo agora: a 99play abriu com a margem cheia. Confiro de novo a cada coleta.` : '\nA 99play ainda não abriu os mercados dos próximos jogos. As linhas costumam sair na véspera ou na manhã do jogo.';
   const mira = px.filter((x: any) => x.st === 'mira'), pap = px.filter((x: any) => x.st === 'papel');
   for (const x of mira.slice(0, 8)) t += `\n📅 <b>${dia(x.tip)}</b> · ` + card(x).replace(/^🟡 <b>NA MIRA<\/b>[^\n]*\n/, '🟡 <b>NA MIRA</b>\n') + '\n';
   if (pap.length) { t += `\n<b>⚪ Papel</b>\n`; for (const x of pap.slice(0, 10)) t += `• ${dia(x.tip)} · ${esc(x.n)} · ${NOME[x.mk] ?? x.mk} −${n1(x.l)} @ ${n2(x.odd)} · EV ${pc(x.ev, true)}${x.trava ? ` · <i>${esc(x.trava)}</i>` : ''}\n`; }
