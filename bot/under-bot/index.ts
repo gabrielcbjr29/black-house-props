@@ -192,7 +192,8 @@ async function gabaritoAuto() {
     const flag = 'UNDER_GAB_' + date;
     if ((await sb(`bot_config?key=eq.${flag}&select=key`))?.length) continue;
     const { text } = await gabaritoTxt(date);
-    for (const chat of c.allowed) await TG('sendMessage', { chat_id: chat, text, parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: { inline_keyboard: [[BTN('📊 Placar', '/placar'), BTN('📋 Hoje', '/hoje')]] } });
+    const quiet = +new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hourCycle: 'h23' }).format(new Date()) < 8; // 0h–8h: chega sem som
+    for (const chat of c.allowed) await TG('sendMessage', { chat_id: chat, text, parse_mode: 'HTML', disable_web_page_preview: true, disable_notification: quiet, reply_markup: { inline_keyboard: [[BTN('📊 Placar', '/placar'), BTN('📋 Hoje', '/hoje')]] } });
     await sb('bot_config?on_conflict=key', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ key: flag, value: 'enviado', updated_at: new Date().toISOString() }) });
     out.push(date);
   }
