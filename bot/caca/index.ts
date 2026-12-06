@@ -151,12 +151,17 @@ async function linha(nome: string, mk: string, L: number, s: string) {
   const KAL = K?.date ? kalDe(K) : {};
   const F = fontesDe(tick?.data ?? {}, k, KAL[k], P[k]);
   const lado = (j: any) => j && { ...j, p: s === 'o' ? Math.round((1 - j.p) * 1000) / 1000 : j.p, fontes: j.fontes.map((f: any) => ({ ...f, p: s === 'o' ? Math.round((1 - f.p) * 1000) / 1000 : f.p })) };
-  const J = justoAt(F, L, mk);
+  const J: any = justoAt(F, L, mk), ancora = F.main != null ? justoAt(F, F.main, mk) : null;
+  // fora da principal quase só a escada da Kalshi/Polymarket tem preço: vale sozinha se, na linha principal, ela
+  // concorda com as casas dos EUA (até 4 pt) — aí a escada dela está calibrada
+  if (J && J.votos < 2 && ancora && ancora.votos >= 2 && ancora.desv <= .04 && ancora.fontes.some((f: any) => f.f === 'EUA')
+    && J.fontes.every((f: any) => ancora.fontes.some((a: any) => a.f === f.f))) J.firme = true;
+  if (J && J.votos >= 2 && J.desv <= CACA.desvMax) J.firme = true;
   // piso: under numa linha acima da principal (ou over numa linha abaixo) é mais provável que na principal
-  const pisoOk = F.main != null && (s === 'u' ? L > F.main : L < F.main);
-  const piso = !J && pisoOk ? justoAt(F, F.main, mk) : null;
+  const pisoOk = F.main != null && L !== F.main && (s === 'u' ? L > F.main : L < F.main);
+  const piso = !J?.firme && pisoOk && ancora && ancora.votos >= 2 ? ancora : null;
   const base = F.main ?? L, tabela: any[] = [];
-  for (let x = base - 2; x <= base + 3; x++) { const j = justoAt(F, x, mk); if (j && j.desv <= CACA.desvMax) tabela.push([x, lado(j).p, j.votos]); }
+  for (let x = base - 2; x <= base + 3; x++) { const j = justoAt(F, x, mk); if (j && j.desv <= CACA.desvMax && (j.votos >= 2 || J?.firme || x === L)) tabela.push([x, lado(j).p, j.votos]); }
   return { ok: true, k, main: F.main, L, s, J: lado(J), piso: piso ? { L: F.main, ...lado(piso) } : null, tabela,
     jogo: jogo ? `${jogo.away} @ ${jogo.home}` : null, tip: jogo?.commence ?? null, foto: tick?.ts ?? null, poly: (P[k] ?? []).length, kalshi: (KAL[k] ?? []).length };
 }

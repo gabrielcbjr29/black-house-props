@@ -438,7 +438,7 @@ async function ajustarCaca(id: number, odd: number, casa0?: string, L0?: number)
   const L = L0 ?? (row.bet.line != null ? +row.bet.line : +row.line);
   // linha diferente da do aviso: preço justo ao vivo nessa linha (ou o piso pela principal)
   let p = +row.p_open, fonte = 'pelo preço justo do aviso';
-  if (L !== +row.line) { const c = await cacaLinha(row.name, row.mk, L, 'u'); const j = c?.J?.votos >= 2 ? c.J : c?.piso; if (j) { p = j.p; fonte = c.J?.votos >= 2 ? 'pelo preço justo ao vivo nessa linha' : `pelo piso (linha ${n1(c.piso.L)})`; } else fonte = 'sem preço nessa linha: conta pela linha do aviso'; }
+  if (L !== +row.line) { const c = await cacaLinha(row.name, row.mk, L, 'u'); const j = c?.J?.firme ? c.J : c?.piso; if (j) { p = j.p; fonte = c.J?.firme ? 'pelo preço justo ao vivo nessa linha' : `pelo piso (linha ${n1(c.piso.L)})`; } else fonte = 'sem preço nessa linha: conta pela linha do aviso'; }
   await sb(`caca_picks?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ bet: { ...row.bet, odd, casa, ...(L !== +row.line ? { line: L } : { line: null }) }, updated_at: new Date().toISOString() }) });
   const ev = p * odd - 1, om = 1 / p, un = await unidade();
   return { text: `✏️ <b>${esc(row.name)}</b> · menos de ${n1(L)} ${NOME[row.mk] ?? row.mk} <code>@${n2(odd)}</code> na <b>${esc(casa)}</b> · ${n1(row.bet.u)}u = ${brl(row.bet.u * un)}\n${odd >= om ? `✅ Acima da mínima (${n2(om)}): EV ${ev >= 0 ? '+' : ''}${n1(ev * 100)}% ${fonte}.` : `⚠️ Abaixo da mínima (${n2(om)}): EV ${n1(ev * 100)}% ${fonte}.`}`,
@@ -462,7 +462,7 @@ async function linhaCaca(chat: number, id: number, L: number, odd: number | null
   if (!row) return { text: 'Não achei essa entrada do Caça-odd.', kb: { inline_keyboard: [VOLTA] } };
   if (!Number.isFinite(L)) L = +row.line;
   const c = await cacaLinha(row.name, row.mk, L, 'u');
-  const direto = c?.J && c.J.votos >= 2 && c.J.desv <= .07, j = direto ? c.J : c?.piso;
+  const direto = !!c?.J?.firme, j = direto ? c.J : c?.piso;
   let t = `📏 <b>${esc(row.name)}</b>${row.team ? ` (${row.team})` : ''} · ${NOME[row.mk] ?? row.mk} <b>menos de ${n1(L)}</b>${casa ? ` · ${esc(casa)}` : ''}\n<blockquote>`;
   if (!j) {
     t += `Sem preço justo firme nessa linha agora${c?.main != null ? ` (linha principal nos EUA: ${n1(c.main)})` : ''}.`;
@@ -471,7 +471,7 @@ async function linhaCaca(chat: number, id: number, L: number, odd: number | null
   } else {
     const om = 1 / j.p, oa = 1.05 / j.p, ev = odd ? j.p * odd - 1 : null;
     t += `${'▰'.repeat(Math.round(j.p * 10))}${'▱'.repeat(10 - Math.round(j.p * 10))} chance justa do under <b>${pc(j.p)}</b>${direto ? '' : ` <i>(piso: under do ${n1(c.piso.L)}; no ${n1(L)} é ainda maior)</i>`}\n🎯 Odd mínima <b>${n2(om)}</b> · alvo (EV 5%) <b>${n2(oa)}</b>`;
-    t += `\n🧮 ${j.fontes.map((f: any) => `${f.f === 'EUA' ? '🇺🇸 EUA' : f.f} ${pc(f.p)}${f.n ? ` (${f.n})` : ''}`).join(' · ')}`;
+    t += `\n🧮 ${j.fontes.map((f: any) => `${f.f === 'EUA' ? '🇺🇸 EUA' : f.f} ${pc(f.p)}${f.n ? ` (${f.n})` : ''}`).join(' · ')}${direto && c.J.votos < 2 ? ` <i>(escada calibrada: na principal ${n1(c.main)} ela bate com os EUA)</i>` : ''}`;
     if (c.tabela?.length) t += `\n↕️ ${c.tabela.map((x: any[]) => `${n1(x[0])}: ${n2(1 / x[1])}`).join(' · ')}`;
     if (ev != null) t += `\n\n${ev >= .05 ? '✅ <b>Vale</b>' : ev >= 0 ? '🟡 <b>Vale, mas no limite</b>' : '❌ <b>Não vale</b>'}: <code>@${n2(odd!)}</code> dá EV ${ev >= 0 ? '+' : ''}${n1(ev * 100)}%${direto ? '' : ' (no mínimo)'}`;
     t += '</blockquote>';
@@ -606,8 +606,8 @@ async function precoJusto(leg: any) {
   // que acha preço também fora da linha principal; sem preço direto numa linha acima, usa o piso pela principal
   const CL = await cacaLinha(leg.name, leg.mk, L, s).catch(() => null);
   const fz = (j: any) => j.fontes.map((f: any) => `${f.f === 'EUA' ? '🇺🇸 EUA' : f.f} ${pc(f.p)}${f.n ? ` (${f.n})` : ''}`).join(' · ');
-  if (CL?.J && CL.J.votos >= 2 && CL.J.desv <= .07) { pf = CL.J.p; fonte = `🛒 Ao vivo <b>${pc(pf!)}</b> · ${fz(CL.J)}`; }
-  else if (!eu && pk == null && CL?.piso && CL.piso.votos >= 2) { pf = CL.piso.p; fonte = `🛒 Piso <b>${pc(pf!)}</b> pela linha ${n1(CL.piso.L)} (na ${n1(L)} é ainda mais provável) · ${fz(CL.piso)}`; }
+  if (CL?.J?.firme) { pf = CL.J.p; fonte = `🛒 Ao vivo <b>${pc(pf!)}</b> · ${fz(CL.J)}`; }
+  else if (!eu && pk == null && CL?.piso) { pf = CL.piso.p; fonte = `🛒 Piso <b>${pc(pf!)}</b> pela linha ${n1(CL.piso.L)} (na ${n1(L)} é ainda mais provável) · ${fz(CL.piso)}`; }
   else if (eu) { pf = eu.p; fonte = `🇺🇸 Casas dos EUA <b>${pc(eu.p)}</b> (${eu.n})${pk != null ? ` · Kalshi ${pc(pk)}` : ''}`; }
   else if (pk != null) { pf = pk; fonte = `📊 Kalshi <b>${pc(pk)}</b>`; }
   else if (peso) { pf = peso.pf; fonte = `⚖️ Peso <b>${n1(peso.nota)}/10</b> · 99play ${pc(peso.q)} → estimado ${pc(peso.pf)}`; }
