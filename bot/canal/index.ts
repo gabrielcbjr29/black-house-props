@@ -10,6 +10,8 @@
 //   ?casa=<WEBHOOK_SECRET>&id=<post>&c=99|365   troca a casa do post (link e card)
 //   ?abertos=<WEBHOOK_SECRET>&canal=<id>        posts recentes sem bilhete pronto daquele canal
 //   ?preview=<WEBHOOK_SECRET>[&canal=<id>&c=]   manda a próxima simples e múltipla do canal só para o dono, como prévia
+//   ?rodada=1&canal=<id>&chat=<chat>[&tudo=1]   (x-bh-key; bot do tipster, 06/12) manda a rodada do dia do canal entregue
+//                              pelo bot (cfg.entrega='bot') no privado do dono, para ele programar; nada vai para o canal
 //   ?hub=1                     (público, sem dados sensíveis) configurações de divisão e o que já saiu hoje, para o pipeline
 // Postagem: a partir do horário do canal (padrão 10h de Brasília), espaçada até 40 min antes de cada jogo; múltiplas a
 // partir do horário de cada uma (ou antes, se o primeiro jogo estiver perto). Odd velha (leitor parado há 2h+) não sai.
@@ -57,8 +59,9 @@ const hourBR = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { time
 const esc = (t: string) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const n1 = (x: number) => String(x).replace('.', ',');
 const n2 = (x: number) => (+x).toFixed(2).replace('.', ',');
-async function TG(method: string, body: unknown) {
-  const token = await cfg('TELEGRAM_BOT_TOKEN');
+// tok: chave do bot_config com o token (padrão = bot principal; TIP_BOT_TOKEN = bot do tipster, 06/12)
+async function TG(method: string, body: unknown, tok = 'TELEGRAM_BOT_TOKEN') {
+  const token = await cfg(tok);
   return fetch(`https://api.telegram.org/bot${token}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json()).catch(e => ({ ok: false, description: String(e) }));
 }
 const admin = async () => (await cfg('ALLOWED_CHATS')).split(',')[0]?.trim() ?? '';
@@ -91,7 +94,9 @@ const refOf = async (c: string, k?: Canal) => {
 const legsOf = (x: any) => x.legs ?? [x];
 // link do jogo SEM o ref (com o ref o evento não abre, avisou o usuário em 16/11); o ref vai só no link do bilhete pronto
 const evLink = async (ev: number | null, c = '99') => `${await baseOf(c)}${ev ? `#/event/${ev}` : ''}`;
-const shareLink = async (code: string, c = '99', k?: Canal) => { const r = await refOf(c, k); return `${await baseOf(c)}?${r ? `ref=${r}&` : ''}shareCode=${encodeURIComponent(code)}`; };
+// 06/12: "R:<código>" = código de reserva do cupom (99play, sem aposta) → ?reservationCode=; o resto é shareCode
+const shareLink = async (code: string, c = '99', k?: Canal) => { const r = await refOf(c, k), rv = /^R:/.test(code);
+  return `${await baseOf(c)}?${r ? `ref=${r}&` : ''}${rv ? 'reservationCode' : 'shareCode'}=${encodeURIComponent(rv ? code.slice(2) : code)}`; };
 const gamesOf = (x: any) => { const g = new Map<string, any>(); for (const l of legsOf(x)) if (!g.has(l.game)) g.set(l.game, l); return [...g.values()]; };
 async function linkHTML(x: any, code?: string | null, c = '99', k?: Canal) {
   if (code) return `🎟️ <a href="${await shareLink(code, c, k)}">Clique aqui para pegar o bilhete pronto.</a>`;
@@ -156,11 +161,11 @@ async function tplCaption(x: any, kind: string, code: string | null, c: string, 
     odd: n2(+x.odd), names: legs.map((l: any) => l.name).join(', '), un: varUn(k) ? unText(st) : undefined });
 }
 // manda com as entities; se o Telegram recusar os emojis personalizados (bot sem permissão no canal), manda sem eles
-async function tgCaption(method: string, body: any, capKey: 'caption' | 'media' = 'caption') {
-  let r = await TG(method, body);
+async function tgCaption(method: string, body: any, capKey: 'caption' | 'media' = 'caption', tok?: string) {
+  let r = await TG(method, body, tok);
   if (!r.ok && /emoji/i.test(r.description ?? '')) {
     const strip = (o: any) => ({ ...o, caption_entities: (o.caption_entities ?? []).filter((e: Ent) => e.type !== 'custom_emoji') });
-    r = await TG(method, capKey === 'media' ? { ...body, media: strip(body.media) } : strip(body));
+    r = await TG(method, capKey === 'media' ? { ...body, media: strip(body.media) } : strip(body), tok);
     if (r.ok) r.semEmoji = true;
   }
   return r;
@@ -200,7 +205,9 @@ async function post(x: any, kind: 'simples' | 'multipla', date: string, gen: str
 }
 // troca a imagem e a legenda de um post já publicado (casa nova, bilhete pronto ou print do dono)
 async function repaint(row: any, c: string, code: string | null, photo: string | null) {
-  const k = await canalById(row.canal_id), chat = String(k.chat_id);
+  const k = await canalById(row.canal_id);
+  if (k.cfg.entrega === 'bot') return repaintBot(row, k, c, code);
+  const chat = String(k.chat_id);
   const st = +row.stake || 1;
   const T = k.cfg.tpl?.text ? await tplCaption({ legs: row.legs, odd: row.odd }, row.kind, code, c, k, st) : null;
   const capFields = T ? { caption: T.text, caption_entities: T.entities } : { caption: fill(row.cap, row.kind, await linkHTML({ legs: row.legs }, code, c, k), k, st), parse_mode: 'HTML' };
@@ -243,8 +250,9 @@ const identOf = (l: any) => `${l.pid}-${l.mk}`;
 // (função telegram) grava a decisão em bot_config APROV_D_<canal>_<data> = { ok: [...], no: [...], ex: { lote: [i] } };
 // aqui só lemos. O que foi mandado fica em APROV_S_<canal>_<data> = { sent: [...], b: [[keys do lote]] }. Aprovadas
 // saem no ritmo de sempre (espaçadas até 40 min antes do jogo; bingos no horário de cada faixa).
-const descOf = (x: any) => legsOf(x).length > 1 ? `🎰 Bingo @${n2(x.odd)} · ${legsOf(x).length} pernas`
-  : `${esc(x.name)} · ${MKS[x.mk] ?? x.mk} ${x.side === 'o' ? 'mais' : 'menos'} ${n1(x.line)} @${n2(x.odd)}${x.l10 ? ` · L10 ${x.l10[0]}/${x.l10[1]}` : ''}`;
+const descOf = (x: any) => { const L = legsOf(x), l = L[0] ?? {};
+  return L.length > 1 ? `🎰 Bingo @${n2(x.odd)} · ${L.length} pernas`
+    : `${esc(l.name)} · ${MKS[l.mk] ?? l.mk} ${l.side === 'o' ? 'mais' : 'menos'} ${n1(l.line)} @${n2(x.odd ?? l.odd)}${x.l10 ? ` · L10 ${x.l10[0]}/${x.l10[1]}` : ''}`; };
 const jsonCfg = async (key: string) => { try { return JSON.parse(await cfg(key, '{}')); } catch { return {}; } };
 async function aprovFila(k: Canal, date: string, h: number, items: any[], gen: string) {
   const S = await jsonCfg(`APROV_S_${k.id}_${date}`), D = await jsonCfg(`APROV_D_${k.id}_${date}`);
@@ -275,6 +283,104 @@ async function aprovFila(k: Canal, date: string, h: number, items: any[], gen: s
   }
   return { ok, no, sent, mandou, pend: items.filter(x => sent.has(x.key) && !ok.has(x.key) && !no.has(x.key)).length };
 }
+// ---------- entrega pelo bot do tipster (06/12, pedido do dono: "eu vou pedir a rodada daquele canal e você já me manda
+// tudo daquele dia para aquele canal, aí no Telegram eu vou programar as mensagens") ----------
+// Canal com cfg.entrega = 'bot': nada é postado no canal (o run pula). O dono pede a rodada no bot do tipster (função
+// tipster) e recebe no privado, na ordem do horário sugerido, cada entrada pronta para programar (card + legenda do canal).
+// Cada envio vira channel_posts (owner_chat/owner_msg_id = a mensagem no privado) para o resultado e o bilhete pronto:
+// quando o script da 99play devolve o código, a legenda daquela mensagem é trocada (repaintBot).
+const TIP = 'TIP_BOT_TOKEN';
+const hm = (ms: number) => new Date(ms).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+const brDate = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+async function capFields(x: any, kind: string, code: string | null, c: string, k: Canal, st: number): Promise<any> {
+  if (k.cfg.tpl?.text) { const t = await tplCaption(x, kind, code, c, k, st); return { caption: t.text, caption_entities: t.entities }; }
+  return { caption: fill(x.cap ?? '{LINK}', kind, await linkHTML(x, code, c, k), k, st), parse_mode: 'HTML' };
+}
+// horário sugerido para programar: simples ~2 h antes do jogo (nunca antes do horário do canal, nunca a menos de 40 min
+// do jogo); bingo no horário da faixa (12/14/16/17/18h) ou 40 min antes da 1ª perna, o que vier primeiro
+function sugestao(x: any, kind: string, k: Canal, now: number) {
+  const first = Math.min(...legsOf(x).map((l: any) => Date.parse(l.tip)));
+  const at = (h: number) => Date.parse(`${brDate()}T${String(Math.floor(h)).padStart(2, '0')}:00:00-03:00`);
+  const ini = at(+(k.cfg.inicio ?? 10)), lim = first - LEAD;
+  let s = kind === 'multipla' ? Math.min(at(slotOf(x)), lim) : Math.min(Math.max(ini, first - 120 * 6e4), lim);
+  s = Math.floor(s / 9e5) * 9e5; // múltiplo de 15 min
+  if (s < now + 5 * 6e4) s = Math.ceil((now + 5 * 6e4) / 3e5) * 3e5; // já passou: daqui a pouco
+  return { s, lim };
+}
+async function rodada(cid: string | null, chat: string | null, tudo: boolean) {
+  const k = (await canais()).find(x => String(x.id) === String(cid));
+  if (!k || k.cfg.entrega !== 'bot' || !chat) return { ok: false, erro: 'canal não é entregue pelo bot' };
+  const send = (m: string, b: unknown) => TG(m, b, TIP), title = esc(k.title ?? 'Canal');
+  const back = { inline_keyboard: [[{ text: '🔁 Reenviar tudo de hoje', callback_data: `/rd ${k.id} tudo` }], [{ text: '⬅️ Menu do canal', callback_data: `/cn ${k.id}` }]] };
+  if (k.cfg.esporte === 'futebol') {
+    await send('sendMessage', { chat_id: chat, parse_mode: 'HTML', text: `⚽ <b>${title}</b>: o motor do futebol (gols over/under, 1º tempo, ambas marcam) ainda está em construção. Assim que ficar pronto, a rodada deste canal sai aqui.` });
+    return { ok: true, futebol: true };
+  }
+  const date = etDate(), now = Date.now(), c = casaOf(k.cfg.casa);
+  const P = await getJ('canal.json');
+  if (!P || P.date !== date) {
+    await send('sendMessage', { chat_id: chat, parse_mode: 'HTML', text: `⏳ <b>${title}</b>: a pauta de hoje ainda não saiu (a última é de ${esc(P?.date ?? '—')}). A coleta roda de hora em hora; peça de novo daqui a pouco.` });
+    return { ok: false, erro: 'pauta de outro dia' };
+  }
+  const pauta = P.canais?.[k.id] ?? {};
+  const done: any[] = await sb(`channel_posts?canal_id=eq.${k.id}&date=eq.${date}&select=*&order=id`) ?? [];
+  const keys = new Set(done.map(d => d.pkey)), bands = new Set(done.filter(d => d.kind === 'multipla').map(d => d.band));
+  const pids = new Set(done.filter(d => d.kind === 'simples').flatMap(d => (d.legs ?? []).map((l: any) => l.pid)));
+  const cedo = (x: any) => legsOf(x).every((l: any) => Date.parse(l.tip) > now + LEAD);
+  const velha = (x: any) => legsOf(x).some((l: any) => l.t9 && now - Date.parse(l.t9) >= STALE);
+  const max = +k.cfg.max || 10, nS = done.filter(d => d.kind === 'simples').length;
+  const S0 = (pauta.singles ?? []).filter((x: any) => !keys.has(x.key) && !pids.has(x.pid) && cedo(x));
+  const M0 = (pauta.multis ?? []).filter((m: any) => !bands.has(m.band) && cedo(m));
+  const S = S0.filter((x: any) => !velha(x)).slice(0, Math.max(0, max - nS)), M = M0.filter((m: any) => !velha(m));
+  const nVelha = S0.length + M0.length - S0.filter((x: any) => !velha(x)).length - M.length;
+  const R = tudo ? done.filter(d => d.status === 'postada' && cedo(d)) : [];
+  type It = { kind: string; x: any; row?: any; s: number; lim: number };
+  const its: It[] = [
+    ...R.map(d => ({ kind: d.kind, row: d, x: { legs: d.legs, odd: +d.odd, cap: d.cap, img: d.img, key: d.pkey, band: d.band, slot: null } })),
+    ...S.map((x: any) => ({ kind: 'simples', x })), ...M.map((x: any) => ({ kind: 'multipla', x })),
+  ].map(i => ({ ...i, ...sugestao(i.x, i.kind, k, now) }));
+  if (!its.length) {
+    await send('sendMessage', { chat_id: chat, parse_mode: 'HTML', reply_markup: back, text: `📭 <b>${title}</b>: nada novo para hoje.${nS ? ` Já entreguei ${nS} ${nS === 1 ? 'simples' : 'simples'} e ${bands.size} ${bands.size === 1 ? 'bingo' : 'bingos'} hoje.` : ' A pauta deste canal está vazia (sem linha da 99play que passe nos filtros de sequência).'}${nVelha ? `\n${nVelha} ficaram de fora porque a odd da 99play está velha (2 h+).` : ''}` });
+    return { ok: true, n: 0 };
+  }
+  // ordem do horário sugerido; dois no mesmo horário: o segundo vai 10 min depois (se ainda couber antes do jogo)
+  its.sort((a, b) => a.s - b.s);
+  for (let i = 1; i < its.length; i++) if (its[i].s <= its[i - 1].s && its[i - 1].s + 6e5 <= its[i].lim) its[i].s = its[i - 1].s + 6e5;
+  const nS2 = its.filter(i => i.kind === 'simples').length, nM2 = its.length - nS2;
+  const lista = its.map((i, n) => `${n + 1}. <b>${hm(i.s)}</b> · ${descOf(i.x)}`).join('\n');
+  await send('sendMessage', { chat_id: chat, parse_mode: 'HTML', text: `📦 <b>RODADA · ${title}</b> · ${date.slice(8, 10)}/${date.slice(5, 7)}${tudo ? ' (reenvio)' : ''}\n${nS2} ${nS2 === 1 ? 'simples' : 'simples'}${nM2 ? ` + ${nM2} ${nM2 === 1 ? 'bingo' : 'bingos'}` : ''}, na ordem do horário sugerido para programar:\n<blockquote expandable>${lista}</blockquote>\n<i>Cada card abaixo já vem com a legenda do canal: segure o enviar e programe no horário da lista.</i>` });
+  let n = 0; const erros: string[] = [];
+  for (const i of its) {
+    const x = i.x, st = i.row ? (+i.row.stake || 1) : stakeOf(x, i.kind, k);
+    const fid = i.row?.fids?.tip;
+    const photo = fid ?? (APP + (c === '365' ? (x.img365 ?? img365(x.img)) : x.img) + '?v=' + encodeURIComponent(P.gen ?? Date.now()));
+    const capF = await capFields(x, i.kind, i.row?.share_code ?? null, c, k, st);
+    const r = await tgCaption('sendPhoto', { chat_id: chat, photo, ...capF }, 'caption', TIP);
+    if (!r.ok) { erros.push(`${descOf(x).replace(/<[^>]+>/g, '')}: ${r.description}`); continue; }
+    const f = r.result?.photo?.at?.(-1)?.file_id, mid = r.result.message_id;
+    if (i.row) await sb(`channel_posts?id=eq.${i.row.id}`, { method: 'PATCH', body: JSON.stringify({ owner_chat: +chat, owner_msg_id: mid, fids: { ...(i.row.fids ?? {}), ...(f ? { tip: f } : {}) } }) });
+    else await sb('channel_posts', { method: 'POST', body: JSON.stringify({
+      canal_id: k.id, date, kind: i.kind, legs: minLegs(x), odd: x.odd, band: x.band ?? null, status: 'postada', link: await linkHTML(x, null, c, k), channel_msg_id: null,
+      owner_chat: +chat, owner_msg_id: mid, pkey: x.key, cap: x.cap, img: x.img, casa: c, fids: f ? { tip: f } : {}, stake: st, posted_at: new Date().toISOString() }) });
+    n++;
+    await new Promise(ok => setTimeout(ok, 1100));
+  }
+  await send('sendMessage', { chat_id: chat, parse_mode: 'HTML', reply_markup: back,
+    text: `✅ <b>${title}</b>: ${n} de ${its.length} entregues.${erros.length ? `\n⚠️ Não foram: ${esc(erros.join(' · ').slice(0, 600))}` : ''}${nVelha ? `\n${nVelha} ficaram de fora (odd da 99play velha).` : ''}\n🎟️ Bilhete pronto: abra a 99play com o script <b>BH · bilhetes 99</b> e clique em ▶️ Montar todos. Ele monta cada cupom, você só confirma a aposta, e a legenda do card aqui troca o link do jogo pelo bilhete sozinha.` });
+  return { ok: true, n, de: its.length, erros };
+}
+// bilhete pronto num card entregue no privado (canal entregue pelo bot): troca só a legenda daquela mensagem
+async function repaintBot(row: any, k: Canal, c: string, code: string | null) {
+  if (!row.owner_msg_id || !row.owner_chat) return { ok: false, erro: 'entrega sem mensagem no privado' };
+  const capF = await capFields({ legs: row.legs, odd: +row.odd, cap: row.cap }, row.kind, code, c, k, +row.stake || 1);
+  let r = await tgCaption('editMessageCaption', { chat_id: row.owner_chat, message_id: row.owner_msg_id, ...capF }, 'caption', TIP);
+  if (!r.ok && /not modified/i.test(r.description ?? '')) r = { ok: true };
+  if (!r.ok) return { ok: false, erro: r.description };
+  await sb(`channel_posts?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ casa: c, ...(code ? { share_code: code, link: await shareLink(code, c, k) } : {}) }) });
+  if (code) await TG('sendMessage', { chat_id: row.owner_chat, parse_mode: 'HTML', disable_notification: true, reply_parameters: { message_id: row.owner_msg_id, allow_sending_without_reply: true },
+    text: `🎟️ Bilhete pronto: a legenda acima já tem o link do bilhete. Se você já tinha programado este card, troque o programado por este.` }, TIP);
+  return { ok: true, id: row.id, casa: CASAS[c].nome, imagem: false, espelho: false };
+}
 async function run() {
   const out: Record<string, unknown> = {};
   out.conferidas = await settle().catch(e => ({ erro: String(e) }));
@@ -292,6 +398,7 @@ async function run() {
   const res: Record<string, unknown> = {};
   for (const k of order) {
     if (k.cfg.gabarito) { res[k.title ?? k.id] = 'gabarito (só lê)'; continue; } // 21/11: canal principal do usuário: o bot nunca posta lá
+    if (k.cfg.entrega === 'bot') { res[k.title ?? k.id] = 'entrega pelo bot do tipster (sob pedido)'; continue; } // 06/12: o dono programa
     const pauta = P.v === 2 ? P.canais?.[k.id] : (k.id === ks[0].id ? P : null); // pauta antiga (um canal só)
     if (k.cfg.desde && date < k.cfg.desde) { res[k.title ?? k.id] = `começa na rodada de ${k.cfg.desde}`; continue; } // 22/11: canal novo com data de estreia
     const cedo = h < +(k.cfg.inicio ?? 10); // fila de aprovação: a lista vai ao dono 1 h antes; postar, só a partir do horário
@@ -548,7 +655,7 @@ async function dayReport(date: string, cid: string) {
     return { n: xs.length, g: xs.filter(p => p.status === 'green').length, r: xs.filter(p => p.status === 'red').length, u: xs.reduce((s, p) => s + (+p.profit || 0), 0) }; })(), U = S.u + M.u;
   const u = (x: number) => (x >= 0 ? '+' : '') + x.toFixed(2).replace('.', ',') + 'u';
   const [, mm, dd] = date.split('-');
-  await TG('sendMessage', { chat_id: own, parse_mode: 'HTML', text: `📊 <b>${esc(k.title ?? 'Canal')} · ${dd}/${mm}</b>\n<blockquote>Simples: ${S.g} ✅ · ${S.r} ❌ de ${S.n} · <b>${u(S.u)}</b>\nMúltiplas: ${M.g} ✅ · ${M.r} ❌ de ${M.n} · <b>${u(M.u)}</b>\n${CA.n ? `  ↳ Criar Aposta: ${CA.g} ✅ · ${CA.r} ❌ de ${CA.n} · <b>${u(CA.u)}</b>\n` : ''}Dia: <b>${u(U)}</b> (em unidades)${fech(all)}</blockquote>` });
+  await TG('sendMessage', { chat_id: own, parse_mode: 'HTML', text: `📊 <b>${esc(k.title ?? 'Canal')} · ${dd}/${mm}</b>\n<blockquote>Simples: ${S.g} ✅ · ${S.r} ❌ de ${S.n} · <b>${u(S.u)}</b>\nMúltiplas: ${M.g} ✅ · ${M.r} ❌ de ${M.n} · <b>${u(M.u)}</b>\n${CA.n ? `  ↳ Criar Aposta: ${CA.g} ✅ · ${CA.r} ❌ de ${CA.n} · <b>${u(CA.u)}</b>\n` : ''}Dia: <b>${u(U)}</b> (em unidades)${fech(all)}</blockquote>` }, k?.cfg?.entrega === 'bot' ? TIP : undefined); // 06/12: canal do tipster → resumo no bot dele
   await setCfg(key, '1');
 }
 
@@ -586,6 +693,7 @@ Deno.serve(guarda('canal', async (req: Request) => {
     const ok = (k: string) => autorizado(req, u, k, secret);
     if (ok('run')) return json(await run());
     if (ok('relink')) return json(await relink(u.searchParams.get('msg'), u.searchParams.get('id'), u.searchParams.get('code') ?? '', u.searchParams.get('photo'), u.searchParams.get('ch'), u.searchParams.get('cid')));
+    if (ok('rodada')) return json(await rodada(u.searchParams.get('canal'), u.searchParams.get('chat'), u.searchParams.get('tudo') === '1')); // 06/12: bot do tipster
     if (ok('casa')) return json(await setCasa(u.searchParams.get('id') ?? '', u.searchParams.get('c') ?? '99'));
     if (ok('abertos')) { // posts recentes do canal ainda sem bilhete pronto, para o bot perguntar de qual é o link
       const d = etDate(), y = new Date(Date.parse(d + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10), cid = u.searchParams.get('canal');

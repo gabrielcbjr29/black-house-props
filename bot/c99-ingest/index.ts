@@ -35,7 +35,7 @@ Deno.serve(guarda('c99-ingest', async (req: Request) => {
       // instalação e atualização automática do leitor (19/11): .../c99-ingest/leitor99.user.js?token=<C99_TOKEN>
       // devolve o script do repositório com o token e o próprio endereço (para o Tampermonkey buscar as versões novas)
       // o mesmo para o script da Finta, que desde 29/11 só lê futebol (.../c99-ingest/finta.user.js?token=...)
-      const script = /\/(leitor99|finta|bilhete365)\.user\.js$/.exec(url.pathname)?.[1];
+      const script = /\/(leitor99|finta|bilhete365|bilhete99)\.user\.js$/.exec(url.pathname)?.[1];
       if (script) {
         const tok = (await sb('bot_config?key=eq.C99_TOKEN&select=value'))?.[0]?.value;
         if (!tokOk(req, url, tok)) return new Response('token inválido', { status: 403 });
@@ -51,9 +51,13 @@ Deno.serve(guarda('c99-ingest', async (req: Request) => {
         const d = etDate(), y = etDate(-1);
         const ks: any[] = await sb('canais?ativo=eq.true&select=id,title') ?? [];
         // fora o gabarito (band 'gab'): são os posts do próprio dono no canal dele, onde o bot nunca edita nada
-        const rows: any[] = await sb(`channel_posts?date=in.(${d},${y})&share_code=is.null&status=eq.postada&legs=not.is.null&or=(band.is.null,band.neq.gab)&select=id,canal_id,date,kind,band,odd,stake,casa,legs,created_at&order=id.desc&limit=40`) ?? [];
-        return json(rows.filter(p => (p.legs ?? []).length && (p.legs ?? []).every((l: any) => l.ev && l.mk && l.side && l.line != null)).map(p => ({
-          id: p.id, canal: ks.find(k => k.id === p.canal_id)?.title ?? String(p.canal_id), date: p.date, kind: p.kind, odd: +p.odd, stake: +p.stake || 1, casa: p.casa,
+        // 06/12: ?casa=99 (script bilhete99): posts da 99play, mesmo sem o id do evento (o feed da ClearEdge não traz;
+        // o script acha o jogo pelos times na própria 99play). Sem casa: como antes (precisa do id do evento).
+        const casa = url.searchParams.get('casa');
+        const rows: any[] = await sb(`channel_posts?date=in.(${d},${y})&share_code=is.null&status=eq.postada&legs=not.is.null&or=(band.is.null,band.neq.gab)${casa ? `&casa=eq.${encodeURIComponent(casa)}` : ''}&select=id,canal_id,date,kind,band,odd,stake,casa,legs,created_at&order=id.desc&limit=60`) ?? [];
+        return json(rows.filter(p => (p.legs ?? []).length && (p.legs ?? []).every((l: any) => (l.ev || casa === '99') && l.mk && l.side && l.line != null)
+          && (casa !== '99' || (p.legs ?? []).every((l: any) => !l.tip || Date.parse(l.tip) > Date.now()))).map(p => ({
+          id: p.id, canal_id: p.canal_id, canal: ks.find(k => k.id === p.canal_id)?.title ?? String(p.canal_id), date: p.date, kind: p.kind, odd: +p.odd, stake: +p.stake || 1, casa: p.casa,
           legs: p.legs.map((l: any) => ({ name: l.name, team: l.team, opp: l.opp, home: l.home, away: l.away, ev: l.ev, mk: l.mk, side: l.side, line: +l.line, odd: +l.odd, tip: l.tip })),
         })));
       }
@@ -73,8 +77,11 @@ Deno.serve(guarda('c99-ingest', async (req: Request) => {
     // bilhete automático: o script devolve o share code do bilhete que o usuário apostou; a função canal troca o
     // link do post pelo bilhete pronto (com o ref do dono), como quando o dono manda o link no privado do bot
     if (url.searchParams.get('bilhete')) {
-      const id = url.searchParams.get('bilhete') ?? '', code = url.searchParams.get('code') ?? '';
-      if (!/^\d+$/.test(id) || !/^[A-Za-z0-9]{6,20}$/.test(code)) return json({ ok: false, erro: 'post ou código inválido' }, 400);
+      // 06/12: na 99play o script usa o código de RESERVA do cupom (botão de reserva, sem apostar; 5 letras/números),
+      // que abre o mesmo cupom por ?reservationCode=. Vai gravado como "R:<código>" (a função canal monta o link certo).
+      const id = url.searchParams.get('bilhete') ?? '', raw = url.searchParams.get('code') ?? '', reserva = url.searchParams.get('tipo') === 'reserva';
+      if (!/^\d+$/.test(id) || !(reserva ? /^[A-Za-z0-9]{4,12}$/ : /^[A-Za-z0-9]{6,20}$/).test(raw)) return json({ ok: false, erro: 'post ou código inválido' }, 400);
+      const code = reserva ? 'R:' + raw : raw;
       const [post] = await sb(`channel_posts?id=eq.${id}&select=id,band,share_code,status`) ?? [];
       if (!post) return json({ ok: false, erro: 'post não encontrado' }, 404);
       if (post.band === 'gab') return json({ ok: false, erro: 'post do gabarito: o bot não mexe no canal do dono' }, 400);
