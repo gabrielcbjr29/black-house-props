@@ -1957,9 +1957,10 @@ async function canalSeen(cm: any, cp: any) {
     reply_markup: { inline_keyboard: [[BTN('✅ Conectar este canal', `/canais add ${ch.id}`)]] } });
 }
 async function canalAdd(chatId: number | string, title: string | undefined, owner: number | string) {
-  await sb('canais?on_conflict=chat_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ chat_id: +chatId, title: title ?? null, owner: +owner, ativo: true }) });
+  await sb('canais?on_conflict=chat_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ chat_id: +chatId, title: title ?? null, owner: +owner, ativo: true,
+    cfg: { modo: 'volume', aprovar: true, max: 10, inicio: 10, botoes: false } }) }); // 06/12: canal novo = modo volume com fila de aprovação
   const k = await canalByChat(chatId), own = await isAdmin(owner), perm = await botRights(chatId);
-  await TG('sendMessage', { chat_id: owner, parse_mode: 'HTML', text: `✅ <b>Canal conectado:</b> ${esc(title ?? String(chatId))}\nAs postagens automáticas começam na próxima atualização (até 1h), a partir das 10h, com a configuração padrão.\n<blockquote>${perm.txt}</blockquote>${perm.ok ? '' : '\n⚠️ <b>Falta permissão</b>: no canal, Administradores → bot → ligue o que está com ❌.'}${own ? '' : '\n\n⚠️ <b>Cadastre os seus links de afiliado</b>: sem eles, os bilhetes prontos saem sem ref.'}`,
+  await TG('sendMessage', { chat_id: owner, parse_mode: 'HTML', text: `✅ <b>Canal conectado:</b> ${esc(title ?? String(chatId))}\nModo volume (sequência + matchup) com <b>fila de aprovação</b>: a partir das 9h a lista do dia chega aqui no privado e nada sai no canal sem você tocar em ✅.\n<blockquote>${perm.txt}</blockquote>${perm.ok ? '' : '\n⚠️ <b>Falta permissão</b>: no canal, Administradores → bot → ligue o que está com ❌.'}${own ? '' : '\n\n⚠️ <b>Cadastre os seus links de afiliado</b>: sem eles, os bilhetes prontos saem sem ref.'}`,
     reply_markup: { inline_keyboard: [[BTN('⚙️ Configurar o canal', `/cn ${k?.id}`)], ...((await canalRows(`&owner=eq.${owner}`)).length > 1 ? [[BTN('🪞 É o canal oficial de outro canal?', `/cn ${k?.id} espde`)]] : []), ...(own ? [] : [[BTN('🔗 Meus links de afiliado', `/cn ${k?.id} refs`)]]), ...(perm.ok ? [] : [[BTN('🔄 Conferir permissões', `/cn ${k?.id} perm`)]])] } });
 }
 // ---------- controles dentro do canal ----------
