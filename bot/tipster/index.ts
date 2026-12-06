@@ -54,7 +54,7 @@ async function menu() {
     const g = xs.filter(p => p.status === 'green').length, r = xs.filter(p => p.status === 'red').length, bil = xs.filter(p => p.share_code).length;
     return `${xs.length} entregues · ${bil}/${xs.length} com bilhete${g + r ? ` · ${g}✅ ${r}❌` : ''}`; };
   return {
-    text: `🗂️ <b>Seus canais</b> · ${dm(d)}\n<blockquote>${ks.map(k => `${icon(k)} <b>${esc(k.title)}</b>: ${linha(k)}`).join('\n') || 'Nenhum canal ligado.'}</blockquote>\nEscolha o canal. Em cada um: 📦 Rodada de hoje (chega tudo aqui para você programar), resultados e o padrão da legenda.`,
+    text: `🗂️ <b>Seus canais</b> · ${dm(d)}\n<blockquote>${ks.map(k => `${icon(k)} <b>${esc(k.title)}</b>: ${linha(k)}`).join('\n') || 'Nenhum canal ligado.'}</blockquote>\nEscolha o canal. Em cada um: 📦 Rodada de hoje (a lista do dia com o link de cada jogo, para você programar), resultados e o padrão da legenda.`,
     kb: { inline_keyboard: [...ks.map(k => [B(`${icon(k)} ${k.title}`, `/cn ${k.id}`)]), [B('🎟️ Bilhete na 99play', '/bi'), B('📊 Placar geral', '/rs 0')]] },
   };
 }
@@ -110,7 +110,7 @@ async function salvaTpl(chat: number, msg: any, pend: string) {
 async function bilheteTela() {
   const tok = await cfgV('C99_TOKEN');
   const link = `${FN}c99-ingest/bilhete99.user.js?token=${encodeURIComponent(tok)}`;
-  return { text: `🎟️ <b>Bilhete pronto na 99play</b>\n1. No Tampermonkey, instale o script <b>BH · bilhetes 99</b>: <a href="${link}">toque aqui</a> (abre a instalação; ele se atualiza sozinho).\n2. Peça a 📦 Rodada do canal aqui no bot.\n3. Abra a 99play (logado) e, no painel 🎟️, toque em <b>▶️ Montar todos</b>.\n4. Para cada entrada o script abre o jogo, confere a linha, põe no cupom e preenche o valor da unidade (⚙️). <b>Você confere e clica em "Fazer Aposta"</b>; ele pega o código de compartilhar, troca o link do card aqui e já monta a próxima.\n<i>O script nunca clica em Apostar/Confirmar: confirmar é sempre seu.</i>`,
+  return { text: `🎟️ <b>Bilhete pronto na 99play</b>\n1. No Tampermonkey, instale o script <b>BH · bilhetes 99</b>: <a href="${link}">toque aqui</a> (abre a instalação; ele se atualiza sozinho).\n2. Peça a 📦 Rodada do canal aqui no bot.\n3. Abra a 99play (logado) e, no painel 🎟️, toque em <b>▶️ Montar todos</b>.\n4. Para cada entrada o script abre o jogo, confere a linha, põe no cupom e <b>reserva o cupom</b> (botão de reserva da 99play: gera o código sem apostar). Na lista aqui, o 🔗 jogo daquela linha vira 🎟️ bilhete, e ele já monta a próxima.\n<i>Você não precisa clicar em nada. O script nunca clica em Apostar/Confirmar.</i>`,
     kb: { inline_keyboard: [[B('⬅️ Canais', '/menu')]] } };
 }
 // ---------- rodada (a função canal manda os cards; aqui só dispara e avisa) ----------
@@ -126,7 +126,7 @@ async function pedeRodada(id: string, chat: number, tudo: boolean) {
     .finally(() => putCfg(lock, null).catch(() => {}));
   // @ts-ignore EdgeRuntime existe no Supabase
   if (typeof EdgeRuntime !== 'undefined') EdgeRuntime.waitUntil(job); else await job;
-  return { text: `📦 Montando a rodada de <b>${esc(k.title)}</b>${tudo ? ' (reenvio de tudo de hoje)' : ''}… os cards chegam aqui em seguida, na ordem do horário sugerido.` };
+  return { text: `📦 Montando a rodada de <b>${esc(k.title)}</b>${tudo ? ' (reenvio de tudo de hoje)' : ''}… a lista chega aqui em seguida, na ordem do horário sugerido, com o link de cada jogo.` };
 }
 
 async function route(text: string, chat: number, msg?: any) {

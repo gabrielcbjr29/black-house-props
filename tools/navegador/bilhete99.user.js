@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Black House · bilhetes 99
 // @namespace    blackhouse
-// @version      1.0
+// @version      1.1
 // @description  Monta na 99play o cupom de cada entrada entregue pelo bot do tipster, gera o código de reserva do cupom (botão de reserva da própria 99play, SEM apostar) e manda para o bot trocar o link do card pelo bilhete pronto. Um clique: ▶️ Montar todos.
 // @include      /^https:\/\/([a-z0-9-]+\.)?99play\.[a-z]{2,10}\//
 // @updateURL    __C99_SELF__
@@ -37,6 +37,8 @@
     return xs.apply(this, arguments);
   };
   if (window.top !== window) return;
+  // 1.1: link da lista do bot sem o id do jogo (?bhjogo=VIS-CASA): o script acha o jogo pelos times e abre direto
+  const BJ = new URLSearchParams(location.search).get('bhjogo');
 
   // ---------- utilidades ----------
   const dorme = ms => new Promise(r => setTimeout(r, ms));
@@ -85,8 +87,9 @@
   const bate = (c, ab) => !!ab && (nrm(c.abbreviation) === nrm(ab) || (APELIDO[ab] && nrm(c.name).includes(APELIDO[ab])));
   async function eventoDe(l) {
     if (l.ev) return l.ev;
-    const evs = await eventos(), t = Date.parse(l.tip) || Date.now(), lados = [l.home, l.away].filter(Boolean);
-    const e = evs.filter(e => lados.every(ab => e.times.some(c => bate(c, ab))) && Math.abs(e.start - t) < 8 * 36e5).sort((a, b) => Math.abs(a.start - t) - Math.abs(b.start - t))[0];
+    const evs = await eventos(), t = Date.parse(l.tip) || null, lados = [l.home, l.away].filter(Boolean);
+    const ok = e => lados.length === 2 && lados.every(ab => e.times.some(c => bate(c, ab))) && (t ? Math.abs(e.start - t) < 8 * 36e5 : e.start > Date.now() - 3 * 36e5);
+    const e = evs.filter(ok).sort((a, b) => Math.abs(a.start - (t ?? 0)) - Math.abs(b.start - (t ?? 0)))[0];
     if (!e) throw new Error(`não achei ${l.away} x ${l.home} na 99play (NBA)`);
     return e.id;
   }
@@ -278,6 +281,9 @@
   }
 
   window.bhBilhete99 = { poeNoCupom, carrega, eventoDe };
-  const inicia = async () => { montaPainel(); await carrega(); if (lerJ(JOB, null)) { diz('Continuando a fila…'); roda().catch(e => diz('⚠️ ' + (e?.message || e), true)); } };
+  const inicia = async () => {
+    montaPainel();
+    if (BJ && !lerJ(JOB, null)) { const [away, home] = BJ.split('-'); try { diz(`Abrindo ${away} x ${home}…`); await abreJogo(await eventoDe({ away, home })); } catch (e) { diz('⚠️ ' + (e?.message || e), true); } }
+    await carrega(); if (lerJ(JOB, null)) { diz('Continuando a fila…'); roda().catch(e => diz('⚠️ ' + (e?.message || e), true)); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', inicia); else inicia();
 })();

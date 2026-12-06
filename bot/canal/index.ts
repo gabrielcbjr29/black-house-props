@@ -93,7 +93,8 @@ const refOf = async (c: string, k?: Canal) => {
 };
 const legsOf = (x: any) => x.legs ?? [x];
 // link do jogo SEM o ref (com o ref o evento não abre, avisou o usuário em 16/11); o ref vai só no link do bilhete pronto
-const evLink = async (ev: number | null, c = '99') => `${await baseOf(c)}${ev ? `#/event/${ev}` : ''}`;
+// 06/12: sem o id do evento (feed da ClearEdge), o link leva os times (?bhjogo=VIS-CASA) e o script bilhete99 do dono abre o jogo
+const evLink = async (ev: number | null, c = '99', l?: any) => `${await baseOf(c)}${ev ? `#/event/${ev}` : c === '99' && l?.home && l?.away ? `?bhjogo=${encodeURIComponent(l.away + '-' + l.home)}` : ''}`;
 // 06/12: "R:<código>" = código de reserva do cupom (99play, sem aposta) → ?reservationCode=; o resto é shareCode
 const shareLink = async (code: string, c = '99', k?: Canal) => { const r = await refOf(c, k), rv = /^R:/.test(code);
   return `${await baseOf(c)}?${r ? `ref=${r}&` : ''}${rv ? 'reservationCode' : 'shareCode'}=${encodeURIComponent(rv ? code.slice(2) : code)}`; };
@@ -101,8 +102,8 @@ const gamesOf = (x: any) => { const g = new Map<string, any>(); for (const l of 
 async function linkHTML(x: any, code?: string | null, c = '99', k?: Canal) {
   if (code) return `🎟️ <a href="${await shareLink(code, c, k)}">Clique aqui para pegar o bilhete pronto.</a>`;
   const games = gamesOf(x);
-  if (games.length <= 1) return `🎟️ <a href="${await evLink(legsOf(x)[0].ev, c)}">Clique aqui para abrir o jogo na ${CASAS[c].nome}.</a>`;
-  const parts = await Promise.all(games.map(async l => `<a href="${await evLink(l.ev, c)}">${l.home} x ${l.away}</a>`));
+  if (games.length <= 1) return `🎟️ <a href="${await evLink(legsOf(x)[0].ev, c, legsOf(x)[0])}">Clique aqui para abrir o jogo na ${CASAS[c].nome}.</a>`;
+  const parts = await Promise.all(games.map(async l => `<a href="${await evLink(l.ev, c, l)}">${l.home} x ${l.away}</a>`));
   return `🎟️ Abrir os jogos na ${CASAS[c].nome}: ${parts.join(' · ')}`;
 }
 // ---------- unidade (fixa ou variável pela força da entrada) ----------
@@ -156,7 +157,7 @@ function tplApply(tpl: { text: string; entities?: Ent[] }, v: { seq: string; url
 async function tplCaption(x: any, kind: string, code: string | null, c: string, k: Canal, st = 1) {
   const legs = legsOf(x), seqs = legs.filter((l: any) => l.sq?.length);
   const seq = legs.length === 1 ? (seqs[0]?.sq ?? []).slice(0, 10).join('-') : seqs.map((l: any) => `${l.name}: ${l.sq.slice(0, 10).join('-')}`).join('\n');
-  const url = code ? await shareLink(code, c, k) : await evLink(legs[0].ev, c);
+  const url = code ? await shareLink(code, c, k) : await evLink(legs[0].ev, c, legs[0]);
   return tplApply(k.cfg.tpl, { seq, url, linkText: code ? 'Clique aqui para pegar o bilhete pronto.' : `Clique aqui para abrir o jogo na ${CASAS[c].nome}.`,
     odd: n2(+x.odd), names: legs.map((l: any) => l.name).join(', '), un: varUn(k) ? unText(st) : undefined });
 }
@@ -346,40 +347,80 @@ async function rodada(cid: string | null, chat: string | null, tudo: boolean) {
   // ordem do horário sugerido; dois no mesmo horário: o segundo vai 10 min depois (se ainda couber antes do jogo)
   its.sort((a, b) => a.s - b.s);
   for (let i = 1; i < its.length; i++) if (its[i].s <= its[i - 1].s && its[i - 1].s + 6e5 <= its[i].lim) its[i].s = its[i - 1].s + 6e5;
-  const nS2 = its.filter(i => i.kind === 'simples').length, nM2 = its.length - nS2;
-  const lista = its.map((i, n) => `${n + 1}. <b>${hm(i.s)}</b> · ${descOf(i.x)}`).join('\n');
-  await send('sendMessage', { chat_id: chat, parse_mode: 'HTML', text: `📦 <b>RODADA · ${title}</b> · ${date.slice(8, 10)}/${date.slice(5, 7)}${tudo ? ' (reenvio)' : ''}\n${nS2} ${nS2 === 1 ? 'simples' : 'simples'}${nM2 ? ` + ${nM2} ${nM2 === 1 ? 'bingo' : 'bingos'}` : ''}, na ordem do horário sugerido para programar:\n<blockquote expandable>${lista}</blockquote>\n<i>Cada card abaixo já vem com a legenda do canal: segure o enviar e programe no horário da lista.</i>` });
-  let n = 0; const erros: string[] = [];
-  for (const i of its) {
-    const x = i.x, st = i.row ? (+i.row.stake || 1) : stakeOf(x, i.kind, k);
-    const fid = i.row?.fids?.tip;
-    const photo = fid ?? (APP + (c === '365' ? (x.img365 ?? img365(x.img)) : x.img) + '?v=' + encodeURIComponent(P.gen ?? Date.now()));
-    const capF = await capFields(x, i.kind, i.row?.share_code ?? null, c, k, st);
-    const r = await tgCaption('sendPhoto', { chat_id: chat, photo, ...capF }, 'caption', TIP);
-    if (!r.ok) { erros.push(`${descOf(x).replace(/<[^>]+>/g, '')}: ${r.description}`); continue; }
-    const f = r.result?.photo?.at?.(-1)?.file_id, mid = r.result.message_id;
-    if (i.row) await sb(`channel_posts?id=eq.${i.row.id}`, { method: 'PATCH', body: JSON.stringify({ owner_chat: +chat, owner_msg_id: mid, fids: { ...(i.row.fids ?? {}), ...(f ? { tip: f } : {}) } }) });
-    else await sb('channel_posts', { method: 'POST', body: JSON.stringify({
+  // 06/12 (pedido do dono: "os cards vão deixar o bot muito poluído"): a rodada é UMA mensagem em lista, com o link do jogo
+  // em cada entrada (ou do bilhete pronto, quando o script da 99play devolve o código). Cada entrada vira channel_posts
+  // ligado à mensagem (owner_msg_id; fids.n = posição, fids.s = horário sugerido, fids.l10); a lista é redesenhada quando
+  // chega o bilhete ou o resultado. Lista longa (bingos com muitas pernas) vai em mais de uma mensagem.
+  const rows: any[] = [];
+  for (const [n, i] of its.entries()) {
+    const x = i.x, meta = { n, s: i.s, l10: x.l10 ?? i.row?.fids?.l10 ?? null, tudo };
+    if (i.row) { rows.push({ ...i.row, fids: { ...(i.row.fids ?? {}), ...meta } }); continue; }
+    const [row] = await sb('channel_posts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({
       canal_id: k.id, date, kind: i.kind, legs: minLegs(x), odd: x.odd, band: x.band ?? null, status: 'postada', link: await linkHTML(x, null, c, k), channel_msg_id: null,
-      owner_chat: +chat, owner_msg_id: mid, pkey: x.key, cap: x.cap, img: x.img, casa: c, fids: f ? { tip: f } : {}, stake: st, posted_at: new Date().toISOString() }) });
-    n++;
-    await new Promise(ok => setTimeout(ok, 1100));
+      owner_chat: +chat, owner_msg_id: null, pkey: x.key, cap: x.cap, img: x.img, casa: c, fids: meta, stake: stakeOf(x, i.kind, k), posted_at: new Date().toISOString() }) });
+    rows.push(row);
   }
-  await send('sendMessage', { chat_id: chat, parse_mode: 'HTML', reply_markup: back,
-    text: `✅ <b>${title}</b>: ${n} de ${its.length} entregues.${erros.length ? `\n⚠️ Não foram: ${esc(erros.join(' · ').slice(0, 600))}` : ''}${nVelha ? `\n${nVelha} ficaram de fora (odd da 99play velha).` : ''}\n🎟️ Bilhete pronto: abra a 99play com o script <b>BH · bilhetes 99</b> e clique em ▶️ Montar todos. Ele monta cada cupom, você só confirma a aposta, e a legenda do card aqui troca o link do jogo pelo bilhete sozinha.` });
-  return { ok: true, n, de: its.length, erros };
+  const partes = await listaPartes(rows, k);
+  let n = 0; const erros: string[] = [];
+  for (const [pi, p] of partes.entries()) {
+    const r = await send('sendMessage', { chat_id: chat, parse_mode: 'HTML', disable_web_page_preview: true, text: p.text, ...(pi === partes.length - 1 ? { reply_markup: back } : {}) });
+    if (!r.ok) { erros.push(r.description); continue; }
+    for (const row of p.rows) await sb(`channel_posts?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ owner_chat: +chat, owner_msg_id: r.result.message_id, fids: row.fids }) });
+    n += p.rows.length;
+  }
+  if (erros.length) { // não chegou: as entradas novas dessa mensagem saem do banco (pedir de novo manda outra vez)
+    const sem = rows.filter(r => !its.find(i => i.row?.id === r.id)).map(r => r.id);
+    if (sem.length) await sb(`channel_posts?id=in.(${sem.join(',')})&owner_msg_id=is.null`, { method: 'DELETE' }).catch(() => {});
+  }
+  if (nVelha) await send('sendMessage', { chat_id: chat, parse_mode: 'HTML', disable_notification: true, text: `<i>${nVelha} ${nVelha === 1 ? 'entrada ficou' : 'entradas ficaram'} de fora: a odd da 99play está velha (2 h+).</i>` });
+  return { ok: !erros.length, n, de: its.length, erros };
 }
-// bilhete pronto num card entregue no privado (canal entregue pelo bot): troca só a legenda daquela mensagem
+// uma linha da lista da rodada (simples: link do jogo; bingo: cada perna com o link do jogo dela)
+async function itemTxt(r: any, k: Canal, c: string) {
+  const f = r.fids ?? {}, x = { legs: r.legs, odd: +r.odd, l10: f.l10 }, L = legsOf(x);
+  const st = ({ green: '✅ ', red: '❌ ', void: '↩️ ' } as any)[r.status] ?? '';
+  const bil = r.share_code ? ` · <a href="${await shareLink(r.share_code, c, k)}">🎟️ bilhete</a>` : '';
+  const head = `${(+f.n || 0) + 1}. ${st}<b>${f.s ? hm(+f.s) : '--:--'}</b> · ${descOf(x)}`;
+  if (L.length === 1) return head + (bil || ` · <a href="${await evLink(L[0].ev, c, L[0])}">🔗 jogo</a>`);
+  const pernas = await Promise.all(L.map(async (l: any) => `     · ${esc(l.name)} ${MKS[l.mk] ?? l.mk} ${l.side === 'o' ? 'mais' : 'menos'} ${n1(l.line)} @${n2(l.odd)} · <a href="${await evLink(l.ev, c, l)}">jogo</a>`));
+  return head + bil + '\n' + pernas.join('\n');
+}
+// monta as mensagens da lista (até ~3.800 caracteres cada); a 1ª leva o cabeçalho da rodada
+async function listaPartes(rows: any[], k: Canal) {
+  const c = casaOf(k.cfg.casa), rs = [...rows].sort((a, b) => (+a.fids?.n || 0) - (+b.fids?.n || 0));
+  const d = rs[0]?.date ?? etDate(), nS = rs.filter(r => r.kind === 'simples').length, nM = rs.length - nS;
+  const topo = `📦 <b>RODADA · ${esc(k.title ?? 'Canal')}</b> · ${d.slice(8, 10)}/${d.slice(5, 7)}${rs[0]?.fids?.tudo ? ' (reenvio)' : ''}\n${nS} simples${nM ? ` + ${nM} ${nM === 1 ? 'bingo' : 'bingos'}` : ''}, na ordem do horário sugerido para programar:`;
+  const pe = `<i>🔗 abre o jogo na 99play · 🎟️ = bilhete pronto (script BH · bilhetes 99). A lista se atualiza sozinha.</i>`;
+  const partes: { text: string; rows: any[] }[] = [];
+  let cur: string[] = [], cr: any[] = [];
+  const cont = !rs.some(r => +r.fids?.n === 0); // redesenho de uma mensagem de continuação
+  const fecha = () => { if (!cr.length) return; const first = !partes.length && !cont;
+    partes.push({ text: `${first ? topo : `📦 <b>RODADA · ${esc(k.title ?? '')}</b> (continuação)`}\n<blockquote expandable>${cur.join('\n')}</blockquote>\n${pe}`, rows: cr }); cur = []; cr = []; };
+  for (const r of rs) { const t = await itemTxt(r, k, c); if (cur.join('\n').length + t.length > 3400) fecha(); cur.push(t); cr.push(r); }
+  fecha();
+  return partes;
+}
+// redesenha a(s) mensagem(ns) da lista no privado (bilhete pronto, resultado)
+async function redesenha(chat: number | string, msg: number | string, k: Canal) {
+  const rows: any[] = await sb(`channel_posts?owner_chat=eq.${chat}&owner_msg_id=eq.${msg}&canal_id=eq.${k.id}&select=*`) ?? [];
+  if (!rows.length) return { ok: false, erro: 'lista não encontrada' };
+  const [p] = await listaPartes(rows, k);
+  let r = await TG('editMessageText', { chat_id: chat, message_id: msg, parse_mode: 'HTML', disable_web_page_preview: true, text: p.text,
+    reply_markup: { inline_keyboard: [[{ text: '🔁 Reenviar tudo de hoje', callback_data: `/rd ${k.id} tudo` }], [{ text: '⬅️ Menu do canal', callback_data: `/cn ${k.id}` }]] } }, TIP);
+  if (!r.ok && /not modified/i.test(r.description ?? '')) r = { ok: true };
+  return r;
+}
+// bilhete pronto numa entrada entregue no privado (canal entregue pelo bot): grava e redesenha a lista
 async function repaintBot(row: any, k: Canal, c: string, code: string | null) {
   if (!row.owner_msg_id || !row.owner_chat) return { ok: false, erro: 'entrega sem mensagem no privado' };
-  const capF = await capFields({ legs: row.legs, odd: +row.odd, cap: row.cap }, row.kind, code, c, k, +row.stake || 1);
-  let r = await tgCaption('editMessageCaption', { chat_id: row.owner_chat, message_id: row.owner_msg_id, ...capF }, 'caption', TIP);
-  if (!r.ok && /not modified/i.test(r.description ?? '')) r = { ok: true };
-  if (!r.ok) return { ok: false, erro: r.description };
   await sb(`channel_posts?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ casa: c, ...(code ? { share_code: code, link: await shareLink(code, c, k) } : {}) }) });
-  if (code) await TG('sendMessage', { chat_id: row.owner_chat, parse_mode: 'HTML', disable_notification: true, reply_parameters: { message_id: row.owner_msg_id, allow_sending_without_reply: true },
-    text: `🎟️ Bilhete pronto: a legenda acima já tem o link do bilhete. Se você já tinha programado este card, troque o programado por este.` }, TIP);
-  return { ok: true, id: row.id, casa: CASAS[c].nome, imagem: false, espelho: false };
+  if (row.fids?.n == null) { // entrega antiga em card (antes da lista)
+    const capF = await capFields({ legs: row.legs, odd: +row.odd, cap: row.cap }, row.kind, code, c, k, +row.stake || 1);
+    const r = await tgCaption('editMessageCaption', { chat_id: row.owner_chat, message_id: row.owner_msg_id, ...capF }, 'caption', TIP);
+    return r.ok || /not modified/i.test(r.description ?? '') ? { ok: true, id: row.id } : { ok: false, erro: r.description };
+  }
+  const r = await redesenha(row.owner_chat, row.owner_msg_id, k);
+  return r.ok ? { ok: true, id: row.id, casa: CASAS[c].nome, imagem: false, espelho: false } : { ok: false, erro: r.description ?? r.erro };
 }
 async function run() {
   const out: Record<string, unknown> = {};
@@ -559,13 +600,13 @@ function linhaDe(res: any, date: string, l: any) {
 }
 // ---------- conferir: green/red respondendo o próprio post; resumo do dia só para o dono ----------
 async function settle() {
-  const open: any[] = await sb('channel_posts?status=eq.postada&select=id,canal_id,date,kind,legs,odd,band,channel_msg_id,stake,espelho_chat,espelho_msg,cap') ?? [];
+  const open: any[] = await sb('channel_posts?status=eq.postada&select=id,canal_id,date,kind,legs,odd,band,channel_msg_id,stake,espelho_chat,espelho_msg,cap,owner_chat,owner_msg_id,fids') ?? [];
   if (!open.length) return 0;
   // gabarito · futebol (21/11): corrige pela ESPN, sem mandar nada no canal nem no privado
   const fut = await settleFut(open.filter(p => p.band === 'gab' && !(p.legs ?? []).length)).catch(e => { console.error('futebol', e); return 0; });
   const res = await getJ('results.json'); if (!res?.stats) return fut;
   const done = (date: string, team: string) => !!res.games?.[date]?.some((g: any[]) => g[1] === team || g[2] === team);
-  let n = 0; const days = new Set<string>();
+  let n = 0; const days = new Set<string>(), listas = new Set<string>();
   for (const p of open) {
     const legs = p.legs ?? [];
     if (!legs.length) continue; // gabarito sem pernas de NBA (futebol: settleFut acima; não leu: fica pendente)
@@ -594,8 +635,10 @@ async function settle() {
       await TG('sendMessage', { chat_id: chat, text, parse_mode: 'HTML', reply_parameters: { message_id: p.channel_msg_id, allow_sending_without_reply: true }, disable_notification: true });
       if (p.espelho_msg) await TG('sendMessage', { chat_id: p.espelho_chat, text, parse_mode: 'HTML', reply_parameters: { message_id: p.espelho_msg, allow_sending_without_reply: true }, disable_notification: true });
     }
+    if (k?.cfg.entrega === 'bot' && p.owner_msg_id && p.fids?.n != null) listas.add(`${p.owner_chat}|${p.owner_msg_id}|${p.canal_id}`); // 06/12: lista da rodada
     days.add(`${p.date}|${p.canal_id}`); n++;
   }
+  for (const l of listas) { const [ch, msg, cid] = l.split('|'); await redesenha(ch, msg, await canalById(cid)).catch(e => console.error('lista', e)); }
   for (const d of days) { const [date, cid] = d.split('|'); await dayReport(date, cid).catch(e => console.error('resumo', e)); }
   return n + fut;
 }
