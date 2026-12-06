@@ -84,6 +84,7 @@ function card(x: any): string {
   ];
   if (x.top?.length) L.push(`🏆 ${x.top.map((t: any, i: number) => `${['🥇', '🥈', '🥉'][i]} ${esc(t[0])} ${n2(t[1])}`).join(' · ')}`);
   if (x.oml) L.push(`🎯 Mínima <code>@${n2(x.oml)}</code> · EV 7% em <code>@${n2(x.om7)}</code>`);
+  if (x.score != null) L.push(`🧭 Confiança do preço <b>${x.score}/100</b>${c?.kelly?.corte ? ` · ✂️ ${c.kelly.corte}` : ''} <i>(em teste)</i>`);
   if (c?.sq?.length) {
     L.push(``, `📈 L5 <b>${c.l5[0]}/${c.l5[1]}</b> · L10 <b>${c.l10[0]}/${c.l10[1]}</b>${c.vs ? ` · vs ${x.o} <b>${c.vs[0]}/${c.vs[1]}</b>` : ''}`);
     L.push(`${dots(c.sq, x.l)}`);
@@ -165,7 +166,7 @@ async function record(U: any) {
   if (!U?.date || !Array.isArray(U.list)) return { ok: false, erro: 'lista inválida' };
   const now = Date.now(), iso = new Date(now).toISOString();
   await setCfg('UNDER_REC_AT', iso).catch(() => null); // batimento para a função `saude`
-  const have: any[] = await sb(`under_picks?date=eq.${U.date}&select=id,pid,mk,st,status,tip_utc,line,odd`) ?? [];
+  const have: any[] = await sb(`under_picks?date=eq.${U.date}&select=id,pid,mk,st,status,tip_utc,line,odd,pk_close`) ?? [];
   const K = (x: any) => `${x.pid}|${x.mk}|${x.st}`, byKey = new Map(have.map(h => [K(h), h]));
   const novas: any[] = [], seen = new Set<string>(); let atual = 0, fech = 0;
   for (const x of [...U.list, ...(U.tent ?? [])]) {
@@ -173,16 +174,16 @@ async function record(U: any) {
     if (!(Date.parse(x.tip) > now + 5 * 6e4)) continue; // jogo começando: vale a última leitura
     const k = `${x.pid}|${x.mk}|${x.st}`; seen.add(k);
     const h = byKey.get(k);
-    if (h) { if (+h.line !== +x.l || +h.odd !== +x.odd) { await sb(`under_picks?id=eq.${h.id}`, { method: 'PATCH', body: JSON.stringify({ line: x.l, odd: x.odd, pk_close: x.pf ?? x.pk, updated_at: iso }) }); atual++; } continue; }
+    if (h) { if (+h.line !== +x.l || +h.odd !== +x.odd || (x.pf != null && Math.abs((+h.pk_close || 0) - x.pf) >= .005)) { await sb(`under_picks?id=eq.${h.id}`, { method: 'PATCH', body: JSON.stringify({ line: x.l, odd: x.odd, pk_close: x.pf ?? x.pk, updated_at: iso }) }); atual++; } continue; }
     novas.push({ date: U.date, gatilho: x.gatilho ?? 'preco', st: x.st, pid: x.pid, name: x.n, team: x.t, opp: x.o, game: x.g, tip_utc: x.tip, mk: x.mk, side: 'u',
-      open_line: x.l, open_odd: x.odd, pk: x.pf ?? x.pk, q: x.q ?? null, ev: x.ev, stake: x.stake || null, trava: x.trava ?? null, ctx: { ...(x.ctx ?? {}), fonte: x.fonte ?? 'Kalshi', kalshi: x.pk ?? null, eua: x.pe ?? null, casas: x.ne ?? null, ...(x.nota != null ? { nota: x.nota, fat: x.fat, q99: x.q } : {}) },
+      open_line: x.l, open_odd: x.odd, pk: x.pf ?? x.pk, q: x.q ?? null, ev: x.ev, stake: x.stake || null, score: x.score ?? null, trava: x.trava ?? null, ctx: { ...(x.ctx ?? {}), fonte: x.fonte ?? 'Kalshi', kalshi: x.pk ?? null, eua: x.pe ?? null, casas: x.ne ?? null, ...(x.nota != null ? { nota: x.nota, fat: x.fat, q99: x.q } : {}) },
       line: x.l, odd: x.odd, pk_close: x.pf ?? x.pk, updated_at: iso });
   }
   if (novas.length) await sb('under_picks?on_conflict=date,pid,mk,st', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates' }, body: JSON.stringify(novas) });
   // fechamento das gravadas que saíram da lista (EV caiu, Kalshi sumiu…): segue a linha da 99play até o jogo
   for (const h of have) {
     if (seen.has(K(h)) || h.status !== 'aberta' || !(Date.parse(h.tip_utc) > now + 5 * 6e4)) continue;
-    const v = U.l9?.[`${h.pid}|${h.mk}`]; if (!v || (+h.line === +v[0] && +h.odd === +v[1])) continue;
+    const v = U.l9?.[`${h.pid}|${h.mk}`]; if (!v || (+h.line === +v[0] && +h.odd === +v[1] && (v[2] == null || Math.abs((+h.pk_close || 0) - v[2]) < .005))) continue;
     await sb(`under_picks?id=eq.${h.id}`, { method: 'PATCH', body: JSON.stringify({ line: v[0], odd: v[1], pk_close: v[2] ?? null, updated_at: iso }) }); fech++;
   }
   const av = await avisos(U, novas).catch(e => ({ erro: String(e) }));
@@ -219,7 +220,7 @@ async function avisos(U: any, novas: any[]) {
 const VAL: Record<string, (a: number[]) => number> = { PTS: a => a[1], REB: a => a[2], AST: a => a[3], '3PM': a => a[10], PRA: a => a[1] + a[2] + a[3], PR: a => a[1] + a[2], PA: a => a[1] + a[3], RA: a => a[2] + a[3],
   FTA: a => a[13], '3PA': a => a[11], '2PA': a => a[9] - a[11] };
 async function settle() {
-  const open: any[] = await sb('under_picks?status=eq.aberta&select=id,date,pid,team,mk,side,open_line,open_odd,stake') ?? [];
+  const open: any[] = await sb('under_picks?status=eq.aberta&select=id,date,pid,team,mk,side,open_line,open_odd,stake,line,odd,pk,pk_close,updated_at,ctx') ?? [];
   if (!open.length) return 0;
   const res = await fetch(PAGES + 'results.json?t=' + Math.floor(Date.now() / 6e5)).then(r => r.ok ? r.json() : null).catch(() => null);
   if (!res?.stats) return 'results.json indisponível';
@@ -233,24 +234,33 @@ async function settle() {
     if (a && a[0] > 0) { result = VAL[r.mk]?.(a) ?? null; if (result != null) status = result === L ? 'void' : (r.side === 'o' ? result > L : result < L) ? 'green' : 'red'; }
     const profit = status === 'green' ? r2(O - 1) : status === 'red' ? -1 : 0;
     const profit_k = S ? (status === 'green' ? r2(S * (O - 1)) : status === 'red' ? -S : 0) : null;
-    await sb(`under_picks?id=eq.${r.id}`, { method: 'PATCH', body: JSON.stringify({ status, result, profit, profit_k, settled_at: new Date().toISOString() }) }); n++;
+    await sb(`under_picks?id=eq.${r.id}`, { method: 'PATCH', body: JSON.stringify({ status, result, profit, profit_k, settled_at: new Date().toISOString(), ...fechamento(r),
+      ctx: { ...(r.ctx ?? {}), liq: { fonte: 'results.json', upTo: res.upTo ?? null, at: new Date().toISOString() } } }) }); n++;
   }
   return n;
+}
+// 06/12: fechamento = última leitura antes do jogo (record não mexe depois do início); três CLVs, positivo = melhor que o fechamento
+function fechamento(r: any) {
+  const u = (r.side ?? 'u') !== 'o', mesma = +r.line === +r.open_line;
+  const clv_odd = mesma && +r.odd > 1 && +r.open_odd > 1 ? Math.round((+r.open_odd / +r.odd - 1) * 1e4) / 1e4 : null;
+  const clv_line = r.line != null ? Math.round((u ? +r.open_line - +r.line : +r.line - +r.open_line) * 100) / 100 : null;
+  const clv_p = mesma && r.pk != null && r.pk_close != null ? Math.round((+r.pk_close - +r.pk) * 1e4) / 1e4 : null;
+  return { close_line: r.line ?? null, close_odd: r.odd ?? null, close_pk: r.pk_close ?? null, close_at: r.updated_at ?? null, clv_odd, clv_line, clv_p };
 }
 const clvOf = (x: any) => +x.line === +x.open_line && +x.odd > 1 ? +x.open_odd / +x.odd - 1 : null;
 function resumo(a: any[]) {
   const s = a.filter(x => x.status === 'green' || x.status === 'red'), g = s.filter(x => x.status === 'green').length;
   const l = s.reduce((t, x) => t + +x.profit, 0), lk = s.reduce((t, x) => t + (+x.profit_k || 0), 0), st = s.reduce((t, x) => t + (+x.stake || 0), 0);
   const c = a.map(clvOf).filter((v): v is number => v != null);
-  return { n: a.length, s: s.length, g, r: s.length - g, ab: a.filter(x => x.status === 'aberta').length, l, roi: s.length ? l / s.length : null, lk, roik: st ? lk / st : null, clv: c.length ? c.reduce((t, v) => t + v, 0) / c.length : null, nc: c.length };
+  return { n: a.length, s: s.length, g, r: s.length - g, ab: a.filter(x => x.status === 'aberta').length, l, roi: s.length ? l / s.length : null, lk, roik: st ? lk / st : null, clv: c.length ? c.reduce((t, v) => t + v, 0) / c.length : null, nc: c.length, ...(() => { const cp = a.map(x => x.clv_p).filter((v: any) => v != null).map(Number); return { cp: cp.length ? cp.reduce((t, v) => t + v, 0) / cp.length : null, ncp: cp.length, bate: cp.length ? cp.filter(v => v > 0).length / cp.length : null }; })() };
 }
-const linhaR = (o: any, k = false) => `${o.s} corrigidas${o.ab ? ` (+${o.ab} abertas)` : ''} · ${o.g}✅ ${o.r}❌ · <b>${un(o.l)}</b>${o.roi != null ? ` · ROI ${pc(o.roi, true)}` : ''}${k && o.roik != null ? `\n   No Kelly: ${un(o.lk)} · ROI ${pc(o.roik, true)}` : ''}${o.clv != null ? `\n   CLV ${pc(o.clv, true)} <i>(${o.nc} com a mesma linha no fechamento)</i>` : ''}`;
+const linhaR = (o: any, k = false) => `${o.s} corrigidas${o.ab ? ` (+${o.ab} abertas)` : ''} · ${o.g}✅ ${o.r}❌ · <b>${un(o.l)}</b>${o.roi != null ? ` · ROI ${pc(o.roi, true)}` : ''}${k && o.roik != null ? `\n   No Kelly: ${un(o.lk)} · ROI ${pc(o.roik, true)}` : ''}${o.clv != null ? `\n   CLV ${pc(o.clv, true)} <i>(${o.nc} com a mesma linha no fechamento)</i>` : ''}${o.cp != null ? `\n   CLV do preço justo <b>${o.cp >= 0 ? '+' : ''}${n1(o.cp * 100)} pt</b> · bateu o fechamento ${Math.round(o.bate * 100)}% <i>(${o.ncp})</i>` : ''}`;
 const dm = (d: string) => d.slice(8, 10) + '/' + d.slice(5, 7);
 const ICO: Record<string, string> = { green: '✅', red: '❌', void: '↩️', aberta: '⏳' };
 
 async function placar(): Promise<Out> {
   let P: any[] = [];
-  try { P = await sb('under_picks?select=date,st,gatilho,status,profit,profit_k,stake,line,odd,open_line,open_odd&order=date') ?? []; } catch { return { text: 'Não consegui ler o placar agora.', kb: { inline_keyboard: [VOLTA] } }; }
+  try { P = await sb('under_picks?select=date,st,gatilho,status,profit,profit_k,stake,line,odd,open_line,open_odd,clv_p&order=date') ?? []; } catch { return { text: 'Não consegui ler o placar agora.', kb: { inline_keyboard: [VOLTA] } }; }
   const d7 = new Date(Date.now() - 7 * 864e5 - 3 * 36e5).toISOString().slice(0, 10);
   P = P.filter(x => x.gatilho !== 'print');
   const W = P.filter(x => x.gatilho === 'peso'); P = P.filter(x => x.gatilho !== 'peso');
@@ -546,7 +556,11 @@ async function avaliarLeg(leg: any): Promise<{ t: string; pf: number | null; ev:
   return { t: `<blockquote>${Lh.join('\n')}</blockquote>`, pf: P.pf, ev };
 }
 
-async function avaliar(chat: number, legs: any[], oddTotal: number | null, casa: string | null, origem = ''): Promise<Out> {
+// 06/12: cada leitura (print, legenda ou texto) fica em under_prints no formato padronizado; a aposta continua manual ("Apostei")
+async function logPrint(o: any): Promise<number | null> {
+  try { const r = await sb('under_prints', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(o) }); return r?.[0]?.id ?? null; } catch (e) { console.error('under_prints', e); return null; }
+}
+async function avaliar(chat: number, legs: any[], oddTotal: number | null, casa: string | null, origem = '', meta: any = {}): Promise<Out> {
   if (!legs.length) return { text: 'Não achei jogador, mercado e linha. Manda assim: <code>hart rebotes menos 8,5 @1,87</code>', kb: { inline_keyboard: [VOLTA] } };
   legs = legs.map(l => ({ ...l, casa: l.casa ?? casa }));
   if (legs.length === 1 && !legs[0].odd && oddTotal) legs[0].odd = oddTotal;
@@ -554,6 +568,11 @@ async function avaliar(chat: number, legs: any[], oddTotal: number | null, casa:
   await setCfg('UNDER_AV_' + chat, JSON.stringify({ at: Date.now(), legs, oddTotal, casa }));
   await setCfg('UNDER_PEND_' + chat, 'null');
   const R = []; for (const l of legs.slice(0, 6)) R.push(await avaliarLeg(l));
+  const printId = meta.semLog ? (meta.printId ?? null) : await logPrint({ chat, file_id: meta.file ?? null, origem: meta.fonte ?? 'texto', casa, tipo: legs.length > 1 ? 'multipla' : 'simples',
+    pernas: legs.map(l => ({ pid: l.pid, nome: l.name, mk: l.mk, lado: l.side, linha: +l.line, odd: l.odd ?? null })), odd_total: oddTotal ?? null,
+    confianca: legs.every(l => l.odd) || oddTotal ? 1 : 0.6, status: 'lido', texto_bruto: meta.texto ? String(meta.texto).slice(0, 1000) : null,
+    avaliacao: R.map(r => ({ pf: r.pf, ev: r.ev })) });
+  await setCfg('UNDER_AV_' + chat, JSON.stringify({ at: Date.now(), legs, oddTotal, casa, printId }));
   let t = `<b>🔍 AVALIAÇÃO DA ENTRADA</b>${origem ? ` <i>${origem}</i>` : ''}\n\n` + R.map(r => r.t).join('\n');
   if (legs.length > 1 && oddTotal) {
     const ps = R.map(r => r.pf); const pAll = ps.every(p => p != null) ? ps.reduce((a, b) => a * b!, 1) : null;
@@ -575,7 +594,7 @@ async function oddAvaliacao(chat: number, text: string): Promise<Out | null> {
   const odd = parseFloat(m[1].replace(',', '.')); if (!(odd >= 1.01 && odd <= 50)) return null;
   const v = await pendenteAv(chat); if (!v || v.legs.length !== 1) return null;
   const casa = m[2] ? m[2].replace(/\b\w/g, c => c.toUpperCase()).slice(0, 20) : v.casa;
-  return avaliar(chat, [{ ...v.legs[0], odd, casa }], null, casa);
+  return avaliar(chat, [{ ...v.legs[0], odd, casa }], null, casa, '', { semLog: true, printId: v.printId ?? null });
 }
 async function apostarAv(chat: number, arg: string): Promise<Out> {
   const [, us] = arg.split('|'), u = +us > 0 ? +us : 1, v = await pendenteAv(chat), l = v?.legs?.[0];
@@ -591,23 +610,24 @@ async function apostarAv(chat: number, arg: string): Promise<Out> {
     if (!row) return { text: 'O bot já tem uma entrada desse jogador nesse mercado hoje com outra linha, então não consegui registrar essa. Anote à parte.', kb: { inline_keyboard: [VOLTA] } };
   } else await sb(`under_picks?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ ctx: { ...(row.ctx ?? {}), bet } }) });
   await setCfg('UNDER_PEND_' + chat, JSON.stringify({ id: row.id, at: Date.now() }));
+  if (v?.printId) await sb(`under_prints?id=eq.${v.printId}`, { method: 'PATCH', body: JSON.stringify({ pick_id: row.id }) }).catch(() => null);
   await setCfg('UNDER_AV_' + chat, 'null');
   const un = await unidade();
   return { text: `✅ <b>Aposta registrada</b>\n<blockquote>${l.side === 'u' ? '⬇️' : '⬆️'} <b>${esc(l.name)}</b> · ${SQN[l.mk] ?? l.mk} ${SIDE(l.side)} ${n1(+l.line)}\n💵 <code>@${n2(bet.odd)}</code> na ${esc(bet.casa)} · ${n1(u)}u = <b>${brl(u * un)}</b></blockquote>\nA correção sai sozinha depois do jogo e entra no /banca.`,
     kb: { inline_keyboard: [[BTN('↩️ Desfazer', `ud:${row.id}`), BTN('💼 Banca', '/banca')]] } };
 }
 // texto livre com lado e linha ("hart rebotes menos 8,5 @1,87") → avaliação
-async function avaliarTexto(chat: number, text: string, origem = ''): Promise<Out | null> {
+async function avaliarTexto(chat: number, text: string, origem = '', meta: any = {}): Promise<Out | null> {
   if (!sideLine(text) || !marketOf(text)) return null;
   const r = lerTexto(text, await jogadores());
   if (r.ambig?.length) return { text: `<b>Qual jogador?</b>`, kb: { inline_keyboard: [...r.ambig.map((p: any) => [BTN(`${p.name} (${p.team})`, `av:${p.id}|${text.replace(/\s+/g, ' ').slice(0, 40)}`)]), VOLTA] } };
   if (!r.legs.length) return null;
-  return avaliar(chat, r.legs, r.odd, casaDe(text), origem);
+  return avaliar(chat, r.legs, r.odd, casaDe(text), origem, { fonte: 'texto', texto: text, ...meta });
 }
 // ---------- fila dos prints (OCR no GitHub Actions) ----------
 async function printNovo(chat: number, msg: any): Promise<Out> {
   const cap = String(msg.caption ?? '');
-  if (cap) { const o = await avaliarTexto(chat, cap, '(pela legenda)'); if (o) return o; }
+  if (cap) { const o = await avaliarTexto(chat, cap, '(pela legenda)', { fonte: 'legenda', file: msg.photo ? msg.photo.at(-1).file_id : msg.document?.file_id }); if (o) return o; }
   const f = msg.photo ? msg.photo.at(-1).file_id : msg.document?.mime_type?.startsWith('image/') ? msg.document.file_id : null;
   if (!f) return { text: 'Mande o print como foto.', kb: { inline_keyboard: [VOLTA] } };
   await setCfg(`UNDER_PRINT_${msg.message_id}_${chat}`, JSON.stringify({ chat, file: f, cap, at: Date.now() }));
@@ -620,7 +640,8 @@ async function printOcr(id: string, texts: string[]) {
   let best: any = { legs: [], odd: null }, tx = '';
   for (const t of texts) { const r = lerTexto(`${t}\n${it.cap ?? ''}`, players); if (r.legs.length > best.legs.length || (r.legs.length === best.legs.length && r.odd && !best.odd)) { best = r; tx = t; } }
   const casa = casaDe(texts.join(' ') + ' ' + (it.cap ?? ''));
-  const o = best.legs.length ? await avaliar(it.chat, best.legs, best.odd, casa, '(lida do print)')
+  if (!best.legs.length) await logPrint({ chat: it.chat, file_id: it.file, origem: 'tesseract', casa, status: 'falhou', confianca: 0, texto_bruto: String(texts[0] ?? '').slice(0, 1000) });
+  const o = best.legs.length ? await avaliar(it.chat, best.legs, best.odd, casa, '(lida do print)', { fonte: 'tesseract', file: it.file, texto: tx })
     : { text: `📸 Não consegui achar jogador, mercado e linha nesse print.${texts[0]?.trim() ? `\n\n<i>Li isto:</i>\n<code>${esc(texts[0].replace(/\s+\n/g, '\n').trim().slice(0, 400))}</code>` : ''}\n\nDigite a entrada que eu avalio: <code>hart rebotes menos 8,5 @1,87</code>`, kb: { inline_keyboard: [VOLTA] } };
   await TG('sendMessage', { chat_id: it.chat, text: o.text, parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: o.kb });
   await sb(`bot_config?key=eq.UNDER_PRINT_${encodeURIComponent(id)}`, { method: 'DELETE' });

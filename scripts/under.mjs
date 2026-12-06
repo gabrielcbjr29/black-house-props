@@ -16,6 +16,7 @@ import { oidcHeaders } from '../collector/http.js';
 import { euaAt, nk, bestAt, BOOK_NAME } from '../public/eua.js';
 import { golazoAt } from '../collector/golazo.js';
 import { zonaMatch } from '../public/zonas.js';
+import { scoreOf, kellyFrac, aplicaTetos } from './score.mjs';
 import { buildProps } from '../public/engine.js';
 import { pesoOf, PESO } from './peso.mjs';
 
@@ -88,6 +89,12 @@ export function build({ slate, kalshi, novig, seq, bot, eua = null, prox = null,
     list.push({ pid: c.pid, n: c.name, t: c.team, o: c.opp, g: c.game, tip: c.tip, mk: c.mk, l: c.line, odd: c.odd, pf, fonte: eu ? 'EUA' : 'Kalshi', pk, pe: eu?.p ?? null, ne: eu?.n ?? null,
       q: c.q, ev, min: mins, st, trava: trava || null, stake: st === 'entrar' ? stakeOf(pf, c.odd, RCFG) : 0, ctx, dv: DV.get(c.pid + '|' + c.mk) ?? null });
   }
+  // 06/12: score de confiança (sombra) + Kelly pelo score (sombra) + tetos por jogador/jogo/dia (valem já, só reduzem)
+  for (const x of list) {
+    const sc = scoreOf(x, { gen: x.fonte === 'EUA' ? eua?.gen : kalshi?.gen, now }); x.score = sc.v;
+    x.ctx = { ...(x.ctx ?? {}), score: sc.p, kelly: { f: RCFG.frac, fScore: r3(kellyFrac(sc.v)), sombra: x.st === 'entrar' ? stakeOf(x.pf, x.odd, { ...RCFG, frac: kellyFrac(sc.v) }) : 0 } };
+  }
+  aplicaTetos(list.filter(x => x.st === 'entrar'));
   const ord = { entrar: 0, mira: 1, papel: 2 };
   list.sort((a, b) => ord[a.st] - ord[b.st] || b.ev - a.ev);
   // 🏹 Tentativas pelo peso (04/12, pedido do dono): FTA, 3PA e 2PA não têm casa sharp; a chance sai da 99play sem margem
@@ -134,6 +141,8 @@ export function build({ slate, kalshi, novig, seq, bot, eua = null, prox = null,
   for (const x of [...list, ...tent, ...px]) Object.assign(x, precos(x, eua, GZ));
   fora.sort((a, b) => b.evTop - a.evTop);
   const games = (slate?.games ?? []).map(g => ({ id: g.id, a: g.away, h: g.home, utc: g.timeUTC }));
+  for (const x of tent) { const sc = scoreOf({ ...x, fonte: x.fonte ?? 'Peso' }, { gen: eua?.gen, now }); x.score = sc.v; x.ctx = { ...(x.ctx ?? {}), score: sc.p }; }
+  aplicaTetos([...list, ...tent].filter(x => x.st === 'entrar'));
   return { v: 2, gen: new Date(now).toISOString(), date: S.date, cfg, kalshi: !!kalshi?.list?.length, eua: !!eua?.l, lidas: S.lidas, games, list, l9, fora: fora.slice(0, 15), prox: px.slice(0, 60), tent: tent.filter(x => x.st !== 'papel').concat(tent.filter(x => x.st === 'papel').sort((a, b) => (b.quente - a.quente) || b.nota - a.nota).slice(0, 15)),
     n: { tent: tent.length, quentes: tent.filter(x => x.quente).length, tentEntrar: tent.filter(x => x.st === 'entrar').length, entrar: list.filter(x => x.st === 'entrar').length, mira: list.filter(x => x.st === 'mira').length, papel: list.filter(x => x.st === 'papel').length, prox: px.length, proxMira: px.filter(x => x.st === 'mira').length, proxAbertas: pAb, proxComPreco: pPr, proxJogos: [...pj].map(x => { const [g, t] = x.split('|'); return { g, t }; }).sort((a, b) => a.t.localeCompare(b.t)) } };
 }

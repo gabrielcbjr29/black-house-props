@@ -23,14 +23,24 @@ if (check) process.exit(list.length ? 0 : 3);
 const dir = mkdtempSync(join(tmpdir(), 'print-'));
 const langs = (() => { try { return execFileSync('tesseract', ['--list-langs']).toString(); } catch { return ''; } })();
 const lang = /\bpor\b/.test(langs) ? 'por+eng' : 'eng';
-const ocr = f => { try { return execFileSync('tesseract', [f, '-', '-l', lang, '--psm', '4'], { stdio: ['ignore', 'pipe', 'ignore'] }).toString(); } catch { return ''; } };
+const ocr = (f, psm = '4') => { try { return execFileSync('tesseract', [f, '-', '-l', lang, '--psm', psm], { stdio: ['ignore', 'pipe', 'ignore'] }).toString(); } catch { return ''; } };
+const cv = (args) => { try { execFileSync('convert', args, { stdio: 'ignore' }); return true; } catch { return false; } };
 for (const it of list) {
   try {
     const im = await fetch(`${FN}?print=img&id=${encodeURIComponent(it.id)}`, { headers: H });
     if (!im.ok) throw new Error('imagem ' + im.status);
     const f = join(dir, it.id + '.img'); writeFileSync(f, Buffer.from(await im.arrayBuffer()));
-    const texts = [ocr(f)];
-    try { const g = join(dir, it.id + '-inv.png'); execFileSync('convert', [f, '-colorspace', 'Gray', '-resize', '200%', '-negate', '-normalize', g]); texts.push(ocr(g)); } catch {}
+    // 06/12: três versões da imagem (original, cinza ampliada, invertida com contraste) em dois modos do tesseract;
+    // print muito alto (múltipla) também vai em faixas. O bot fica com a leitura que achar mais pernas com odd.
+    const texts = [ocr(f, '4'), ocr(f, '6')];
+    const g = join(dir, it.id + '-g.png'), n = join(dir, it.id + '-n.png');
+    if (cv([f, '-colorspace', 'Gray', '-resize', '200%', '-sharpen', '0x1', g])) texts.push(ocr(g, '4'));
+    if (cv([f, '-colorspace', 'Gray', '-resize', '200%', '-negate', '-normalize', n])) { texts.push(ocr(n, '4'), ocr(n, '6')); }
+    try {
+      const [w, h] = execFileSync('identify', ['-format', '%w %h', f]).toString().split(' ').map(Number);
+      if (h > 2.2 * w) { const fx = join(dir, it.id + '-f-%d.png'); if (cv([f, '-crop', `${w}x${Math.round(w * 1.2)}`, '+repage', '-colorspace', 'Gray', '-resize', '200%', fx])) {
+        let i = 0, all = ''; while (i < 12) { const p = fx.replace('%d', String(i)); try { all += ocr(p, '6') + '\n'; } catch { break; } i++; } texts.push(all); } }
+    } catch { /* sem identify: segue com as versões acima */ }
     const r = await fetch(FN + '?print=ocr', { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: it.id, texts }) }).then(r => r.json()).catch(e => ({ ok: false, erro: String(e) }));
     console.log(`  ${it.id}: ${r.ok ? `${r.legs} perna(s)${r.odd ? ' @' + r.odd : ''}` : 'erro ' + r.erro}`);
   } catch (e) { console.log(`  ${it.id}: falhou (${e.message})`); }

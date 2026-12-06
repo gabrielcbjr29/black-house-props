@@ -22,6 +22,7 @@ import { execSync } from 'node:child_process';
 import { buildProps, evaluate, devig } from '../public/engine.js';
 import { kalshiAt, norm, ALV } from './alavanca.mjs';
 import { golazoAt } from '../collector/golazo.js';
+import { euaAt } from '../public/eua.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const W = +(process.env.BOT_W || .4);
@@ -32,7 +33,9 @@ const r4 = x => x == null || !Number.isFinite(x) ? null : Math.round(x * 1e4) / 
 export const COLS = ['pid', 'mk', 'L', 'o', 'u', 'pO', 'pM', 'q', 'gO', 'gU', 'k', 'exp', 'st', 'mt', 'tip',
   'fL', 'fo', 'fu', 'fpO', 'fq', 'fk', 'kf', 'fmt', 'y',
   // Golazo (29/11): chance sem margem do over e melhores odds na linha de fechamento; e a chance na abertura
-  'zq', 'zo', 'zu', 'fzq'];
+  'zq', 'zo', 'zu', 'fzq',
+  // casas dos EUA (06/12, auditoria da Golazo): chance justa do over no fechamento (linha de fechamento), na abertura e nº de casas
+  'e', 'fe', 'en'];
 const IDX = { pts: 1, reb: 2, ast: 3, stl: 4, blk: 5, tov: 6, pf: 7, fgm: 8, fga: 9, tpm: 10, tpa: 11, ftm: 12, fta: 13 };
 const MKS = { PTS: ['pts'], REB: ['reb'], AST: ['ast'], '3PM': ['tpm'], PRA: ['pts', 'reb', 'ast'], PR: ['pts', 'reb'], PA: ['pts', 'ast'],
   RA: ['reb', 'ast'], FGM: ['fgm'], FGA: ['fga'], '3PA': ['tpa'], FTM: ['ftm'], FTA: ['fta'], STL: ['stl'], BLK: ['blk'],
@@ -45,7 +48,7 @@ export function statOf(a, mk) {
 }
 
 /* uma leitura (coleta): atualiza as linhas abertas com o que a 99play e a Kalshi mostram agora */
-export function observe(state, slate, kalshi, now = Date.now(), { w = W, golazo = null } = {}) {
+export function observe(state, slate, kalshi, now = Date.now(), { w = W, golazo = null, eua = null } = {}) {
   const d = slate?.meta?.date; if (!d) return 0;
   const kOk = kalshi?.list?.length && kalshi.date === d && !(kalshi.gen && Math.abs(now - Date.parse(kalshi.gen)) / 36e5 >= ALV.staleH);
   const K = kOk ? new Map(kalshi.list.map(k => [norm(k.name) + '|' + k.mk, k])) : null;
@@ -64,14 +67,16 @@ export function observe(state, slate, kalshi, now = Date.now(), { w = W, golazo 
     const kk = K?.get(norm(pr.p.name) + '|' + pr.mk);
     const kAt = line => kk && ALV.mk.includes(pr.mk) ? r4(kalshiAt(kk, line, pr.mk)?.p) : null;
     const z = GZ.size ? zAt(pr, L) : null;
+    const eAt = line => { const x = eua ? euaAt(eua, pr.p.name, pr.mk, line, 'o') : null; return x ? { p: r4(x.p), n: x.n } : null; }, eu = eAt(L);
     const f = old?.f ?? { L, o: b.o, u: b.u, pO: r4(e.over.p), q: r4(dv.pO), k: kAt(L), at };
-    if (f.zq == null && f.L === L && z?.q != null) f.zq = z.q;         // primeira leitura da Golazo na linha de abertura
+    if (f.zq == null && f.L === L && z?.q != null) f.zq = z.q;
+    if (f.e == null && f.L === L && eu?.p != null) f.e = eu.p;           // primeira leitura das casas dos EUA na linha de abertura         // primeira leitura da Golazo na linha de abertura
     if (f.k == null && f.L === L) f.k = kAt(L);           // primeira leitura da Kalshi na linha de abertura
     state[key] = { d, pid: String(pr.p.id), mk: pr.mk, L, o: b.o, u: b.u, pO: r4(e.over.p), pM: r4(e.over.pModel), q: r4(dv.pO),
       // Kalshi no fechamento = última leitura válida antes do jogo (na linha de fechamento e na linha de abertura)
       gO: e.over.grade ?? null, gU: e.under.grade ?? null, k: kAt(L) ?? (old?.L === L ? old.k : null), kf: kAt(f.L) ?? old?.kf ?? null,
       exp: pr.ctx?.exp == null ? null : Math.round(pr.ctx.exp * 10) / 10, st: pr.p.status ?? null, at, tip: pr.game.timeUTC, f,
-      z: z ?? (old?.L === L ? old.z : null) };
+      z: z ?? (old?.L === L ? old.z : null), e: eu ?? (old?.L === L ? old.e : null) };
     n++;
   }
   return n;
@@ -94,7 +99,7 @@ export function settle(state, results, { keepDays = 3 } = {}) {
     const f = r.f ?? {}, tip = Date.parse(r.tip), mt = t => t ? Math.round((tip - Date.parse(t)) / 6e4) : null;
     (out[r.d] ||= []).push([r.pid, r.mk, r.L, r.o, r.u, r.pO, r.pM, r.q, r.gO, r.gU, r.k, r.exp, r.st, mt(r.at), r.tip,
       f.L ?? null, f.o ?? null, f.u ?? null, f.pO ?? null, f.q ?? null, f.k ?? null, r.kf ?? null, mt(f.at), y,
-      r.z?.q ?? null, r.z?.o ?? null, r.z?.u ?? null, f.zq ?? null]);
+      r.z?.q ?? null, r.z?.o ?? null, r.z?.u ?? null, f.zq ?? null, r.e?.p ?? null, f.e ?? null, r.e?.n ?? null]);
   }
   return { days: out, voids, pushes };
 }
@@ -276,7 +281,7 @@ async function main() {
     console.log(`backfill: ${n} coletas desde ${since}`);
   } else {
     state = readJ(fOpen, {}); days = loadDays(dir);
-    lidas = observe(state, readJ(join(pub, 'data', 'slate.json'), null), readJ(join(pub, 'data', 'kalshi.json'), null), Date.now(), { golazo: readJ(join(pub, 'data', 'golazo.json'), null) });
+    lidas = observe(state, readJ(join(pub, 'data', 'slate.json'), null), readJ(join(pub, 'data', 'kalshi.json'), null), Date.now(), { golazo: readJ(join(pub, 'data', 'golazo.json'), null), eua: readJ(join(pub, 'data', 'eua.json'), null) });
     console.log(`leitura de agora: ${lidas} linhas da 99play antes do jogo`);
   }
   const st = settle(state, results);
