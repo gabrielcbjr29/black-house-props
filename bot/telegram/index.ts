@@ -1887,6 +1887,38 @@ const canalByChat = async (chat: number | string) => (await canalRows(`&chat_id=
 const canalById = async (id: number | string) => (await canalRows(`&id=eq.${encodeURIComponent(String(id))}`))[0];
 const isAdmin = async (chatId: number | string) => String(chatId) === (await cfg()).allowed[0];
 const canEdit = async (k: Canal | undefined, user: number | string) => !!k && (String(k.owner) === String(user) || await isAdmin(user));
+// fila de aprovação (06/12): /apv <canal> <data> <lote> a (postar todas menos as marcadas) | n (nenhuma) | x <i> (marca/desmarca)
+// Lote em bot_config APROV_S_<canal>_<data> (gravado pela função canal); decisão em APROV_D_<canal>_<data>.
+async function apvCb(cq: any, text: string, user: number | string) {
+  const [, cid, date, bs, act, is] = text.trim().split(/\s+/);
+  const ans = (t: string) => TG('answerCallbackQuery', { callback_query_id: cq.id, text: t });
+  if (!cid || !date) { await ans('Fila já fechada.'); return; }
+  const k = (await canalRows(`&id=eq.${encodeURIComponent(cid)}`))[0];
+  if (!(await canEdit(k, user))) { await ans('Só o dono do canal aprova.'); return; }
+  const J = async (key: string) => { try { return JSON.parse(await cfgV(key) ?? '{}'); } catch { return {}; } };
+  const S = await J(`APROV_S_${cid}_${date}`), D = await J(`APROV_D_${cid}_${date}`), b = +bs;
+  const keys: string[] = S.b?.[b] ?? []; if (!keys.length) { await ans('Lote não encontrado.'); return; }
+  const ex: Record<string, number[]> = D.ex ?? {}, mk = new Set<number>(ex[b] ?? []);
+  const ok = new Set<string>(D.ok ?? []), no = new Set<string>(D.no ?? []);
+  const chat = cq.message?.chat?.id, mid = cq.message?.message_id;
+  if (act === 'x') {
+    const i = +is; mk.has(i) ? mk.delete(i) : mk.add(i); ex[b] = [...mk];
+    await putCfgKey(`APROV_D_${cid}_${date}`, JSON.stringify({ ...D, ex }));
+    const rows: any[] = [[BTN(`✅ Postar ${keys.length - mk.size} de ${keys.length}`, `/apv ${cid} ${date} ${b} a`), BTN('🚫 Nenhuma', `/apv ${cid} ${date} ${b} n`)]];
+    const xs = keys.map((_, j) => BTN(mk.has(j) ? `↩️ ${j + 1}` : `❌ ${j + 1}`, `/apv ${cid} ${date} ${b} x ${j}`));
+    for (let j = 0; j < xs.length; j += 5) rows.push(xs.slice(j, j + 5));
+    await TG('editMessageReplyMarkup', { chat_id: chat, message_id: mid, reply_markup: { inline_keyboard: rows } });
+    await ans(mk.has(i) ? `Entrada ${i + 1} fora` : `Entrada ${i + 1} de volta`);
+    return;
+  }
+  const yes = act === 'a' ? keys.filter((_, j) => !mk.has(j)) : [], nao = keys.filter(x => !yes.includes(x));
+  for (const x of yes) { ok.add(x); no.delete(x); }
+  for (const x of nao) { no.add(x); ok.delete(x); }
+  await putCfgKey(`APROV_D_${cid}_${date}`, JSON.stringify({ ...D, ex, ok: [...ok], no: [...no] }));
+  const lab = act === 'a' ? `✅ Aprovadas ${yes.length}${nao.length ? ` · fora ${nao.length}` : ''} · saem no horário` : '🚫 Lote recusado';
+  await TG('editMessageReplyMarkup', { chat_id: chat, message_id: mid, reply_markup: { inline_keyboard: [[BTN(lab, `/apv ${cid} ${date} ${b} ${act}`)]] } });
+  await ans(act === 'a' ? `✅ ${yes.length} aprovadas para ${k.title ?? 'o canal'}` : 'Nenhuma vai sair desse lote');
+}
 async function saveCfg(k: Canal, patch: Record<string, unknown>) {
   const raw = ((await sb(`canais?id=eq.${k.id}&select=cfg`)) ?? [])[0]?.cfg ?? {};
   await sb(`canais?id=eq.${k.id}`, { method: 'PATCH', body: JSON.stringify({ cfg: { ...raw, ...patch } }) });
@@ -2333,6 +2365,8 @@ async function handle(update: any) {
     await TG('answerCallbackQuery', { callback_query_id: cq.id, text: r ? r.text.replace(/<[^>]+>/g, '') : '✅ Casa do post trocada' });
     return;
   }
+  // 06/12: fila de aprovação dos canais (a função canal manda a lista; aqui grava a decisão do dono)
+  if (cq && /^\/apv/.test(text)) { await apvCb(cq, text, cq.from?.id ?? chatId); return; }
   // teclado fixo (botões de baixo): vira comando
   if (!cq && KBMAP[text.trim()]) text = KBMAP[text.trim()];
   // /start: liga o teclado fixo (uma mensagem curta) e mostra o início

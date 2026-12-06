@@ -11,6 +11,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'node
 import { lines99 } from '../public/clv.js';
 import { alavancaPlan } from './alavanca.mjs';
 import { criarPlan } from './criar.mjs';
+import { volumePlan } from './volume.mjs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JER } from '../public/engine.js';
@@ -356,8 +357,18 @@ async function main() {
   writeFileSync(join(ROOT, 'data', 'linhas99.json'), JSON.stringify(lines99(slate)));
   const botOk = bot?.date === slate.meta?.date ? bot : null;
   const kalshi = existsSync(join(ROOT, 'data', 'kalshi.json')) ? J('kalshi.json') : null;
-  const P = hub?.canais?.length && botOk ? applyAlavanca({ ...planHub({ bot: botOk, slate, events, hub }), gen: strat?.gen ?? null }, { hub, slate, kalshi, events })
+  // 06/12: canais em modo volume (sequência + matchup, sem EV) saem da divisão do hub e têm a pauta do scripts/volume.mjs
+  const isVol = c => c.cfg?.modo === 'volume';
+  const hubEV = hub ? { ...hub, canais: (hub.canais ?? []).filter(c => !isVol(c)) } : hub;
+  const P = hub?.canais?.length && botOk ? applyAlavanca({ ...planHub({ bot: botOk, slate, events, hub: hubEV }), gen: strat?.gen ?? null }, { hub: hubEV, slate, kalshi, events })
     : plan({ strat, slate, events, bot: botOk });
+  const volC = (hub?.canais ?? []).filter(isVol);
+  if (P.v === 2 && volC.length && botOk) {
+    const ids = new Set(volC.map(c => c.id));
+    const V = volumePlan({ bot: botOk, slate, events, chans: volC, posted: (hub.postados ?? []).filter(p => ids.has(p.canal_id)) });
+    for (const [id, c] of Object.entries(V.canais)) P.canais[id] = { modo: 'volume', singles: c.singles.map(packS), multis: c.multis.map(packM(id)) };
+    console.log(`volume: ${V.pool} linhas com sequência no pool`);
+  }
   const dir = join(ROOT, 'data', 'canal'); rmSync(dir, { recursive: true, force: true }); mkdirSync(join(dir, '365'), { recursive: true });
   const font = f => readFileSync(join(ROOT, 'fonts', f)).toString('base64');
   const css = CSS(font); const css365 = CSS365(font);

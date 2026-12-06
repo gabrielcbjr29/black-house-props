@@ -237,6 +237,44 @@ async function mirror(row: any, k: Canal) {
 const fresh = (x: any, now: number) => legsOf(x).every((l: any) => Date.parse(l.tip) > now + LEAD && (!l.t9 || now - Date.parse(l.t9) < STALE));
 
 const identOf = (l: any) => `${l.pid}-${l.mk}`;
+// ---------- fila de aprovação (06/12, pedido do dono: "aprovo com 1 toque") ----------
+// Canal com cfg.aprovar: nada sai sem o dono aprovar. A partir de 1 h antes do horário do canal, as entradas novas da
+// pauta vão para o privado do dono (álbum com os cards + lista com botões ✅ Postar todas / ❌ n / 🚫 Nenhuma). O bot
+// (função telegram) grava a decisão em bot_config APROV_D_<canal>_<data> = { ok: [...], no: [...], ex: { lote: [i] } };
+// aqui só lemos. O que foi mandado fica em APROV_S_<canal>_<data> = { sent: [...], b: [[keys do lote]] }. Aprovadas
+// saem no ritmo de sempre (espaçadas até 40 min antes do jogo; bingos no horário de cada faixa).
+const descOf = (x: any) => legsOf(x).length > 1 ? `🎰 Bingo @${n2(x.odd)} · ${legsOf(x).length} pernas`
+  : `${esc(x.name)} · ${MKS[x.mk] ?? x.mk} ${x.side === 'o' ? 'mais' : 'menos'} ${n1(x.line)} @${n2(x.odd)}${x.l10 ? ` · L10 ${x.l10[0]}/${x.l10[1]}` : ''}`;
+const jsonCfg = async (key: string) => { try { return JSON.parse(await cfg(key, '{}')); } catch { return {}; } };
+async function aprovFila(k: Canal, date: string, h: number, items: any[], gen: string) {
+  const S = await jsonCfg(`APROV_S_${k.id}_${date}`), D = await jsonCfg(`APROV_D_${k.id}_${date}`);
+  const sent = new Set<string>(S.sent ?? []), ok = new Set<string>(D.ok ?? []), no = new Set<string>(D.no ?? []);
+  const novos = items.filter(x => !sent.has(x.key));
+  let mandou = 0;
+  if (novos.length && h >= +(k.cfg.inicio ?? 10) - 1) {
+    const own = await owner(k);
+    if (own) {
+      const b = (S.b ?? []).length, c = casaOf(k.cfg.casa);
+      for (let i = 0; i < novos.length; i += 10) { // álbum com os cards (10 por álbum)
+        const media = novos.slice(i, i + 10).map((x, j) => ({ type: 'photo', media: APP + (c === '365' ? (x.img365 ?? img365(x.img)) : x.img) + '?v=' + encodeURIComponent(gen ?? Date.now()),
+          caption: `${i + j + 1}. ${descOf(x).replace(/<[^>]+>/g, '')}` }));
+        await TG('sendMediaGroup', { chat_id: own, media });
+      }
+      const lista = novos.map((x, i) => `${i + 1}. ${descOf(x)}${legsOf(x).length > 1 ? '\n' + legsOf(x).map((l: any) => `     · ${esc(l.name)} ${MKS[l.mk] ?? l.mk} ${l.side === 'o' ? 'mais' : 'menos'} ${n1(l.line)} @${n2(l.odd)}`).join('\n') : ''}`).join('\n');
+      const xs = novos.map((_, i) => ({ text: `❌ ${i + 1}`, callback_data: `/apv ${k.id} ${date} ${b} x ${i}` }));
+      const rows = [[{ text: `✅ Postar todas (${novos.length})`, callback_data: `/apv ${k.id} ${date} ${b} a` }, { text: '🚫 Nenhuma', callback_data: `/apv ${k.id} ${date} ${b} n` }]];
+      for (let i = 0; i < xs.length; i += 5) rows.push(xs.slice(i, i + 5));
+      const r = await TG('sendMessage', { chat_id: own, parse_mode: 'HTML', reply_markup: { inline_keyboard: rows },
+        text: `📋 <b>Fila · ${esc(k.title ?? 'Canal')}</b> · ${novos.length} ${novos.length === 1 ? 'entrada nova' : 'entradas novas'}\n<blockquote expandable>${lista}</blockquote>\n<i>✅ posta todas (menos as marcadas com ❌). Saem espaçadas até 40 min antes de cada jogo; bingos no horário de cada faixa.</i>` });
+      if (r.ok) {
+        for (const x of novos) sent.add(x.key);
+        await setCfg(`APROV_S_${k.id}_${date}`, JSON.stringify({ sent: [...sent], b: [...(S.b ?? []), novos.map(x => x.key)] }));
+        mandou = novos.length;
+      }
+    }
+  }
+  return { ok, no, sent, mandou, pend: items.filter(x => sent.has(x.key) && !ok.has(x.key) && !no.has(x.key)).length };
+}
 async function run() {
   const out: Record<string, unknown> = {};
   out.conferidas = await settle().catch(e => ({ erro: String(e) }));
@@ -256,7 +294,8 @@ async function run() {
     if (k.cfg.gabarito) { res[k.title ?? k.id] = 'gabarito (só lê)'; continue; } // 21/11: canal principal do usuário: o bot nunca posta lá
     const pauta = P.v === 2 ? P.canais?.[k.id] : (k.id === ks[0].id ? P : null); // pauta antiga (um canal só)
     if (k.cfg.desde && date < k.cfg.desde) { res[k.title ?? k.id] = `começa na rodada de ${k.cfg.desde}`; continue; } // 22/11: canal novo com data de estreia
-    if (h < +(k.cfg.inicio ?? 10)) { res[k.title ?? k.id] = `antes de ${k.cfg.inicio}h`; continue; }
+    const cedo = h < +(k.cfg.inicio ?? 10); // fila de aprovação: a lista vai ao dono 1 h antes; postar, só a partir do horário
+    if (h < +(k.cfg.inicio ?? 10) - (k.cfg.aprovar ? 1 : 0)) { res[k.title ?? k.id] = `antes de ${k.cfg.inicio}h`; continue; }
     if (!pauta?.singles?.length && !pauta?.multis?.length) { await emptyWarn(k, date); res[k.title ?? k.id] = 'pauta vazia'; continue; }
     const done = doneAll.filter(d => d.canal_id === k.id);
     const keys = new Set(done.map(d => d.pkey)), bands = new Set(done.filter(d => d.kind === 'multipla').map(d => bandKey(d.band)));
@@ -267,7 +306,19 @@ async function run() {
     let shared = done.filter(d => d.kind === 'simples' && (d.legs ?? []).some((l: any) => others.has(identOf(l)))).length;
     const posted: string[] = [];
     const nS = done.filter(d => d.kind === 'simples').length;
-    const rest = (pauta.singles ?? []).filter((x: any) => !keys.has(x.key) && !pids.has(x.pid) && fresh(x, now) && (!others.has(identOf(x)) || shared < cap));
+    let rest = (pauta.singles ?? []).filter((x: any) => !keys.has(x.key) && !pids.has(x.pid) && fresh(x, now) && (!others.has(identOf(x)) || shared < cap));
+    // 06/12: bingos dos canais em modo volume saem sempre (sem precisar de multisPost)
+    const multisOn = !!k.cfg.multisPost || k.cfg.modo === 'volume';
+    let mOk: Set<string> | null = null, fila: any = null;
+    if (k.cfg.aprovar) { // fila de aprovação: manda as novas para o dono e posta só as aprovadas
+      const S0 = await jsonCfg(`APROV_S_${k.id}_${date}`), D0 = await jsonCfg(`APROV_D_${k.id}_${date}`), sent0 = new Set(S0.sent ?? []), no0 = new Set(D0.no ?? []);
+      const aberto = rest.filter((x: any) => sent0.has(x.key) && !no0.has(x.key)).length; // já na fila (aprovadas ou esperando)
+      const novasS = rest.filter((x: any) => !sent0.has(x.key)).slice(0, Math.max(0, max - nS - aberto));
+      const mCand = multisOn ? (pauta.multis ?? []).filter((m: any) => !bands.has(bandKey(m.band)) && fresh(m, now)) : [];
+      fila = await aprovFila(k, date, h, [...rest.filter((x: any) => sent0.has(x.key)), ...novasS, ...mCand], P.gen);
+      rest = cedo ? [] : rest.filter((x: any) => fila.ok.has(x.key) && !fila.no.has(x.key));
+      mOk = cedo ? new Set() : fila.ok;
+    }
     const need = Math.min(max - nS, rest.length);
     if (need > 0) {
       const deadline = Math.max(...rest.map((x: any) => Date.parse(x.tip) - LEAD));
@@ -287,8 +338,9 @@ async function run() {
     }
     // 29/11 (pedido do dono): múltiplas ficam só para ver (/multipla, escadas, app); o sistema não posta nem planilha.
     // Volta só com cfg.multisPost = true no canal.
-    for (const m of k.cfg.multisPost ? pauta.multis ?? [] : []) {
+    for (const m of multisOn ? pauta.multis ?? [] : []) {
       if (bands.has(bandKey(m.band)) || !fresh(m, now)) continue;
+      if (mOk && (!mOk.has(m.key) || fila.no.has(m.key))) continue; // fila de aprovação: só bingo aprovado
       const first = Math.min(...m.legs.map((l: any) => Date.parse(l.tip)));
       if (h < slotOf(m) && first - now > 90 * 6e4) continue;
       const r = await post(m, 'multipla', date, P.gen, k);
@@ -296,7 +348,7 @@ async function run() {
       if (!r.ok && await postFail(k, date, r.description)) break;
       await new Promise(ok => setTimeout(ok, 1200));
     }
-    res[k.title ?? k.id] = { simples_hoje: nS + posted.filter(p => p.startsWith('simples')).length, repetidas: shared, posted };
+    res[k.title ?? k.id] = { simples_hoje: nS + posted.filter(p => p.startsWith('simples')).length, repetidas: shared, posted, ...(fila ? { fila: { mandou: fila.mandou, esperando: fila.pend, aprovadas: fila.ok.size } } : {}) };
   }
   return { ...out, date, canais: res };
 }
@@ -559,7 +611,8 @@ Deno.serve(guarda('canal', async (req: Request) => {
     if (ok('tok')) return json({ canal: u.searchParams.get('canal'), t: await tokOf(u.searchParams.get('canal') ?? '') });
     if (u.searchParams.has('hub')) { // público: só o necessário para a divisão (sem chat, dono ou links)
       const ks = (await canais()).filter(k => k.cfg.on !== false && k.cfg.modo !== 'espelho'), d = etDate();
-      const pick = (c: any) => ({ max: c.max, oddMin: c.oddMin, oddMax: c.oddMax, evMin: c.evMin, mercados: c.mercados, lado: c.lado, multis: c.multis, metodo: c.metodo ?? null });
+      const pick = (c: any) => ({ max: c.max, oddMin: c.oddMin, oddMax: c.oddMax, evMin: c.evMin, mercados: c.mercados, lado: c.lado, multis: c.multis, metodo: c.metodo ?? null,
+        ...(c.modo === 'volume' ? { modo: 'volume', bingos: c.bingos ?? null, legMin: c.legMin, legMax: c.legMax } : {}) }); // 06/12: modo volume
       const postados = (await sb(`channel_posts?date=eq.${d}&select=canal_id,kind,pkey,band,legs`) ?? []).map((p: any) => ({ ...p, legs: (p.legs ?? []).map((l: any) => ({ pid: l.pid, mk: l.mk, side: l.side })) }));
       return json({ date: d, canais: ks.map(k => ({ id: k.id, cfg: pick(k.cfg) })), postados });
     }
