@@ -55,7 +55,7 @@ async function run() {
   const tips = (bot?.games ?? []).map((g: any) => Date.parse(g.utc)).filter(Boolean).sort((a: number, b: number) => a - b);
   const janela = tips.length && Date.now() > tips[0] - 6 * 36e5 && Date.now() < tips.at(-1);
   for (const [id, nome, k] of [['grava-under', 'Gravação do Under', 'UNDER_REC_AT'], ['grava-estr', 'Gravação das estratégias', 'EST_REC_AT']] as const) {
-    const m = minDe(C[k]); const parado = !!janela && (m == null || m > L.grava);
+    const m = minDe(C[k]); const parado = !!janela && m != null && m > L.grava; // sem batimento ainda = desconhecido, não alerta
     ck.push({ id, nome, ok: !parado, sig: parado ? String(C[k] ?? 'nunca') : '', msg: m == null ? 'nunca gravou' : `última gravação às ${hBR(C[k])} (há ${m} min)${janela ? '' : ' · fora do horário de jogo'}` });
   }
   // 4) créditos da The Odds API (restante, ritmo do mês e pico do dia)
