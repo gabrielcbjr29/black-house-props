@@ -388,6 +388,17 @@ async function ajustarOdd(chat: number, text: string): Promise<Out | null> {
   const odd = parseFloat(m[1].replace(',', '.')); if (!(odd >= 1.01 && odd <= 20)) return null;
   const pend = JSON.parse((await sb(`bot_config?key=eq.UNDER_PEND_${chat}&select=value`).catch(() => null))?.[0]?.value ?? 'null');
   if (!pend || Date.now() - pend.at > 6 * 36e5) return null;
+  if (pend.tbl === 'cacaln' || (pend.tbl === 'caca' && /^\d/.test(m[2] ?? ''))) {
+    // "7,5 1,70 bet365" = linha, odd e casa; "7,5" sozinho = só a linha (devolve a odd mínima)
+    const nums = (text.match(/\d+(?:[.,]\d+)?/g) ?? []).map(x => parseFloat(x.replace(',', '.')));
+    const casa = text.replace(/@/g, ' ').replace(/\d+(?:[.,]\d+)?/g, ' ').trim().replace(/\s+/g, ' ') || null;
+    // linha é sempre inteira ou ,5; um número só com 2 casas (1,85) é odd na linha do aviso
+    let L: number = nums[0], o: number | null = nums[1] ?? null;
+    if (nums.length === 1 && !Number.isInteger(L * 2)) { o = L; L = NaN; }
+    if ((Number.isFinite(L) && !(L > 0 && L < 100)) || (o != null && !(o >= 1.01 && o <= 20))) return null;
+    if (!Number.isFinite(L) && pend.tbl === 'caca') return ajustarCaca(pend.id, o!, casa ?? undefined);
+    return pend.tbl === 'caca' && o != null ? ajustarCaca(pend.id, o, casa ?? undefined, L) : linhaCaca(chat, pend.id, L, o, casa);
+  }
   if (pend.tbl === 'caca') return ajustarCaca(pend.id, odd, m[2]);
   const row = (await sb(`under_picks?id=eq.${pend.id}&select=id,name,mk,open_line,ctx`))?.[0]; if (!row?.ctx?.bet) return null;
   const casa = m[2] ? m[2].replace(/\b\w/g, c => c.toUpperCase()).slice(0, 20) : row.ctx.bet.casa;
@@ -421,12 +432,64 @@ async function apostarCaca(chat: number, id: string): Promise<Out> {
   return { text: `✅ <b>Registrei 1u</b> · ${esc(row.name)} ${NOME[row.mk] ?? row.mk} menos de ${n1(+row.line)}\nAgora me mande a <b>odd e a casa</b> que você pegou, assim: <code>1,85 bet365</code>\n<i>(odd mínima ${n2(+row.odd_min)} · alvo ${n2(+row.odd_alvo)})</i>${comecou ? '\n⚠️ <i>O jogo já começou.</i>' : ''}`,
     kb: { inline_keyboard: [[BTN('↩️ Desfazer', `cd:${row.id}`), BTN('🛒 Caça-odd', '/caca')]] } };
 }
-async function ajustarCaca(id: number, odd: number, casa0?: string): Promise<Out | null> {
+async function ajustarCaca(id: number, odd: number, casa0?: string, L0?: number): Promise<Out | null> {
   const row = (await sb(`caca_picks?id=eq.${+id}&select=id,name,mk,line,p_open,odd_min,bet`))?.[0]; if (!row?.bet) return null;
   const casa = casa0 ? casa0.replace(/\b\w/g, c => c.toUpperCase()).slice(0, 20) : row.bet.casa;
-  await sb(`caca_picks?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ bet: { ...row.bet, odd, casa }, updated_at: new Date().toISOString() }) });
-  const ev = +row.p_open * odd - 1, un = await unidade();
-  return { text: `✏️ <b>${esc(row.name)}</b> · menos de ${n1(+row.line)} ${NOME[row.mk] ?? row.mk} <code>@${n2(odd)}</code> na <b>${esc(casa)}</b> · ${n1(row.bet.u)}u = ${brl(row.bet.u * un)}\n${odd >= +row.odd_min ? `✅ Acima da mínima: EV ${ev >= 0 ? '+' : ''}${n1(ev * 100)}% pelo preço justo do aviso.` : `⚠️ Abaixo da mínima (${n2(+row.odd_min)}): EV ${n1(ev * 100)}% pelo preço justo do aviso.`}`,
+  const L = L0 ?? (row.bet.line != null ? +row.bet.line : +row.line);
+  // linha diferente da do aviso: preço justo ao vivo nessa linha (ou o piso pela principal)
+  let p = +row.p_open, fonte = 'pelo preço justo do aviso';
+  if (L !== +row.line) { const c = await cacaLinha(row.name, row.mk, L, 'u'); const j = c?.J?.votos >= 2 ? c.J : c?.piso; if (j) { p = j.p; fonte = c.J?.votos >= 2 ? 'pelo preço justo ao vivo nessa linha' : `pelo piso (linha ${n1(c.piso.L)})`; } else fonte = 'sem preço nessa linha: conta pela linha do aviso'; }
+  await sb(`caca_picks?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ bet: { ...row.bet, odd, casa, ...(L !== +row.line ? { line: L } : { line: null }) }, updated_at: new Date().toISOString() }) });
+  const ev = p * odd - 1, om = 1 / p, un = await unidade();
+  return { text: `✏️ <b>${esc(row.name)}</b> · menos de ${n1(L)} ${NOME[row.mk] ?? row.mk} <code>@${n2(odd)}</code> na <b>${esc(casa)}</b> · ${n1(row.bet.u)}u = ${brl(row.bet.u * un)}\n${odd >= om ? `✅ Acima da mínima (${n2(om)}): EV ${ev >= 0 ? '+' : ''}${n1(ev * 100)}% ${fonte}.` : `⚠️ Abaixo da mínima (${n2(om)}): EV ${n1(ev * 100)}% ${fonte}.`}`,
+    kb: { inline_keyboard: [[BTN('↩️ Desfazer', `cd:${row.id}`), BTN('💼 Banca', '/banca')]] } };
+}
+// preço justo ao vivo (função `caca?linha=1`): mesmas fontes do aviso, em qualquer linha
+async function cacaLinha(nome: string, mk: string, L: number, s: string): Promise<any> {
+  if (!['PTS', 'REB', 'AST', '3PM', 'FTA'].includes(mk)) return null;
+  const sec = (await sb('bot_config?key=eq.CACA_SECRET&select=value').catch(() => null))?.[0]?.value; if (!sec) return null;
+  const r = await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/caca?run=1&linha=1&n=${encodeURIComponent(nome)}&mk=${mk}&L=${L}&s=${s}`, { headers: { 'x-bh-key': sec } }).catch(() => null);
+  return r?.ok ? r.json().catch(() => null) : null;
+}
+async function outraLinha(chat: number, id: string): Promise<Out> {
+  const row = (await sb(`caca_picks?id=eq.${+id}&select=id,name,mk,line`))?.[0];
+  if (!row) return { text: 'Não achei essa entrada do Caça-odd.', kb: { inline_keyboard: [VOLTA] } };
+  await setCfg('UNDER_PEND_' + chat, JSON.stringify({ tbl: 'cacaln', id: row.id, at: Date.now() }));
+  return { text: `📏 <b>${esc(row.name)}</b> · ${NOME[row.mk] ?? row.mk} (aviso no menos de ${n1(+row.line)})\nMande a <b>linha e a odd</b> que você achou, assim: <code>7,5 1,70 bet365</code>\n<i>Só a linha (<code>7,5</code>) também serve: devolvo a odd mínima dela.</i>`, kb: { inline_keyboard: [[BTN('🛒 Caça-odd', '/caca')]] } };
+}
+async function linhaCaca(chat: number, id: number, L: number, odd: number | null, casa: string | null): Promise<Out> {
+  const row = (await sb(`caca_picks?id=eq.${+id}&select=id,name,team,mk,line,odd_min,tip_utc`))?.[0];
+  if (!row) return { text: 'Não achei essa entrada do Caça-odd.', kb: { inline_keyboard: [VOLTA] } };
+  if (!Number.isFinite(L)) L = +row.line;
+  const c = await cacaLinha(row.name, row.mk, L, 'u');
+  const direto = c?.J && c.J.votos >= 2 && c.J.desv <= .07, j = direto ? c.J : c?.piso;
+  let t = `📏 <b>${esc(row.name)}</b>${row.team ? ` (${row.team})` : ''} · ${NOME[row.mk] ?? row.mk} <b>menos de ${n1(L)}</b>${casa ? ` · ${esc(casa)}` : ''}\n<blockquote>`;
+  if (!j) {
+    t += `Sem preço justo firme nessa linha agora${c?.main != null ? ` (linha principal nos EUA: ${n1(c.main)})` : ''}.`;
+    if (L > +row.line) t += `\nComo ${n1(L)} é maior que ${n1(+row.line)}, o under é mais provável que o do aviso: odd ≥ <b>${n2(+row.odd_min)}</b> já vale.`;
+    t += '</blockquote>';
+  } else {
+    const om = 1 / j.p, oa = 1.05 / j.p, ev = odd ? j.p * odd - 1 : null;
+    t += `${'▰'.repeat(Math.round(j.p * 10))}${'▱'.repeat(10 - Math.round(j.p * 10))} chance justa do under <b>${pc(j.p)}</b>${direto ? '' : ` <i>(piso: under do ${n1(c.piso.L)}; no ${n1(L)} é ainda maior)</i>`}\n🎯 Odd mínima <b>${n2(om)}</b> · alvo (EV 5%) <b>${n2(oa)}</b>`;
+    t += `\n🧮 ${j.fontes.map((f: any) => `${f.f === 'EUA' ? '🇺🇸 EUA' : f.f} ${pc(f.p)}${f.n ? ` (${f.n})` : ''}`).join(' · ')}`;
+    if (c.tabela?.length) t += `\n↕️ ${c.tabela.map((x: any[]) => `${n1(x[0])}: ${n2(1 / x[1])}`).join(' · ')}`;
+    if (ev != null) t += `\n\n${ev >= .05 ? '✅ <b>Vale</b>' : ev >= 0 ? '🟡 <b>Vale, mas no limite</b>' : '❌ <b>Não vale</b>'}: <code>@${n2(odd!)}</code> dá EV ${ev >= 0 ? '+' : ''}${n1(ev * 100)}%${direto ? '' : ' (no mínimo)'}`;
+    t += '</blockquote>';
+  }
+  await setCfg('UNDER_PEND_' + chat, JSON.stringify({ tbl: 'cacaln', id: row.id, at: Date.now(), L, odd, casa }));
+  const kb: any[] = odd ? [[BTN(`✅ Apostei · ${n1(L)} @${n2(odd)}`, `al:${row.id}`)]] : [];
+  kb.push([BTN('🛒 Caça-odd', '/caca'), BTN('💼 Banca', '/banca')]);
+  return { text: t + `\n<i>Outra linha ou odd? É só mandar de novo (<code>8,5 1,62</code>).</i>`, kb: { inline_keyboard: kb } };
+}
+async function apostarLinha(chat: number, id: string): Promise<Out> {
+  const pend = JSON.parse((await sb(`bot_config?key=eq.UNDER_PEND_${chat}&select=value`).catch(() => null))?.[0]?.value ?? 'null');
+  if (!pend || pend.tbl !== 'cacaln' || pend.id !== +id || !pend.odd) return apostarCaca(chat, id);
+  const row = (await sb(`caca_picks?id=eq.${+id}&select=id,name,mk,line`))?.[0]; if (!row) return { text: 'Não achei essa entrada.', kb: { inline_keyboard: [VOLTA] } };
+  const casa = pend.casa ? String(pend.casa).replace(/\b\w/g, (c: string) => c.toUpperCase()).slice(0, 20) : '?';
+  await sb(`caca_picks?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ bet: { u: 1, odd: pend.odd, casa, line: pend.L !== +row.line ? pend.L : null, at: new Date().toISOString() }, updated_at: new Date().toISOString() }) });
+  await setCfg('UNDER_PEND_' + chat, JSON.stringify({ tbl: 'caca', id: row.id, at: Date.now() }));
+  const un = await unidade();
+  return { text: `✅ <b>Registrei 1u</b> = ${brl(un)} · ${esc(row.name)} ${NOME[row.mk] ?? row.mk} menos de ${n1(pend.L)} <code>@${n2(pend.odd)}</code>${casa !== '?' ? ` na <b>${esc(casa)}</b>` : ''}\n<i>A correção sai na linha que você apostou.</i>`,
     kb: { inline_keyboard: [[BTN('↩️ Desfazer', `cd:${row.id}`), BTN('💼 Banca', '/banca')]] } };
 }
 async function desfazerCaca(id: string): Promise<Out> {
@@ -445,7 +508,7 @@ async function banca(arg?: string): Promise<Out> {
   try { R = await sb('under_picks?ctx->bet=not.is.null&select=id,date,name,mk,open_line,status,result,ctx,gatilho&order=date.desc,id.desc&limit=2000') ?? []; } catch { return { text: 'Não consegui ler a banca agora.', kb: { inline_keyboard: [VOLTA] } }; }
   // 06/12: apostas do 🛒 Caça-odd (caca_picks.bet) entram na mesma banca
   const CB: any[] = await sb('caca_picks?bet=not.is.null&select=id,date,name,mk,line,status,result,bet&order=date.desc,id.desc&limit=1000').catch(() => []) ?? [];
-  R = [...R, ...CB.filter(c => c.bet?.odd > 1).map(c => ({ id: 'c' + c.id, date: c.date, name: c.name, mk: c.mk, open_line: c.line, status: c.status === 'aberta' ? 'aberta' : c.status, result: c.result, ctx: { bet: c.bet }, gatilho: 'caca' }))]
+  R = [...R, ...CB.filter(c => c.bet?.odd > 1).map(c => ({ id: 'c' + c.id, date: c.date, name: c.name, mk: c.mk, open_line: c.bet?.line ?? c.line, status: c.bet?.st ?? c.status, result: c.result, ctx: { bet: c.bet }, gatilho: 'caca' }))]
     .sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const un = await unidade();
   if (!R.length) return { text: `<b>💼 MINHA BANCA · BLACK HOUSE UNDER</b>\n<i>unidade ${brl(un)} · mude com <code>/unidade 150</code></i>\n\nNenhuma aposta marcada ainda. Nos alertas, no /hoje e no /tentativas toque em <b>✅ Apostei</b>: registro 1u na odd do card (e você ajusta a odd se pegou outra).`, kb: { inline_keyboard: [[BTN('📋 Hoje', '/hoje'), BTN('🏹 Tentativas', '/tentativas')], [BTN('🏠 Menu', '/menu')]] } };
@@ -539,7 +602,13 @@ async function precoJusto(leg: any) {
   const q = rw?.q ?? (rwx ? 1 - rwx.q : null) ?? (s === 'u' ? ui?.q : null) ?? null;
   const peso = s === 'u' && ui?.fonte === 'Peso' ? ui : null;
   let pf: number | null = null, fonte = '';
-  if (eu) { pf = eu.p; fonte = `🇺🇸 Casas dos EUA <b>${pc(eu.p)}</b> (${eu.n})${pk != null ? ` · Kalshi ${pc(pk)}` : ''}`; }
+  // 06/12: preço ao vivo do Caça-odd (casas dos EUA da última foto, escada da Kalshi interpolada e Polymarket),
+  // que acha preço também fora da linha principal; sem preço direto numa linha acima, usa o piso pela principal
+  const CL = await cacaLinha(leg.name, leg.mk, L, s).catch(() => null);
+  const fz = (j: any) => j.fontes.map((f: any) => `${f.f === 'EUA' ? '🇺🇸 EUA' : f.f} ${pc(f.p)}${f.n ? ` (${f.n})` : ''}`).join(' · ');
+  if (CL?.J && CL.J.votos >= 2 && CL.J.desv <= .07) { pf = CL.J.p; fonte = `🛒 Ao vivo <b>${pc(pf!)}</b> · ${fz(CL.J)}`; }
+  else if (!eu && pk == null && CL?.piso && CL.piso.votos >= 2) { pf = CL.piso.p; fonte = `🛒 Piso <b>${pc(pf!)}</b> pela linha ${n1(CL.piso.L)} (na ${n1(L)} é ainda mais provável) · ${fz(CL.piso)}`; }
+  else if (eu) { pf = eu.p; fonte = `🇺🇸 Casas dos EUA <b>${pc(eu.p)}</b> (${eu.n})${pk != null ? ` · Kalshi ${pc(pk)}` : ''}`; }
   else if (pk != null) { pf = pk; fonte = `📊 Kalshi <b>${pc(pk)}</b>`; }
   else if (peso) { pf = peso.pf; fonte = `⚖️ Peso <b>${n1(peso.nota)}/10</b> · 99play ${pc(peso.q)} → estimado ${pc(peso.pf)}`; }
   const dv = rows.find((r: any) => r.dv)?.dv ?? ui?.dv ?? null;
@@ -697,6 +766,8 @@ async function route(text: string, chat = 0): Promise<Out> {
   if (text.startsWith('ap:')) return apostar(chat, text.slice(3));
   if (text.startsWith('ud:')) return desfazer(text.slice(3));
   if (text.startsWith('ac:')) return apostarCaca(chat, text.slice(3));
+  if (text.startsWith('cl:')) return outraLinha(chat, text.slice(3));
+  if (text.startsWith('al:')) return apostarLinha(chat, text.slice(3));
   if (text.startsWith('cd:')) return desfazerCaca(text.slice(3));
   if (text.startsWith('pa:')) return apostarAv(chat, text.slice(3));
   if (text.startsWith('av:')) { const [pid, ...r] = text.slice(3).split('|'); const t = r.join('|'), P = (await jogadores()).find(p => p.id === pid); const x = P && lerTexto(t, [P]); return x?.legs?.length ? avaliar(chat, x.legs, x.odd, casaDe(t)) : { text: 'Não consegui ler de novo. Digite com o nome completo.', kb: { inline_keyboard: [VOLTA] } }; }

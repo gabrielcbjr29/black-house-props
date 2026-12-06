@@ -50,7 +50,8 @@ function card(x: any) {
   const viz = x.viz?.length ? `\n↔️ ${x.viz.map((v: number[]) => `${n1(v[0])}: mín ${n2(v[2])}`).join(' · ')}` : '';
   const fontes = x.fontes.map((f: any) => `${f.f === 'EUA' ? '🇺🇸 EUA' : f.f} ${pct(f.p)}${f.n ? ` (${f.n} casas)` : ''}`).join(' · ');
   const c99 = x.o99 ? `\n🇧🇷 99play na mesma linha: <code>@${n2(x.o99)}</code> (EV ${x.ev99 >= 0 ? '+' : ''}${n1(x.ev99 * 100)}%)` : '';
-  return `<blockquote>⬇️ ${nome} · ${NOME[x.mk] ?? x.mk} <b>menos de ${n1(x.L)}</b>\n🕘 ${esc(x.game)} · ${hBR(x.tip)}\n${mov}\n${barra(x.p)} chance justa do under <b>${pct(x.p)}</b>\n${odd}${viz}\n🧮 ${fontes}${c99}</blockquote>`;
+  const maior = `\n📏 <i>Linha maior na sua casa? O under fica ainda mais provável: odd ≥ ${n2(x.om)} já vale. Toque em "Achei outra linha" para a conta certa.</i>`;
+  return `<blockquote>⬇️ ${nome} · ${NOME[x.mk] ?? x.mk} <b>menos de ${n1(x.L)}</b>\n🕘 ${esc(x.game)} · ${hBR(x.tip)}\n${mov}\n${barra(x.p)} chance justa do under <b>${pct(x.p)}</b>\n${odd}${viz}\n🧮 ${fontes}${c99}${maior}</blockquote>`;
 }
 
 async function run(dry = false) {
@@ -126,12 +127,38 @@ async function run(dry = false) {
       const r = await fetch(`https://api.telegram.org/bot${C.UNDER_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
         chat_id: chat, parse_mode: 'HTML', disable_notification: quiet,
         text: `🛒 <b>CAÇA-ODD · UNDER</b>\n\n${card({ ...s, id: row.id })}\n<i>Procure nas suas casas: só vale com odd ≥ mínima; mire no alvo. Confira a linha antes; quem confirma é você.</i>`,
-        reply_markup: { inline_keyboard: [[{ text: `✅ Apostei · ${sob}`, callback_data: `ac:${row.id}` }, { text: '📊 Sequência', callback_data: (`/seq ${s.name} ${s.mk} ${s.L}`.length <= 60 ? `/seq ${s.name} ${s.mk} ${s.L}` : `/seq ${sob} ${s.mk} ${s.L}`) }], [{ text: '🛒 Lista do Caça-odd', callback_data: '/caca' }]] } }) }).catch(() => null);
+        reply_markup: { inline_keyboard: [[{ text: `✅ Apostei · ${sob}`, callback_data: `ac:${row.id}` }, { text: '📊 Sequência', callback_data: (`/seq ${s.name} ${s.mk} ${s.L}`.length <= 60 ? `/seq ${s.name} ${s.mk} ${s.L}` : `/seq ${sob} ${s.mk} ${s.L}`) }], [{ text: '📏 Achei outra linha', callback_data: `cl:${row.id}` }, { text: '🛒 Lista', callback_data: '/caca' }]] } }) }).catch(() => null);
       if (r?.ok) out.avisos++;
     }
   }
   out.liquidadas = await liquidar().catch(e => { registraErro('caca', e); return 'erro'; });
   return out;
+}
+
+// 06/12 (pedido do dono: "às vezes acho a linha maior que o sinal"): preço justo AO VIVO de um jogador×mercado em
+// qualquer linha, com as mesmas fontes do aviso (foto mais nova das casas dos EUA, escada da Kalshi interpolada perto,
+// escada da Polymarket). Sem preço direto numa linha acima da principal, devolve o PISO pelo under da principal (o
+// under de uma linha mais alta é sempre mais provável). Usado pelo bot do Under no "📏 Achei outra linha" e no /avaliar.
+async function linha(nome: string, mk: string, L: number, s: string) {
+  const now = Date.now(), k = nk(nome) + '|' + mk;
+  const evs: any[] = await sb(`ev_ticks?select=event_id,home,away,commence&commence=gt.${new Date(now - 3 * 36e5).toISOString()}&commence=lt.${new Date(now + 30 * 36e5).toISOString()}&order=ts.desc&limit=400`) ?? [];
+  let tick: any = null, jogo: any = null;
+  for (const g of [...new Map(evs.map(e => [e.event_id, e])).values()].sort((a: any, b: any) => Date.parse(a.commence) - Date.parse(b.commence))) {
+    const z = (await sb(`ev_ticks?event_id=eq.${g.event_id}&select=ts,data&order=ts.desc&limit=1`))?.[0];
+    if (z && EUA_BOOKS.some(b => z.data?.[b]?.[k])) { tick = z; jogo = g; break; }
+  }
+  const [K, P] = await Promise.all([get('kalshi.json'), polymarket(now)]);
+  const KAL = K?.date ? kalDe(K) : {};
+  const F = fontesDe(tick?.data ?? {}, k, KAL[k], P[k]);
+  const lado = (j: any) => j && { ...j, p: s === 'o' ? Math.round((1 - j.p) * 1000) / 1000 : j.p, fontes: j.fontes.map((f: any) => ({ ...f, p: s === 'o' ? Math.round((1 - f.p) * 1000) / 1000 : f.p })) };
+  const J = justoAt(F, L, mk);
+  // piso: under numa linha acima da principal (ou over numa linha abaixo) é mais provável que na principal
+  const pisoOk = F.main != null && (s === 'u' ? L > F.main : L < F.main);
+  const piso = !J && pisoOk ? justoAt(F, F.main, mk) : null;
+  const base = F.main ?? L, tabela: any[] = [];
+  for (let x = base - 2; x <= base + 3; x++) { const j = justoAt(F, x, mk); if (j && j.desv <= CACA.desvMax) tabela.push([x, lado(j).p, j.votos]); }
+  return { ok: true, k, main: F.main, L, s, J: lado(J), piso: piso ? { L: F.main, ...lado(piso) } : null, tabela,
+    jogo: jogo ? `${jogo.away} @ ${jogo.home}` : null, tip: jogo?.commence ?? null, foto: tick?.ts ?? null, poly: (P[k] ?? []).length, kalshi: (KAL[k] ?? []).length };
 }
 
 async function liquidar() {
@@ -146,8 +173,11 @@ async function liquidar() {
     if (!a && !velho) continue; // fora do boxscore: espera até 2 dias
     let status = 'void', result: number | null = null;
     if (a && a[0] > 0) { result = VAL[r.mk]?.(a) ?? null; if (result != null) status = result === +r.line ? 'void' : result < +r.line ? 'green' : 'red'; }
-    const b = r.bet, profit = b ? (status === 'green' ? Math.round(b.u * (b.odd - 1) * 100) / 100 : status === 'red' ? -b.u : 0) : null;
-    await sb(`caca_picks?id=eq.${r.id}`, { method: 'PATCH', body: JSON.stringify({ status, result, profit, settled_at: new Date().toISOString(), updated_at: new Date().toISOString() }) }); n++;
+    // a aposta pode ter sido numa linha diferente da do aviso (bet.line): o resultado dela é calculado na linha dela
+    const b = r.bet, bl = b?.line != null ? +b.line : +r.line;
+    const bst = !b ? null : result == null || !(a && a[0] > 0) ? 'void' : result === bl ? 'void' : result < bl ? 'green' : 'red';
+    const profit = b ? (bst === 'green' ? Math.round(b.u * (b.odd - 1) * 100) / 100 : bst === 'red' ? -b.u : 0) : null;
+    await sb(`caca_picks?id=eq.${r.id}`, { method: 'PATCH', body: JSON.stringify({ status, result, profit, ...(b ? { bet: { ...b, st: bst } } : {}), settled_at: new Date().toISOString(), updated_at: new Date().toISOString() }) }); n++;
   }
   return n;
 }
@@ -156,5 +186,10 @@ Deno.serve(guarda('caca', async req => {
   const u = new URL(req.url);
   const sec = (await sb('bot_config?key=eq.CACA_SECRET&select=value').catch(() => null))?.[0]?.value;
   if (!sec || !autorizado(req, u, 'run', sec)) return new Response('não autorizado', { status: 401 });
+  if (u.searchParams.get('linha') === '1') {
+    const L = parseFloat(String(u.searchParams.get('L') ?? '').replace(',', '.')), mk = String(u.searchParams.get('mk') ?? '').toUpperCase();
+    if (!u.searchParams.get('n') || !Number.isFinite(L) || !mk) return Response.json({ ok: false, erro: 'faltou n, mk ou L' }, { status: 400 });
+    return Response.json(await linha(u.searchParams.get('n')!, mk, L, u.searchParams.get('s') === 'o' ? 'o' : 'u'));
+  }
   return Response.json(await run(u.searchParams.get('dry') === '1'));
 }));
