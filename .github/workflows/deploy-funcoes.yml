@@ -9,7 +9,8 @@ name: Deploy das funções (Supabase)
 on:
   push:
     branches: [main]
-    paths: ['bot/**']
+    # 06/12: também os módulos de public/ que as funções importam (o import é preso ao hash do commit)
+    paths: ['bot/**', 'public/gabarito.js', 'public/eua.js', 'public/zonas.js', 'public/clv.js', 'public/futebol.js']
   workflow_dispatch:
     inputs:
       funcoes:
@@ -50,7 +51,19 @@ jobs:
         run: |
           set -euo pipefail
           FN="$FN_IN"
-          [ -n "$FN" ] || FN=$(git diff --name-only HEAD~1 HEAD -- bot/ | cut -d/ -f2 | sort -u | tr '\n' ' ')
+          if [ -z "$FN" ]; then
+            CH=$(git diff --name-only HEAD~1 HEAD)
+            FN=$(echo "$CH" | { grep '^bot/' || true; } | cut -d/ -f2 | sort -u | tr '\n' ' ')
+            # 06/12: mudou bot/_shared → todas; mudou um módulo de public/ → as funções que importam esse arquivo
+            if echo "$CH" | grep -q '^bot/_shared/'; then FN=$(ls -d bot/*/ | cut -d/ -f2 | grep -v '^_' | tr '\n' ' '); fi
+            for m in $(echo "$CH" | grep '^public/[a-z]*\.js$' || true); do
+              FN="$FN $({ grep -l "public/$(basename "$m")'" bot/*/index.ts || true; } | cut -d/ -f2 | tr '\n' ' ')"
+            done
+            FN=$(echo $FN | tr ' ' '\n' | { grep -v '^_' || true; } | sort -u | tr '\n' ' ')
+          fi
+          echo "funções: $FN"
+          # checagem de sintaxe antes de publicar (o mesmo comando do CLAUDE.md); falhou, nada é publicado
+          for f in $FN; do [ -f "bot/$f/index.ts" ] && npx -y esbuild@0.24.0 "bot/$f/index.ts" --format=esm --log-level=error > /dev/null; done
           mkdir -p supabase && printf 'project_id = "black-house-props"\n' > supabase/config.toml
           echo "## Deploy das funções · \`${GITHUB_SHA::7}\`" >> "$GITHUB_STEP_SUMMARY"
           for f in $FN; do
@@ -60,5 +73,7 @@ jobs:
             echo "import 'https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/bot/$f/index.ts';" > "supabase/functions/$slug/index.ts"
             # --yes: o CLI novo pede confirmação, e no Actions não há quem responda (a aprovação é a do ambiente producao)
             supabase functions deploy "$slug" --project-ref "$PROJECT_REF" --no-verify-jwt --yes
-            echo "- \`$slug\` ✅" >> "$GITHUB_STEP_SUMMARY"
+            # confere no ar: ?ping=1 devolve o hash publicado (guarda das funções, bot/_shared/guarda.ts)
+            ok=""; for i in 1 2 3 4 5 6; do sleep 5; h=$(curl -s "https://$PROJECT_REF.supabase.co/functions/v1/$slug?ping=1" | sed -n 's/.*"hash":"\([^"]*\)".*/\1/p'); [ "$h" = "$GITHUB_SHA" ] && ok=1 && break; done
+            if [ -n "$ok" ]; then echo "- \`$slug\` ✅ no ar" >> "$GITHUB_STEP_SUMMARY"; else echo "- \`$slug\` ⚠️ publicado, mas o ping não confirmou o hash" >> "$GITHUB_STEP_SUMMARY"; echo "::warning::$slug: ping sem o hash novo"; fi
           done

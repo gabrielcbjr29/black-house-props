@@ -16,6 +16,7 @@ import { correlOf } from '../../public/correl.js';
 import { readCaption, parseEntry, oddsOf } from '../../public/gabarito.js';
 // @ts-ignore módulo JS compartilhado
 import { zonaTxt } from '../../public/zonas.js';
+import { guarda, registraErro } from '../_shared/guarda.ts';
 const APP_URL = 'https://gabrielcbjr29.github.io/black-house-props/';
 type Cfg = { token: string; secret: string; allowed: string[]; dataUrl: string; report: string; affRef: string; affRef365: string; dom99: string; dom365: string; at: number };
 let CFG: Cfg | null = null;
@@ -2391,7 +2392,7 @@ async function handle(update: any) {
   } else await TG('sendMessage', body);
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(guarda('telegram-bot', async (req: Request) => {
   const url = new URL(req.url);
   const { token: TOKEN, secret: SECRET } = await cfg();
   if (!TOKEN || !SECRET) return new Response('Falta configurar TELEGRAM_BOT_TOKEN e WEBHOOK_SECRET (tabela bot_config ou segredos da função).', { status: 500 });
@@ -2439,6 +2440,6 @@ Deno.serve(async (req: Request) => {
   }
   if (!safeEq(req.headers.get('x-telegram-bot-api-secret-token'), SECRET)) return new Response('forbidden', { status: 403 });
   const update = await req.json().catch(() => null);
-  if (update) await handle(update).catch(e => console.error(e));
+  if (update) await handle(update).catch(e => { console.error(e); return registraErro('telegram-bot', e); });
   return new Response('ok');
-});
+}));

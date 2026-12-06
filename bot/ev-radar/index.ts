@@ -13,6 +13,7 @@
 // da rodada do Actions (aud black-house-odds); o bot principal e o Under usam esse preço.
 import { autorizado, oidcOk, bearer } from '../_shared/auth.ts';
 import { fromTick, fairLines, topOdds, WIDE_BOOKS } from '../../public/eua.js';
+import { guarda, registraErro } from '../_shared/guarda.ts';
 
 const PAGES = 'https://gabrielcbjr29.github.io/black-house-props/data/';
 const API = 'https://api.the-odds-api.com/v4/sports/basketball_nba';
@@ -144,7 +145,18 @@ async function run() {
     }
   }
   out.liquidadas = await settle().catch(e => String(e));
+  // 06/12: créditos da The Odds API para a função `saude` (restante da conta e histórico do 1º valor de cada dia)
+  if (out.restante != null && out.creditos > 0) await creditos(out.restante).catch(() => null);
   return out;
+}
+async function creditos(r: number) {
+  const up = (key: string, value: string) => sb('bot_config?on_conflict=key', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ key, value, updated_at: new Date().toISOString() }) });
+  const d = new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10);
+  let h: any[] = []; try { h = JSON.parse((await sb('bot_config?key=eq.ODDS_HIST&select=value'))?.[0]?.value ?? '[]'); } catch { h = []; }
+  const last = h.at(-1);
+  if (!last || last.d !== d) h.push({ d, r0: r, r }); else last.r = r;
+  await up('ODDS_HIST', JSON.stringify(h.slice(-40)));
+  await up('ODDS_RESTANTE', JSON.stringify({ r, at: new Date().toISOString() }));
 }
 // results.json: stats[data][pid] = [min, pts, reb, ast, stl, blk, tov, pf, fgm, fga, tpm, tpa, ftm, fta]
 const IDX: Record<string, number> = { PTS: 1, REB: 2, AST: 3, '3PM': 10 };
@@ -187,7 +199,7 @@ async function justo() {
   return { gen: new Date().toISOString(), jogos: seen.size, amplas: sw.size, l, m };
 }
 
-Deno.serve(async req => {
+Deno.serve(guarda('ev-radar', async req => {
   const u = new URL(req.url);
   const C = await conf().catch(() => ({} as Record<string, string>));
   if (u.searchParams.has('chave') || u.searchParams.has('justo')) {
@@ -198,4 +210,4 @@ Deno.serve(async req => {
   }
   if (autorizado(req, u, 'run', C.EV_SECRET)) { try { return Response.json(await run()); } catch (e) { console.error('ev-radar', e); return Response.json({ ok: false, erro: String(e) }, { status: 500 }); } }
   return new Response('ok');
-});
+}));

@@ -10,6 +10,7 @@
 //                             agregados das entradas do papel (public/clv.js; CORS; cache 120 s)
 import { autorizado, safeEq } from '../_shared/auth.ts';
 import { veredito } from '../../public/clv.js';
+import { guarda, registraErro } from '../_shared/guarda.ts';
 const APP = 'https://gabrielcbjr29.github.io/black-house-props/data/';
 const ODD_EST = 1.87;
 const MK2STAT: Record<string, string> = { PTS: 'pts', REB: 'reb', AST: 'ast', '3PM': 'tpm', PRA: 'pts+reb+ast', PR: 'pts+reb', PA: 'pts+ast', RA: 'reb+ast', FGM: 'fgm', FGA: 'fga', '2PM': 'twom', '2PA': 'twoa', '3PA': 'tpa', FTM: 'ftm', FTA: 'fta', STL: 'stl', BLK: 'blk', SB: 'stl+blk', TOV: 'tov', PF: 'pf' };
@@ -142,6 +143,8 @@ async function record(silent = false) {
   const st = await getJ('strategies.json');
   if (!st?.picks) return { ok: false, erro: 'strategies.json indisponível' };
   if (st.date !== etDate()) return { ok: true, skip: `dados de ${st.date}` };
+  // batimento para a função `saude` (06/12)
+  await sb('bot_config?on_conflict=key', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ key: 'EST_REC_AT', value: new Date().toISOString(), updated_at: new Date().toISOString() }) }).catch(() => null);
   await sb('strategies?on_conflict=id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' },
     body: JSON.stringify(st.strategies.map((s: any) => ({ id: s.id, name: s.name, descr: s.descr, markets: s.markets, updated_at: new Date().toISOString() }))) });
   const now = Date.now();
@@ -361,7 +364,7 @@ async function settle() {
   }
   return { ok: true, conferidas: n, gabarito };
 }
-Deno.serve(async (req: Request) => {
+Deno.serve(guarda('estrategias', async (req: Request) => {
   const u = new URL(req.url);
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   try {
@@ -402,4 +405,4 @@ Deno.serve(async (req: Request) => {
     }
     return json({ ok: true });
   } catch (e) { return json({ ok: false, erro: String((e as Error).message) }, 500); }
-});
+}));

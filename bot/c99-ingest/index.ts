@@ -2,6 +2,7 @@
 // (tarefa agendada) e guarda no banco. A coleta do GitHub lê a foto mais recente por GET ?latest=1.
 // POST: corpo {events, competitors, details} já filtrado (só NBA e mercados de jogador), com ?token=<C99_TOKEN>.
 import { safeEq, oidcOk, bearer } from '../_shared/auth.ts';
+import { guarda, registraErro } from '../_shared/guarda.ts';
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'content-type, x-bh-key' };
 const json = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status, headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
 async function sb(path: string, init: RequestInit = {}) {
@@ -26,7 +27,7 @@ export async function ghDispatch(minGapMin = 8): Promise<string> {
 }
 // chave do leitor: cabeçalho x-bh-key (preferido) ou ?token= (os scripts do navegador e o link de instalação)
 const tokOk = (req: Request, url: URL, tok: string | null) => !!tok && (safeEq(req.headers.get('x-bh-key'), tok) || safeEq(url.searchParams.get('token'), tok));
-Deno.serve(async (req: Request) => {
+Deno.serve(guarda('c99-ingest', async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
   const url = new URL(req.url);
   try {
@@ -101,4 +102,4 @@ Deno.serve(async (req: Request) => {
     // guarda todas as fotos: são o histórico de linhas reais da 99play para testar estratégias (backtest e CLV)
     return json({ ok: true, jogos: p.events.length, mercados: nm, rodada });
   } catch (e) { return json({ ok: false, erro: String((e as Error).message) }, 500); }
-});
+}));

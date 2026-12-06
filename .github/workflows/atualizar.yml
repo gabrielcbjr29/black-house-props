@@ -49,6 +49,7 @@ jobs:
       - name: Testes
         run: npm test
       - name: Coletar dados reais
+        id: coleta
         env:
           # chaves (Settings → Secrets and variables → Actions → Secrets)
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
@@ -71,6 +72,7 @@ jobs:
         run: node collector/build.js
       # Modelo BH: modelos por mercado treinados no histórico (model/), previsões gravadas no slate.json
       - name: Modelo BH (previsões por mercado)
+        id: modelo
         continue-on-error: true
         timeout-minutes: 10
         env:
@@ -85,37 +87,50 @@ jobs:
       # Placar da verdade: guarda o fechamento de cada linha (99play, Kalshi e Modelo BH) e liquida com o boxscore.
       # Só mede: não mexe em método nenhum. Estado em data/auditoria/, resumo em public/data/auditoria.json.
       - name: Placar da verdade (auditoria)
+        id: auditoria
         continue-on-error: true
         timeout-minutes: 5
         run: node scripts/auditoria.mjs public
       # Radar +EV (21/11): varre a 99play a cada coleta, compra numa carteira de TESTE (Kelly 1/4, nada de verdade),
       # mede o fechamento (CLV) e liquida pelo boxscore. Estado em data/radar/, resumo em public/data/radar.json.
       - name: Radar +EV (carteira de teste)
+        id: radar
         continue-on-error: true
         timeout-minutes: 5
         run: node scripts/radar.mjs public
       # Black House Under (04/12, teste só no bot @ do under): under da 99play × Kalshi na mesma linha, com sequência e
       # minutos de contexto. Grava public/data/under.json, lido pela função under-bot. Sem alertas nesta fase.
       - name: Black House Under (lista do dia)
+        id: under
         continue-on-error: true
         timeout-minutes: 3
         run: node scripts/under.mjs public
       # Black House +EV (04/12, projeto à parte, teste no papel): linhas da 99play (PTS/REB/AST/3PM) para a função ev-radar,
       # que compara com FanDuel/DraftKings/Pinnacle/Novig de 10 em 10 min. Grava public/data/ev99.json.
       - name: Black House +EV (linhas da 99play)
+        id: ev
         continue-on-error: true
         timeout-minutes: 2
         run: node ev/ev99.mjs public
       # Aba Jogador (23/11): jogada a jogada da ESPN de cada jogo encerrado (só os novos), arquivos por time em
       # public/data/jogador/, calibração do "quem está fora" nos jogos reais e quem ganha com os desfalques de hoje.
       - name: Aba Jogador (jogada a jogada da ESPN)
+        id: jogador
         continue-on-error: true
         timeout-minutes: 12
         run: node collector/jogador.js
       # 05/12: defesa por zona de arremesso (garrafão, meia, 3 de canto, 3 do arco) para 3PA/3PM/2PA; usa o jogada a jogada acima
       - name: Defesa por zona
+        id: zonas
         continue-on-error: true
         run: node scripts/zonas.mjs public
+      # 06/12: saúde da rodada (resultado de cada passo + contagem das fontes) para a função `saude`
+      - name: Saúde da rodada
+        if: always()
+        continue-on-error: true
+        env:
+          PASSOS: ${{ toJSON(steps) }}
+        run: node scripts/saude.mjs public
       - name: Salvar histórico e slate no repositório
         run: |
           git config user.name "garrafao-bot"

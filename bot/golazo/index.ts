@@ -4,6 +4,7 @@
 //   GET ?props=1  (chave: token OIDC da rodada do GitHub Actions, aud black-house-golazo; ou x-bh-key = WEBHOOK_SECRET)
 // Nunca aposta: só lê.
 import { autorizado, oidcOk, bearer } from '../_shared/auth.ts';
+import { guarda, registraErro } from '../_shared/guarda.ts';
 
 const API = 'https://api.4casters.io';
 const json = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
@@ -53,7 +54,7 @@ async function props(key: string) {
   return { ok: true, gen: new Date(now).toISOString(), mercados: nGames, lines };
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(guarda('golazo', async (req: Request) => {
   const u = new URL(req.url);
   try {
     if (!u.searchParams.has('props')) return json({ ok: true });
@@ -62,4 +63,4 @@ Deno.serve(async (req: Request) => {
     const key = await cfg('GOLAZO_KEY'); if (!key) return json({ ok: false, erro: 'sem GOLAZO_KEY na bot_config' }, 500);
     return json(await props(key));
   } catch (e) { return json({ ok: false, erro: String(e) }, 500); }
-});
+}));

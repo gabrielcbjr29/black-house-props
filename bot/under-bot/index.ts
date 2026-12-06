@@ -17,6 +17,7 @@ import { parseEntry, marketOf, sideLine, oddsOf, nrm } from '../../public/gabari
 import { euaAt, bestAt, nk, BOOK_NAME } from '../../public/eua.js';
 // @ts-ignore
 import { zonaMatch, zonaTxt } from '../../public/zonas.js';
+import { guarda, registraErro } from '../_shared/guarda.ts';
 
 const PAGES = 'https://gabrielcbjr29.github.io/black-house-props/data/';
 type Cfg = { token: string; secret: string; allowed: string[]; at: number };
@@ -163,6 +164,7 @@ const r2 = (x: number) => Math.round(x * 100) / 100;
 async function record(U: any) {
   if (!U?.date || !Array.isArray(U.list)) return { ok: false, erro: 'lista inválida' };
   const now = Date.now(), iso = new Date(now).toISOString();
+  await setCfg('UNDER_REC_AT', iso).catch(() => null); // batimento para a função `saude`
   const have: any[] = await sb(`under_picks?date=eq.${U.date}&select=id,pid,mk,st,status,tip_utc,line,odd`) ?? [];
   const K = (x: any) => `${x.pid}|${x.mk}|${x.st}`, byKey = new Map(have.map(h => [K(h), h]));
   const novas: any[] = [], seen = new Set<string>(); let atual = 0, fech = 0;
@@ -339,7 +341,7 @@ async function seq(args: string[]): Promise<Out> {
 
 const AV_USO = `<b>🔍 AVALIAR UMA ENTRADA</b>\n\nMande o <b>print</b> do bilhete (foto) ou digite:\n<code>hart rebotes menos 8,5 @1,87</code>\n<code>brunson pontos mais 26,5 1,90 betano</code>\n\nEu acho o preço justo na mesma linha (casas dos EUA, senão Kalshi; nas tentativas, o peso), calculo o EV na sua odd e mostro a sequência, o matchup e as melhores casas.`;
 const COMO = `<b>ℹ️ COMO O BLACK HOUSE UNDER DECIDE</b>\n\n<b>Só duas coisas mandam entrar:</b>\n1. <b>Preço</b> · o under da 99play paga 7% ou mais acima da chance justa na mesma linha (média sem margem de FanDuel, DraftKings, Pinnacle e Novig; sem elas, a Kalshi), com odd de 1,60 ou mais, até 2h30 antes do jogo.\n🏹 <b>Tentativas</b> (lances livres tentados, tentativas de 3 e de 2) · sem casa sharp, a chance sai da 99play sem margem ajustada pelo <b>peso</b>: sequência, contra o adversário, defesa, colega fora e minutos. Mesma régua de EV 7%; as de peso 7,5+ vão para o papel.\n2. <b>Notícia</b> · titular volta ou sai e a linha ainda não ajustou. <i>Em teste nos dados; ainda não gera entrada.</i>\n\n<b>Só explicam ou barram:</b> sequência, minutos e matchup. Barram a entrada: odd abaixo de 1,60, under em 3/10 ou menos, minutos subindo, jogador em dúvida, EV acima de 30% (linha suspeita).\n\n🟢 <b>Entrar</b> · stake pelo Kelly ¼ (banca 100u, teto 2u)\n🟡 <b>Na mira</b> · EV bom, mas ainda cedo para a Kalshi\n⚪ <b>Papel</b> · gravo e meço, não entro\n\n<b>Gabarito:</b> toda entrada e todo papel ficam gravados na odd do momento, o fechamento é acompanhado até o jogo (CLV) e a correção sai sozinha pelo boxscore.\n\n<i>Tudo em teste, sem dinheiro. Quem confirma aposta é sempre você.</i>`;
-const MENU_TXT = `<b>🔻 BLACK HOUSE UNDER</b>\nBot de teste, só under. Odd da 99play contra o preço justo das casas dos EUA (FanDuel, DraftKings, Pinnacle, Novig) e da Kalshi, com sequência e minutos de contexto.\n\n/hoje · entradas e papel do dia\n/amanha · jogos das próximas 48 h com mercado aberto\n/tentativas · quentes pro under nos lances livres e tentativas\n/seq nome mercado linha · sequência do under\n📸 <b>mande um print</b> (ou /avaliar) · digo se a entrada tem valor\n/banca · suas apostas, lucro em R$ e calendário do mês\n/unidade 150 · muda o valor da unidade (padrão R$ 100)\n/gabarito · resultado de ontem, entrada por entrada\n/placar · acumulado com ROI e CLV\n/como · as regras\n\n🔔 <b>Avisos:</b> toda entrada nova (EV 7%+) chega na hora; os 🔥 quentes das tentativas chegam a cada coleta, mesmo sem EV; o gabarito chega quando os jogos do dia acabam.`;
+const MENU_TXT = `<b>🔻 BLACK HOUSE UNDER</b>\nBot de teste, só under. Odd da 99play contra o preço justo das casas dos EUA (FanDuel, DraftKings, Pinnacle, Novig) e da Kalshi, com sequência e minutos de contexto.\n\n/hoje · entradas e papel do dia\n/amanha · jogos das próximas 48 h com mercado aberto\n/tentativas · quentes pro under nos lances livres e tentativas\n/seq nome mercado linha · sequência do under\n📸 <b>mande um print</b> (ou /avaliar) · digo se a entrada tem valor\n/banca · suas apostas, lucro em R$ e calendário do mês\n/unidade 150 · muda o valor da unidade (padrão R$ 100)\n/saude · coleta, fontes, créditos da API e erros\n/gabarito · resultado de ontem, entrada por entrada\n/placar · acumulado com ROI e CLV\n/como · as regras\n\n🔔 <b>Avisos:</b> toda entrada nova (EV 7%+) chega na hora; os 🔥 quentes das tentativas chegam a cada coleta, mesmo sem EV; o gabarito chega quando os jogos do dia acabam.`;
 
 // ---------- 💼 BANCA (05/12, pedido do dono): "Apostei" marca a aposta feita (1u padrão, unidade R$ 100), painel e calendário ----------
 // A aposta fica na própria entrada (under_picks.ctx.bet = { u, odd, casa, at }): sem tabela nova; o resultado vem da liquidação.
@@ -634,6 +636,12 @@ async function route(text: string, chat = 0): Promise<Out> {
   if (cmd === '/hoje') return hoje();
   if (cmd === '/placar') return placar();
   if (cmd === '/banca') return banca(args[0]);
+  if (cmd === '/saude') {
+    let P: any = null; try { P = JSON.parse((await sb('bot_config?key=eq.SAUDE_PAINEL&select=value'))?.[0]?.value ?? 'null'); } catch { P = null; }
+    if (!P) return { text: 'O painel de saúde ainda não rodou. Ele atualiza a cada 10 min.', kb: { inline_keyboard: [VOLTA] } };
+    const t = `<b>🩺 SAÚDE DO BLACK HOUSE</b>\n<i>checado às ${hora(P.at)}</i>\n\n` + P.ck.map((c: any) => `${c.ok ? '🟢' : '🔴'} <b>${c.nome}</b>\n${c.msg}`).join('\n\n');
+    return { text: t.slice(0, 4090), kb: { inline_keyboard: [[BTN('🔄 Atualizar', '/saude'), BTN('🏠 Menu', '/menu')]] } };
+  }
   if (cmd === '/unidade') { const v = parseFloat((args[0] ?? '').replace(',', '.')); if (!(v > 0)) return { text: `Unidade atual: <b>${brl(await unidade())}</b>. Para mudar: <code>/unidade 150</code>.`, kb: { inline_keyboard: [VOLTA] } }; await setCfg('UNDER_UNIDADE', String(v)); return { text: `✅ Unidade agora é <b>${brl(v)}</b>.`, kb: { inline_keyboard: [[BTN('💼 Banca', '/banca')], VOLTA] } }; }
   if (cmd === '/tentativas') return tentativas();
   if (cmd === '/amanha' || cmd === '/amanhã') return amanha();
@@ -648,7 +656,7 @@ async function route(text: string, chat = 0): Promise<Out> {
   return { text: MENU_TXT, kb: MENU };
 }
 
-Deno.serve(async req => {
+Deno.serve(guarda('under-bot', async req => {
   const url = new URL(req.url), c = await cfg();
   if (url.searchParams.has('print')) {
     if (!(await oidcOk(bearer(req), 'black-house-under')) && !autorizado(req, url, 'print', c.secret)) return new Response('não autorizado', { status: 401 });
@@ -668,7 +676,7 @@ Deno.serve(async req => {
     if (autorizado(req, url, 'setup', c.secret)) {
       const fn = 'https://brtexfomhlvltdsuezsi.supabase.co/functions/v1/under-bot';
       const a = await TG('setWebhook', { url: fn, secret_token: c.secret, allowed_updates: ['message', 'callback_query'], drop_pending_updates: true });
-      const b = await TG('setMyCommands', { commands: [{ command: 'hoje', description: 'Entradas e papel do dia' }, { command: 'amanha', description: 'Jogos das próximas 48 h com mercado aberto' }, { command: 'tentativas', description: 'Quentes pro under nas tentativas' }, { command: 'seq', description: 'Sequência do under: nome mercado linha' }, { command: 'avaliar', description: 'Diz se uma entrada tem valor (ou mande o print)' }, { command: 'banca', description: 'Minhas apostas, lucro em R$ e calendário' }, { command: 'gabarito', description: 'Resultado das entradas, uma a uma' }, { command: 'placar', description: 'Acumulado com ROI e CLV' }, { command: 'como', description: 'Como o bot decide' }] });
+      const b = await TG('setMyCommands', { commands: [{ command: 'hoje', description: 'Entradas e papel do dia' }, { command: 'amanha', description: 'Jogos das próximas 48 h com mercado aberto' }, { command: 'tentativas', description: 'Quentes pro under nas tentativas' }, { command: 'seq', description: 'Sequência do under: nome mercado linha' }, { command: 'avaliar', description: 'Diz se uma entrada tem valor (ou mande o print)' }, { command: 'saude', description: 'Saúde do sistema: coleta, fontes, créditos, erros' }, { command: 'banca', description: 'Minhas apostas, lucro em R$ e calendário' }, { command: 'gabarito', description: 'Resultado das entradas, uma a uma' }, { command: 'placar', description: 'Acumulado com ROI e CLV' }, { command: 'como', description: 'Como o bot decide' }] });
       const me = await TG('getMe', {});
       return Response.json({ webhook: a.ok, comandos: b.ok, bot: me.result?.username ?? null, erro: a.ok ? null : a.description });
     }
@@ -676,7 +684,7 @@ Deno.serve(async req => {
   }
   if (req.method === 'POST' && url.searchParams.has('record')) {
     if (!(await oidcOk(bearer(req), 'black-house-under')) && !autorizado(req, url, 'record', c.secret)) return new Response('não autorizado', { status: 401 });
-    try { return Response.json(await record(await req.json())); } catch (e) { console.error('record', e); return Response.json({ ok: false, erro: String(e) }, { status: 500 }); }
+    try { return Response.json(await record(await req.json())); } catch (e) { console.error('record', e); await registraErro('under-bot', e); return Response.json({ ok: false, erro: String(e) }, { status: 500 }); }
   }
   if (!safeEq(req.headers.get('x-telegram-bot-api-secret-token'), c.secret)) return new Response('ok');
   const up = await req.json().catch(() => null); if (!up) return new Response('ok');
@@ -695,8 +703,8 @@ Deno.serve(async req => {
     const o = await route(text, chat);
     await TG('sendMessage', { chat_id: chat, text: o.text, parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: o.kb });
   } catch (e) {
-    console.error('under-bot', e);
+    console.error('under-bot', e); await registraErro('under-bot', e);
     await TG('sendMessage', { chat_id: chat, text: 'Deu erro aqui. Tente de novo em instantes.' });
   }
   return new Response('ok');
-});
+}));

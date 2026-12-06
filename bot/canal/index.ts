@@ -20,6 +20,7 @@
 import { updateClosing, postClv, legVerdict } from '../../public/clv.js';
 import { autorizado, safeEq } from '../_shared/auth.ts';
 import { gradeFut, findEvents } from '../../public/futebol.js';
+import { guarda, registraErro } from '../_shared/guarda.ts';
 const APP = 'https://gabrielcbjr29.github.io/black-house-props/data/';
 const MK2STAT: Record<string, string> = { PTS: 'pts', REB: 'reb', AST: 'ast', '3PM': 'tpm', PRA: 'pts+reb+ast', PR: 'pts+reb', PA: 'pts+ast', RA: 'reb+ast', FGM: 'fgm', FGA: 'fga', '2PM': 'twom', '2PA': 'twoa', '3PA': 'tpa', FTM: 'ftm', FTA: 'fta', STL: 'stl', BLK: 'blk', SB: 'stl+blk', TOV: 'tov', PF: 'pf' };
 // duplo/triplo-duplo (gabarito do canal, 21/11): 1 quando pts/reb/ast/roubos/tocos têm 2 (3) categorias com 10+
@@ -525,7 +526,7 @@ async function weekly(ks: Canal[]) {
   return n;
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(guarda('canal', async (req: Request) => {
   const u = new URL(req.url);
   try {
     const secret = await cfg('WEBHOOK_SECRET');
@@ -564,4 +565,4 @@ Deno.serve(async (req: Request) => {
     }
     return json({ ok: true });
   } catch (e) { return json({ ok: false, erro: String((e as Error).message) }, 500); }
-});
+}));
