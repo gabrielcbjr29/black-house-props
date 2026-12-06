@@ -26,6 +26,7 @@ if (state) try {
   if (state.providers.c99?.ce) writeFileSync(new URL('fonte99.json', dir), JSON.stringify(state.providers.c99.ce));
   // jogos de amanhã/depois da 99play (Under)
   if (state.providers.c99?.prox) writeFileSync(new URL('c99prox.json', dir), JSON.stringify(state.providers.c99.prox));
+  if (state.providers.c99?.extra) writeFileSync(new URL('c99extra.json', dir), JSON.stringify(state.providers.c99.extra)); // 06/12: só contagem e exemplos (ladders, team_lines)
 } catch (e) { console.log('99play: falhou (' + e.message + ')'); }
 let n = 0;
 if (state) try {

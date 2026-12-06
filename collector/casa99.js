@@ -133,6 +133,13 @@ export async function fetch99({ slate, state, now = new Date(), log = console.lo
       const isHoje = l => (slate.games || []).some(x => hoje.has(x.id) && x.away === l.away && x.home === l.home && Math.abs(Date.parse(x.timeUTC) - Date.parse(l.start_utc)) < 6 * 3600e3);
       S.prox = { gen: feed.generated_utc, l: feed.lines.filter(l => PX.has(CE_MARKETS[l.market]) && +l.over > 1 && +l.under > 1 && Date.parse(l.start_utc) > now.getTime() + 5 * 6e4 && Date.parse(l.start_utc) < now.getTime() + 48 * 3600e3 && !isHoje(l))
         .map(l => [l.player, l.team, l.home, l.away, l.start_utc, CE_MARKETS[l.market], +l.line, +l.over, +l.under, l.updated_utc ?? feed.generated_utc]) };
+      // 06/12 (passo 0 das ladders, plano "Under robusto"): só CONTA e guarda exemplos do que o feed traz além das linhas
+      // de jogador (ladders "X ou mais", team_lines, mercados fora do mapa). Nada disso entra no cálculo.
+      const amostra = (arr) => (Array.isArray(arr) ? arr : []).slice(0, 20);
+      const fora = {}; for (const l of feed.lines) if (!CE_MARKETS[l.market]) fora[l.market] = (fora[l.market] ?? 0) + 1;
+      S.extra = { gen: feed.generated_utc, chaves: Object.keys(feed), counts: feed.counts ?? null, foraDoMapa: fora,
+        ladders: { n: Array.isArray(feed.ladders) ? feed.ladders.length : null, exemplos: amostra(feed.ladders) },
+        team_lines: { n: Array.isArray(feed.team_lines) ? feed.team_lines.length : null, exemplos: amostra(feed.team_lines) } };
       log(`  99play (ClearEdge): retrato de ${feed.generated_utc}, ${feed.counts?.lines ?? feed.lines.length} linhas no feed, ${ce} jogos de hoje`);
     }
   }
