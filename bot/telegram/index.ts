@@ -14,6 +14,8 @@ import { normName as nName } from '../../public/ladder99.js';
 import { autorizado, safeEq } from '../_shared/auth.ts';
 import { correlOf } from '../../public/correl.js';
 import { readCaption, parseEntry, oddsOf } from '../../public/gabarito.js';
+// @ts-ignore módulo JS compartilhado
+import { zonaTxt } from '../../public/zonas.js';
 const APP_URL = 'https://gabrielcbjr29.github.io/black-house-props/';
 type Cfg = { token: string; secret: string; allowed: string[]; dataUrl: string; report: string; affRef: string; affRef365: string; dom99: string; dom365: string; at: number };
 let CFG: Cfg | null = null;
@@ -68,7 +70,7 @@ const TG = async (m: string, body: any) => {
   return r;
 };
 
-type Row = { id: string; n: string; t: string; o: string; home: boolean; g: string; h: string; m: string; s: 'o' | 'u'; l: number; p: number; q: number | null; d: number | null; b: string | null; k: number; e: number | null; gr: string; l10: [number, number] | null; l20: [number, number] | null; ss?: [number, number] | null; hh?: [number, number] | null; dv?: { r: number; of: number; ps: string; k: string } | null; pj: number; st: string; rl: string | null; nt?: number; sc: number; wy?: string[]; wn?: string[]; cd?: number; mb?: number; mn?: number; l5?: [number, number] | null; sk?: number; ed?: number; tp?: [number, number] | null; wo?: { q: string; h: [number, number]; a: number; x: number } | null; c9?: number; rf?: number; sq?: number[]; kp?: number; mv?: [number, number, string]; tr?: number; dn?: [number, number][]; og?: number; gq?: number; pg?: number; o9?: number; pz?: number; zs?: string; ez?: number; fc?: number; pe?: number; ne?: number; ee?: number };
+type Row = { id: string; n: string; t: string; o: string; home: boolean; g: string; h: string; m: string; s: 'o' | 'u'; l: number; p: number; q: number | null; d: number | null; b: string | null; k: number; e: number | null; gr: string; l10: [number, number] | null; l20: [number, number] | null; ss?: [number, number] | null; hh?: [number, number] | null; dv?: { r: number; of: number; ps: string; k: string } | null; pj: number; st: string; rl: string | null; nt?: number; sc: number; wy?: string[]; wn?: string[]; cd?: number; mb?: number; mn?: number; l5?: [number, number] | null; sk?: number; ed?: number; tp?: [number, number] | null; wo?: { q: string; h: [number, number]; a: number; x: number } | null; c9?: number; rf?: number; sq?: number[]; kp?: number; mv?: [number, number, string]; tr?: number; dn?: [number, number][]; og?: number; gq?: number; pg?: number; o9?: number; pz?: number; zs?: string; ez?: number; fc?: number; pe?: number; ne?: number; ee?: number; xm?: number; mp?: [number, number] | null; zn?: { tg: string; zm: number; sh: number; tp: string } };
 type MStat = [number, number, number[], number | null];
 type MPlayer = { n: string; t: string; o: string; home: boolean; h: string; g: string; st: string; gp: number; s: Record<string, MStat>; h2h: Record<string, number>[] };
 type Data = { date: string; gen: string; demo: boolean; w: number; mdl?: Record<string, MPlayer>; games: { id: string; a: string; h: string; t: string; utc?: string; sp: number | null; to: number | null; lv?: number | null }[]; injuries: { n: string; t: string; st: string; no: string }[]; rows: Row[]; trend?: Row[]; gz?: Gz[]; gzg?: string; gk?: { id: string; n: string; t: string; o: string; m: string; s: 'o' | 'u'; l: number; og: number; lq: number | null; pf: number; fs: 'K' | 'N'; ek: number }[]; eu?: { id: string; n: string; t: string; o: string; g: string; h: string; m: string; s: 'o' | 'u'; l: number; o9: number; pe: number; ne: number; ee: number; at: string | null; st: string; bk?: [string, number] }[]; eug?: string; euc?: Record<string, [number, number]> };
@@ -104,6 +106,16 @@ for (const [k, l] of Object.entries({ PTS: 'pontos ponto pts pt p', REB: 'rebote
   FTA: 'fta lltentados lanceslivrestentados lancestentados tentativasll', STL: 'roubos roubo stl', BLK: 'tocos toco blk', SB: 'sb rt roubostocos stlblk', TOV: 'erros erro tov perdas', PF: 'faltas falta pf' })) for (const w of l.split(' ')) SQS[w] = k;
 const SQN: Record<string, string> = { PTS: 'Pontos', REB: 'Rebotes', AST: 'Assistências', '3PM': 'Bolas de 3', PRA: 'Pts+Reb+Ast', PR: 'Pts+Reb', PA: 'Pts+Ast', RA: 'Reb+Ast', FGM: 'Arremessos convertidos', FGA: 'Arremessos tentados', '2PM': 'De 2 convertidos', '2PA': 'De 2 tentados', '3PA': 'Bolas de 3 tentadas', FTM: 'Lances livres convertidos', FTA: 'Lances livres tentados', STL: 'Roubos', BLK: 'Tocos', SB: 'Roubos+Tocos', TOV: 'Erros', PF: 'Faltas' };
 const SQ_USO = `<b>📈 SEQUÊNCIA DE UM JOGADOR</b>\n\nDigite o nome e o mercado, e se quiser a linha:\n<code>/seq brunson pontos</code>\n<code>/seq jokic reb+ast 18,5</code>\n<code>/seq edwards 3 3,5</code>\n\nMercados: pontos, rebotes, assistências, 3 (bolas de 3), pra, pr, pa, ra, ll (lances livres), lltentados, 2pm, 3pa, fga, roubos, tocos, sb, erros, faltas.\nSem linha, uso a da casa de hoje; se ele não joga hoje, uma linha pela média.`;
+// jogos parecidos (05/12, ideia do PropsMadness): só os jogos com minutagem perto da prevista para hoje e, se houver, sem o colega que está fora
+function jogosParecidos(logs: any[], vals: number[], L: number, xm?: number, hoje?: Row | null): string {
+  const out: string[] = [];
+  if (xm && xm >= 8) {
+    const idx = logs.map((g, i) => [g, i] as const).filter(([g]) => Math.abs(+g[3] - xm) <= 4).map(([, i]) => i);
+    if (idx.length >= 3) { const a = idx.map(i => vals[i]); out.push(`⏱️ Com a minutagem de hoje (~${xm} min, ±4): <b>${a.filter(v => v > L).length}/${a.length}</b> acima · média ${n1(Math.round(a.reduce((x, y) => x + y, 0) / a.length * 10) / 10)}`); }
+  }
+  if (hoje?.wo) out.push(`🚑 ${hoje.wo.x ? 'Sem' : 'Se faltar,'} ${esc(hoje.wo.q)}: <b>${hoje.wo.h[0]}/${hoje.wo.h[1]}</b> ${hoje.s === 'o' ? 'acima' : 'abaixo'} · média ${n1(hoje.wo.a)}`);
+  return out.length ? `<b>Jogos parecidos com o de hoje</b>\n${out.join('\n')}\n\n` : '';
+}
 async function seqCmd(rest: string[]): Promise<Out> {
   if (!rest.length) return { text: SQ_USO, kb: { inline_keyboard: [HOME] } };
   const toks = [...rest]; let linha: number | null = null;
@@ -143,7 +155,7 @@ ${l10.map(ic).join('')} <b>${conta(l10)}</b> acima · ${l10.filter(v => v < L).l
 📊 Últimos 5: <b>${conta(vals.slice(0, 5))}</b> · últimos ${vals.length}: <b>${conta(vals)}</b>
 📐 Média L10 <b>${n1(Math.round(med(l10) * 10) / 10)}</b>${vals.length > l10.length ? ` · L${vals.length} ${n1(Math.round(med(vals) * 10) / 10)}` : ''} · mín ${Math.min(...l10)} · máx ${Math.max(...l10)} · ⏱️ ${n1(Math.round(med(mins) * 10) / 10)} min${vsOpp.length ? `\n🆚 Contra ${esc(opp!)} nesta temporada: ${vsOpp.map(([, v]) => `${v}${ic(v)}`).join(' ')}` : ''}
 
-<b>Jogo a jogo</b>
+${jogosParecidos(logs, vals, L, jogoHoje?.xm, hoje && hoje.l === L ? hoje : null)}<b>Jogo a jogo</b>
 <code>${jogo}</code>`;
   const mkb = ['PTS', 'REB', 'AST', '3PM', 'PRA', 'RA'].map(k => BTN((k === mk ? '• ' : '') + ({ PTS: 'Pts', REB: 'Reb', AST: 'Ast', '3PM': '3PM', PRA: 'PRA', RA: 'R+A' } as any)[k], `/seq ${pid} ${k}`));
   return { text: fitHTML(txt), kb: { inline_keyboard: [mkb.slice(0, 3), mkb.slice(3), [BTN(`➖ Linha ${n1(L - 1)}`, `/seq ${pid} ${mk} ${L - 1}`), BTN(`➕ Linha ${n1(L + 1)}`, `/seq ${pid} ${mk} ${L + 1}`)], HOME] } };
@@ -1286,6 +1298,8 @@ export function selo(r: Row, aud: any = AUD, curto = false) {
 const hora = (r: Row) => { const u = GUTC.get(r.g); return u ? `<tg-time unix="${Math.floor(Date.parse(u) / 1000)}" format="t">${r.h}</tg-time>` : r.h; };
 // acerto por nível da defesa adversária nesta temporada (29/11, ideia da Propedia): fracas = as 10 que mais cedem,
 // fortes = as 10 que menos cedem, parecidas = até 4 posições da defesa de hoje
+const znTxt = (r: Row) => r.zn ? '\n' + zonaTxt({ tag: r.zn.tg, zm: r.zn.zm, sh: r.zn.sh, top: r.zn.tp }, r.s) : '';
+const mpTxt = (r: Row) => r.mp && r.xm ? `\n⏱️ Com a minutagem de hoje (~${r.xm} min, ±4): <b>${r.mp[0]}/${r.mp[1]}</b> ${r.s === 'o' ? 'acima' : 'abaixo'}` : '';
 const dnTxt = (r: Row) => r.dn ? `\n🧱 Contra defesas: fracas ${hitTxt(r.dn[0])} · <u>parecidas com a de hoje</u> ${hitTxt(r.dn[1])} · fortes ${hitTxt(r.dn[2])}` : '';
 // Foco (29/11): EV pelo preço justo (Kalshi, senão casas dos EUA desde 05/12, senão Novig) na odd da 99play
 const ZS: Record<string, string> = { K: 'Kalshi', E: '🇺🇸 casas dos EUA', N: 'Novig', G: 'Golazo' };
@@ -1309,7 +1323,7 @@ ${seq(r) ? `${sqLine(r.sq, r.l, r.s)}\n🔢 <code>${seq(r)}</code>\n` : ''}${r.s
     const good = over ? r.dv.r >= r.dv.of - 5 : r.dv.r <= 6, bad = over ? r.dv.r <= 6 : r.dv.r >= r.dv.of - 5;
     def = `\n🛡️ Defesa ${r.o}: ${r.dv.r}ª/${r.dv.of} contra ${r.dv.ps} em ${esc(r.dv.k)}${good ? ' · <b>favorável</b>' : bad ? ' · <i>difícil</i>' : ''}`;
   }
-  def += dnTxt(r);
+  def += dnTxt(r) + mpTxt(r) + znTxt(r);
   const wo = woTxt(r);
   // por que sim / por que não (sem repetir o que as linhas acima já mostram), num bloco que abre ao tocar
   const dup = /^(Bateu em|Defesa do|Contra o |Sem |Temporada passada|\d+ jogos seguidos)/;
@@ -1349,7 +1363,7 @@ function listCard(r: Row, i: number) {
     const good = over ? r.dv.r >= r.dv.of - 5 : r.dv.r <= 6, bad = over ? r.dv.r <= 6 : r.dv.r >= r.dv.of - 5;
     def = `\n🛡️ Defesa ${r.o}: ${r.dv.r}ª/${r.dv.of} contra ${r.dv.ps} em ${esc(r.dv.k)}${good ? ' · <b>favorável</b>' : bad ? ' · <i>difícil</i>' : ''}`;
   }
-  def += dnTxt(r);
+  def += dnTxt(r) + mpTxt(r) + znTxt(r);
   // por que sim / por que não (sem repetir o que as linhas acima já mostram)
   const dup = /^(Bateu em|Defesa do|Contra o )/;
   const wy = (r.wy ?? []).filter(t => !dup.test(t)).slice(0, 2).map(t => `✅ ${esc(t)}`);

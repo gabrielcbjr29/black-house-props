@@ -3,6 +3,8 @@ import { buildProps, evaluate, MARKETS, GROUPS, POSLB, TEAM_INFO, L, dvpRank, GR
 import { newTip, settleTip, summarize, toCSV, clvOf, profitOf } from './tips.js';
 import { postText, drawCard, legText, WARNINGS, resultsText, drawResults } from './share.js';
 import { parseImport } from './importer.js';
+import { ZMK, zonaMatch, ZNOME } from './zonas.js';
+let ZONAS = null;
 import { loadPlacar, placarHTML } from './placar.js';
 
 /* ---------------- utilidades ---------------- */
@@ -84,6 +86,8 @@ async function load() {
   initFilters();
   route();
   // temporada passada inteira (arquivo grande e fixo): carrega depois e refaz as contas
+  // 05/12: defesa por zona de arremesso (3PA/3PM/2PA), carregada à parte
+  fetch('data/zonas.json').then(r => r.ok ? r.json() : null).catch(() => null).then(z => { ZONAS = z; });
   fetch('data/prev.json').then(r => r.ok ? r.json() : null).catch(() => null).then(pv => { if (pv?.p && SLATE) { SLATE.prev = pv; rebuild(); route(); } });
   // aba Jogador (23/11): quem ganha com os desfalques de hoje (collector/jogador.js), mostrado nos cards de jogo
   getJSON('data/jogador/fora.json').then(f => { if (f?.times) { FORA = f.times; if (state.view === 'jogos') renderGames(); } });
@@ -1285,6 +1289,7 @@ function chIdx(pr, st) {
     for (const k of f) if (k.startsWith('sem:')) { const gids = pr.p.wo?.[k.slice(4)]; if (!gids || !gids.map(String).includes(String(g[L.gid]))) return false; }
     if (f.includes('tit') && g[L.starter] !== 1) return false;
     if (f.includes('min') && !(g[L.min] >= 28)) return false;
+    if (f.includes('mh') && !(Math.abs(g[L.min] - pr.ctx.exp) <= 4)) return false;
     if (st.n === 'TEMP' && g[L.cur] !== 1) return false;
     if (st.n === 'H2H' && g[L.opp] !== pr.opp) return false;
     return true;
@@ -1302,9 +1307,14 @@ function chartBox(pr, side) {
       <div class="chline"><small>Linha</small><div class="stepper"><button data-chl="-1" aria-label="Diminuir a linha">−</button><b>${fmt(st.line)}</b><button data-chl="1" aria-label="Aumentar a linha">+</button></div>${st.line !== e.line ? `<button class="link sm" data-chl="0">voltar a ${fmt(e.line)}</button>` : '<span class="kpisub">linha do dia</span>'}</div>
     </div>
     <div class="chips chrow">${CH_N.map(([k, lb]) => `<button class="chip" data-chn="${k}" aria-pressed="${st.n === k}">${lb}</button>`).join('')}</div>
-    <div class="chips chrow">${fch('casa', 'Em casa')}${fch('fora', 'Fora')}${c.wo ? fch('sem', 'Sem ' + esc(lastName(c.wo.q.name))) : ''}${st.f.filter(k => k.startsWith('sem:')).map(k => { const q = SLATE.players.find(x => x.id === k.slice(4)); return q ? fch(k, 'Sem ' + esc(lastName(q.name))) : ''; }).join('')}${fch('tit', 'Titular')}${fch('min', '28+ min')}</div>
+    <div class="chips chrow">${fch('casa', 'Em casa')}${fch('fora', 'Fora')}${c.wo ? fch('sem', 'Sem ' + esc(lastName(c.wo.q.name))) : ''}${st.f.filter(k => k.startsWith('sem:')).map(k => { const q = SLATE.players.find(x => x.id === k.slice(4)); return q ? fch(k, 'Sem ' + esc(lastName(q.name))) : ''; }).join('')}${fch('tit', 'Titular')}${fch('min', '28+ min')}${pr.ctx.exp >= 8 ? fch('mh', `Min. de hoje (${Math.round(pr.ctx.exp - 4)}–${Math.round(pr.ctx.exp + 4)})`) : ''}</div>
     ${chartSVG(pr, side, st.line, idx)}
     <p class="muted" style="font-size:12.5px;margin:6px 0 0">Verde bateu “${sideLb(side).toLowerCase()}” na linha ${fmt(st.line)}, vermelho não. Adversário de hoje em destaque.${c.wo ? ` Barras com contorno: jogos sem ${esc(c.wo.q.name)}.` : ''} Mudar a linha aqui só mexe no gráfico; para recalcular chance e EV, use “Linha da sua casa”.</p>`;
+}
+function zonaBox(pr, side) {
+  const m = ZONAS && ZMK[pr.mk] ? zonaMatch(ZONAS, pr.p.id, pr.opp, pr.mk) : null; if (!m) return '';
+  const pct = Math.round((m.zm - 1) * 100), u = side !== 'over', bom = m.tag === 'fechada' ? u : m.tag === 'aberta' ? !u : null;
+  return `<p class="muted" style="font-size:12.5px;margin:8px 0 0"><b>Zonas de arremesso:</b> ${m.sh}% dos arremessos dele são de ${ZNOME[m.top]}; contra ${esc(pr.opp)} essas zonas cedem ${pct >= 0 ? '+' : ''}${pct}% da média da liga · <span class="${bom == null ? '' : bom ? 'pos' : 'neg'}">${m.tag}</span>. No teste, as zonas fechadas tiveram under acima do preço da casa (contexto, não regra).</p>`;
 }
 function splitRow(lb, arr, line, side) { if (!arr.length) return `<tr><td>${lb}</td><td class="r num muted">—</td><td class="r num muted">—</td><td class="r num muted">0</td></tr>`; const h = arr.filter(v => side === 'over' ? v > line : v < line).length; return `<tr><td>${lb}</td><td class="r num">${fmt(mean(arr))}</td><td class="r">${hc([h, arr.length])}</td><td class="r num muted">${arr.length}</td></tr>`; }
 function valueBox(pr, e, s) {
@@ -1369,8 +1379,8 @@ function renderDrawer(focusEditor) {
       ${splitRow('Últimos 5', v.slice(0, 5), line, D.side)}${splitRow('Últimos 10', v.slice(0, 10), line, D.side)}${splitRow('Últimos 20', v.slice(0, 20), line, D.side)}
       ${c.wo ? splitRow(`<b>Sem ${esc(c.wo.q.name)}</b><span class="muted"> (até 2 temporadas)</span>`, pr.woVals || pick(g => c.wo.set.has(String(g[L.gid]))), line, D.side) + splitRow(`Com ${esc(c.wo.q.name)}`, pick(g => !c.wo.set.has(String(g[L.gid]))).slice(0, 20), line, D.side) : ''}
       ${splitRow('Temporada atual', pick(g => g[L.cur] === 1), line, D.side)}${pr.pvals?.length ? splitRow('Temporada passada', pr.pvals, line, D.side) : ''}${splitRow('Em casa', pick(g => g[L.home] === 1), line, D.side)}${splitRow('Fora', pick(g => g[L.home] === 0), line, D.side)}
-      ${splitRow('Contra ' + pr.opp, pick(g => g[L.opp] === pr.opp), line, D.side)}${splitRow('Como titular', pick(g => g[L.starter] === 1), line, D.side)}${splitRow('Saindo do banco', pick(g => g[L.starter] === 0), line, D.side)}${splitRow('Com 32+ min', pick(g => g[L.min] >= 32), line, D.side)}
-    </tbody></table></div></div>
+      ${splitRow('Contra ' + pr.opp, pick(g => g[L.opp] === pr.opp), line, D.side)}${splitRow('Como titular', pick(g => g[L.starter] === 1), line, D.side)}${splitRow('Saindo do banco', pick(g => g[L.starter] === 0), line, D.side)}${splitRow('Com 32+ min', pick(g => g[L.min] >= 32), line, D.side)}${c.exp >= 8 ? splitRow(`<b>Minutagem de hoje</b><span class="muted"> (${Math.round(c.exp - 4)}–${Math.round(c.exp + 4)} min)</span>`, pick(g => Math.abs(g[L.min] - c.exp) <= 4).slice(0, 20), line, D.side) : ''}
+    </tbody></table></div>${zonaBox(pr, D.side)}</div>
     <div class="dbox"><h3>Por que essa projeção</h3><div class="factors">
       <div><span>Ritmo por minuto × minutos<small>${fmt(f.per36, 1)} por 36 min, ${fmt(c.base, 1)} min de base${c.extra ? ' ' + (c.extra > 0 ? '+ ' : '− ') + fmt(Math.abs(c.extra), 1) + ' por desfalques' : ''}${c.adj.length ? ', ' + c.adj.map(a => a.lb).join(', ') : ''}</small></span><b class="num">${fmt(f.base, 2)}</b></div>
       <div><span>Matchup<small>defesa do ${pr.opp}: ${pr.rank?.rank ? pr.rank.rank + 'º de ' + pr.rank.of + ' contra ' + POSLB[p.pos].toLowerCase() + 's' : 'sem dados'}</small></span><b class="num">×${fmt(f.mf, 3)}</b></div>

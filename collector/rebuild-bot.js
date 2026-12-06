@@ -2,6 +2,7 @@
 // Refaz o bot.json depois que o Modelo BH (model/predict.py) gravou as previsões no slate.json.
 // Antes, busca as odds reais dos candidatos ao top 10 (teste do modelo; ver topodds.js).
 import { readFileSync, writeFileSync } from 'node:fs';
+import { ZMK, zonaMatch } from '../public/zonas.js';
 import { buildBotData, focoFile } from './botdata.js';
 import { topOdds, mergeTopLines } from './topodds.js';
 import { loadState, saveState, novigLines } from './oddsplan.js';
@@ -67,6 +68,9 @@ catch (e) { console.log('movimento de linha: falhou (' + e.message + ')'); }
 // props correlacionadas (21/11): histórico por time do dia + linhas de hoje
 try { const H = ['2025-26', '2026-27'].map(s => new URL(`../data/history/${s}.json`, import.meta.url).pathname); console.log(`correl: ${buildCorrel(slate, H, new URL('correl', dir).pathname)} times`); }
 catch (e) { console.log('correl: falhou (' + e.message + ')'); }
+// 05/12: defesa por zona de arremesso (public/zonas.js) nas linhas de 3PA/3PM/2PA (contexto; o Under também usa)
+try { const Z = JSON.parse(readFileSync(new URL('zonas.json', dir), 'utf8')); let k = 0; for (const r of bot.rows) { const m = ZMK[r.m] ? zonaMatch(Z, r.id, r.o, r.m) : null; if (m) { r.zn = { tg: m.tag, zm: m.zm, sh: m.sh, tp: m.top }; k++; } } console.log(`zonas: ${k} linhas`); }
+catch (e) { console.log('zonas: sem arquivo (' + e.message + ')'); }
 writeFileSync(new URL('bot.json', dir), JSON.stringify(bot));
 writeFileSync(new URL('foco.json', dir), JSON.stringify(focoFile(bot))); // 🎯 Foco do app (29/11)
 // fábrica de estratégias: entradas do dia de cada estratégia (registradas em papel pela função estrategias)

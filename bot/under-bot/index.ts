@@ -15,6 +15,8 @@ import { autorizado, safeEq, oidcOk, bearer } from '../_shared/auth.ts';
 import { parseEntry, marketOf, sideLine, oddsOf, nrm } from '../../public/gabarito.js';
 // @ts-ignore
 import { euaAt, bestAt, nk, BOOK_NAME } from '../../public/eua.js';
+// @ts-ignore
+import { zonaMatch, zonaTxt } from '../../public/zonas.js';
 
 const PAGES = 'https://gabrielcbjr29.github.io/black-house-props/data/';
 type Cfg = { token: string; secret: string; allowed: string[]; at: number };
@@ -85,6 +87,9 @@ function card(x: any): string {
     L.push(``, `📈 L5 <b>${c.l5[0]}/${c.l5[1]}</b> · L10 <b>${c.l10[0]}/${c.l10[1]}</b>${c.vs ? ` · vs ${x.o} <b>${c.vs[0]}/${c.vs[1]}</b>` : ''}`);
     L.push(`${dots(c.sq, x.l)}`);
     L.push(`🔢 <code>${c.sq.join('-')}</code>  <i>média ${n1(c.med)} · ${n1(c.mn)} min</i>`);
+    if (c.mp) L.push(`⏱️ Minutagem de hoje (~${c.mp[2]} min, ±4): <b>${c.mp[0]}/${c.mp[1]}</b> abaixo`);
+    if (c.wo) L.push(`🚑 ${c.wo.x ? 'Sem' : 'Se faltar,'} ${esc(c.wo.q)}: <b>${c.wo.h[0]}/${c.wo.h[1]}</b> abaixo`);
+    if (c.zn) L.push(zonaTxt({ tag: c.zn.tg, zm: c.zn.zm, sh: c.zn.sh, top: c.zn.tp }, 'u'));
   }
   if (x.dv) L.push(`🛡️ Defesa ${x.o}: ${x.dv.r}ª/${x.dv.of} contra ${esc(x.dv.ps)}`);
   if (x.fat) { const f = x.fat; L.push(`🧩 <i>${f.def ? `defesa ${f.def[0]}ª/${f.def[1]} (1ª = menos cede)` : ''}${f.colega ? ` · sem ${esc(f.colega.nome)}${f.colega.ganho > 0 ? ' ⚠️ rende mais' : ''}` : ''} · ${f.min[0]} min prev. × ${f.min[1]}</i>`); }
@@ -200,7 +205,7 @@ async function avisos(U: any, novas: any[]) {
   const Q = (U.tent ?? []).filter((x: any) => x.quente && x.min > 10 && !sent.includes(`${x.pid}|${x.mk}`)).sort((a: any, b: any) => b.nota - a.nota);
   if (Q.length) {
     const ln = (x: any) => { const f = x.fat ?? {};
-      return `<blockquote>🔥 <b>${esc(x.n)}</b>  <i>${x.t} × ${x.o} · ${hora(x.tip)}</i>\n⬇️ ${NOME[x.mk] ?? x.mk} <b>menos de ${n1(x.l)}</b> · 💵 <code>@${n2(x.odd)}</code>${x.og ? ` · Golazo <code>@${n2(x.og)}</code>` : ''}\n${evTag(x.ev)} EV <b>${pc(x.ev, true)}</b> · ⚖️ peso <b>${n1(x.nota)}</b>${x.oml ? ` · 🎯 mín. ${n2(x.oml)}` : ''}\n📈 L5 <b>${Math.round(f.seq5 * 5)}/5</b> · L10 <b>${Math.round(f.seq10 * 10)}/10</b>${f.vs ? ` · vs ${x.o} <b>${f.vs[0]}/${f.vs[1]}</b>` : ''}${x.ctx?.sq ? `\n${dots(x.ctx.sq, x.l)}` : ''}\n🧩 <i>${f.def ? `defesa ${f.def[0]}ª/${f.def[1]}` : ''}${f.colega ? ` · sem ${esc(f.colega.nome)}${f.colega.ganho > 0 ? ' ⚠️ rende mais' : ''}` : ''} · ${f.min?.[0]} min prev. × ${f.min?.[1]}</i></blockquote>`; };
+      return `<blockquote>🔥 <b>${esc(x.n)}</b>  <i>${x.t} × ${x.o} · ${hora(x.tip)}</i>\n⬇️ ${NOME[x.mk] ?? x.mk} <b>menos de ${n1(x.l)}</b> · 💵 <code>@${n2(x.odd)}</code>${x.og ? ` · Golazo <code>@${n2(x.og)}</code>` : ''}\n${evTag(x.ev)} EV <b>${pc(x.ev, true)}</b> · ⚖️ peso <b>${n1(x.nota)}</b>${x.oml ? ` · 🎯 mín. ${n2(x.oml)}` : ''}\n📈 L5 <b>${Math.round(f.seq5 * 5)}/5</b> · L10 <b>${Math.round(f.seq10 * 10)}/10</b>${f.vs ? ` · vs ${x.o} <b>${f.vs[0]}/${f.vs[1]}</b>` : ''}${x.ctx?.sq ? `\n${dots(x.ctx.sq, x.l)}` : ''}\n🧩 <i>${f.def ? `defesa ${f.def[0]}ª/${f.def[1]}` : ''}${f.colega ? ` · sem ${esc(f.colega.nome)}${f.colega.ganho > 0 ? ' ⚠️ rende mais' : ''}` : ''} · ${f.min?.[0]} min prev. × ${f.min?.[1]}${x.ctx?.zn ? ` · zonas ${x.ctx.zn.tg}` : ''}${x.ctx?.mp ? ` · com a minutagem de hoje ${x.ctx.mp[0]}/${x.ctx.mp[1]}` : ''}</i></blockquote>`; };
     await send(`🔥 <b>QUENTES PRO UNDER · TENTATIVAS</b>\n<i>sequência + matchup + minutos + lesões · sem casa sharp, avaliação sua</i>\n\n${Q.slice(0, 10).map(ln).join('\n')}\n\n<i>Defesa: 1ª = a que menos cede. "Rende mais" = nos jogos sem esse colega a média dele sobe (pesa contra o under). EV pela nota de peso (a 99play cobra ~9% nesses mercados).</i>`,
       { inline_keyboard: [...Q.slice(0, 8).filter((x: any) => x.pid).map((x: any) => [apBtn(x, U.date)]), [BTN('📋 Hoje', '/hoje'), BTN('🏹 Todas as tentativas', '/tentativas')]] });
     await sb('bot_config?on_conflict=key', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ key: flag, value: JSON.stringify([...sent, ...Q.map((x: any) => `${x.pid}|${x.mk}`)]), updated_at: new Date().toISOString() }) });
@@ -322,6 +327,9 @@ async function seq(args: string[]): Promise<Out> {
   let t = `<b>📈 ${esc(nome)}</b> (${time}) · ${SQN[mk]} · <b>menos de ${n1(linha)}</b>${hj ? ` <i>(linha de hoje @ ${n2(hj.odd)})</i>` : ''}\n\n`;
   t += `Under nos últimos 10: <b>${u(g10)}/${g10.length}</b> · últimos 5: ${u(jogos.slice(0, 5))}/${Math.min(5, jogos.length)} · últimos 20: ${u(jogos)}/${jogos.length}\n`;
   t += `Média ${n1(med)} · mín ${Math.min(...g10.map(v))} · máx ${Math.max(...g10.map(v))} · ${n1(g10.reduce((s: number, g: any[]) => s + +g[3], 0) / Math.max(1, g10.length))} min\n`;
+  { const B = await load('bot.json'), brs = (B?.rows ?? []).filter((r: any) => String(r.id) === String(pid)), xm = brs.find((r: any) => r.xm)?.xm;
+    if (xm >= 8) { const gp = jogos.slice(0, 20).filter((g: any[]) => Math.abs(+g[3] - xm) <= 4); if (gp.length >= 3) t += `⏱️ Minutagem de hoje (~${xm} min, ±4): <b>${u(gp)}/${gp.length}</b> abaixo\n`; }
+    const wr = brs.find((r: any) => r.m === mk && +r.l === linha && r.s === 'u' && r.wo); if (wr) t += `🚑 ${wr.wo.x ? 'Sem' : 'Se faltar,'} ${esc(wr.wo.q)}: <b>${wr.wo.h[0]}/${wr.wo.h[1]}</b> abaixo · média ${n1(wr.wo.a)}\n`; }
   if (parado > 5) t += `⚠️ Sem jogar há ${parado} dias.\n`;
   t += '\n' + g10.map((g: any[]) => `${v(g) < linha! ? '✅' : '❌'} ${g[0].slice(8, 10)}/${g[0].slice(5, 7)} ${g[2] ? 'vs' : '@'} ${g[1]} · <b>${v(g)}</b> · ${g[3]} min`).join('\n');
   if (hj) t += `\n\n${card(hj)}`;
@@ -523,7 +531,12 @@ async function avaliarLeg(leg: any): Promise<{ t: string; pf: number | null; ev:
     Lh.push(``, `📈 L5 <b>${h5}/${g5.length}</b> · L10 <b>${h10}/${g10.length}</b>${vs.length ? ` · vs ${leg.opp} <b>${hv}/${vs.length}</b>` : ''}`);
     Lh.push(g10.map(g => hit(g) ? '🟢' : '🔴').join(''));
     Lh.push(`🔢 <code>${g10.map(v).join('-')}</code>  <i>média ${n1(med!)} · ${n1(mn!)} min</i>`);
+    const Bj = await load('bot.json'), brs = (Bj?.rows ?? []).filter((r: any) => String(r.id) === leg.pid), xm = brs.find((r: any) => r.xm)?.xm;
+    if (xm >= 8) { const gp = jogos.slice(0, 20).filter(g => Math.abs(+g[3] - xm) <= 4); if (gp.length >= 3) Lh.push(`⏱️ Minutagem de hoje (~${xm} min, ±4): <b>${gp.filter(hit).length}/${gp.length}</b> ${u ? 'abaixo' : 'acima'}`); }
+    const wr = brs.find((r: any) => r.m === leg.mk && +r.l === L && r.s === leg.side && r.wo);
+    if (wr) Lh.push(`🚑 ${wr.wo.x ? 'Sem' : 'Se faltar,'} ${esc(wr.wo.q)}: <b>${wr.wo.h[0]}/${wr.wo.h[1]}</b> ${u ? 'abaixo' : 'acima'} · média ${n1(wr.wo.a)}`);
   } else if (!v) Lh.push(``, `<i>Sem sequência para esse mercado.</i>`);
+  { const Zj = ['3PA', '3PM', '2PA'].includes(leg.mk) && leg.opp ? await load('zonas.json', 600_000) : null, zm = Zj ? zonaMatch(Zj, leg.pid, leg.opp, leg.mk) : null; if (zm) Lh.push(zonaTxt(zm, leg.side)); }
   if (P.dv) Lh.push(`🛡️ Defesa ${leg.opp || 'adversária'}: ${P.dv.r}ª/${P.dv.of} contra ${esc(P.dv.ps)} <i>(1ª = menos cede)</i>`);
   if (P.inj) Lh.push(`🚑 ${esc(P.inj.n)}: <b>${P.inj.st === 'questionable' ? 'dúvida' : P.inj.st === 'out' ? 'fora' : esc(P.inj.st)}</b>`);
   if (P.ui?.st === 'entrar') Lh.push(`🟢 <i>Está na lista ENTRAR do bot hoje.</i>`);

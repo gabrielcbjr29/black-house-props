@@ -112,6 +112,10 @@ jobs:
         continue-on-error: true
         timeout-minutes: 12
         run: node collector/jogador.js
+      # 05/12: defesa por zona de arremesso (garrafão, meia, 3 de canto, 3 do arco) para 3PA/3PM/2PA; usa o jogada a jogada acima
+      - name: Defesa por zona
+        continue-on-error: true
+        run: node scripts/zonas.mjs public
       - name: Salvar histórico e slate no repositório
         run: |
           git config user.name "garrafao-bot"

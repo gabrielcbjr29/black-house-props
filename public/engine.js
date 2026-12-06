@@ -413,6 +413,8 @@ export function evaluate(pr, ov, opts = {}) {
     if (pr.pvals?.length) hits.PS = cnt(pr.pvals);
     // sem o colega que está fora hoje (histórico real, até 2 temporadas)
     if (pr.ctx.wo) hits.WO = cnt(pr.woVals || v.filter((_, i) => pr.ctx.wo.set.has(String(logs[i][L.gid]))));
+    // jogos parecidos (05/12, ideia do PropsMadness): minutagem a até 4 min da prevista para hoje, nos últimos 20
+    if (pr.ctx.exp >= 8) { const lo = pr.ctx.exp - 4, hi = pr.ctx.exp + 4; hits.MP = cnt(v.slice(0, 20).filter((_, i) => { const m = logs[i]?.[L.min]; return m >= lo && m <= hi; })); }
     // por nível da defesa adversária (fracas, parecidas com a de hoje, fortes), só nesta temporada
     if (pr.tier) { hits.DF = cnt(pr.tier.fra.map(i => v[i])); hits.DP = cnt(pr.tier.par.map(i => v[i])); hits.DT = cnt(pr.tier.for.map(i => v[i])); }
     const pNoPush = p / Math.max(1e-9, 1 - F.push);

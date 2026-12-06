@@ -175,7 +175,7 @@ export function buildBotData(slate, { w = .4, full = false, kalshi = null, novig
     const h10 = s.hits?.L10?.[1] ? s.hits.L10[0] / s.hits.L10[1] : 0;
     const row = { id: pr.p.id, n: pr.p.name, t: pr.p.team, o: opp, home: pr.p.team === g.home, g: pr.game.id, h: brTime(g.timeUTC), m: pr.mk, s: s.side === 'over' ? 'o' : 'u', l: e.line,
       p: r3(s.p), q: r3(s.pMkt), d: odd, b: book, k: kal ? 1 : 0, e: r3(ev), gr: s.grade, l10: s.hits?.L10 || null, l20: s.hits?.L20 || null,
-      ss: s.hits?.CUR?.[1] ? s.hits.CUR : null, hh: s.hits?.H2H?.[1] ? s.hits.H2H : null, dv: rk, pj: r3(e.muF), mb: pr.model ? 1 : 0, mn: Math.round((pr.ctx.m5 + pr.ctx.m20) / 2),
+      ss: s.hits?.CUR?.[1] ? s.hits.CUR : null, hh: s.hits?.H2H?.[1] ? s.hits.H2H : null, dv: rk, pj: r3(e.muF), mb: pr.model ? 1 : 0, mn: Math.round((pr.ctx.m5 + pr.ctx.m20) / 2), xm: Math.round(pr.ctx.exp), mp: s.hits?.MP?.[1] >= 3 ? s.hits.MP : null,
       st: pr.p.status, rl: pr.ctx.role || null, nt, sc: nt + h10 / 10,
       // linha da 99play (c9) e a linha de referência (mediana dos últimos 15) para comparar
       c9: pr.book?.books?.['99play'] ? 1 : 0, ...(pr.book?.books?.['99play']?.at ? { t9: pr.book.books['99play'].at } : {}), rf: pr.refLine,
