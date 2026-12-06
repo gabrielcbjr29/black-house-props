@@ -11,7 +11,7 @@
 // O botão "Apostei" (bot do Under) grava a odd e a casa em caca_picks.bet; o /banca do Under soma essas apostas.
 import { autorizado } from '../_shared/auth.ts';
 import { guarda, registraErro } from '../_shared/guarda.ts';
-import { CACA, cacaDe, fontesDe, justoAt, polyDe, kalDe } from '../../public/caca.js';
+import { CACA, cacaDe, fontesDe, justoAt, polyDe, kalDe, movimento } from '../../public/caca.js';
 import { nk, EUA_BOOKS } from '../../public/eua.js';
 
 const APP = 'https://gabrielcbjr29.github.io/black-house-props/data/';
@@ -68,12 +68,15 @@ async function run(dry = false) {
   const hoje = new Set<string>(), sinais: any[] = [], fotos = new Map<string, any>();
   for (const g of jogos) {
     const z = (await sb(`ev_ticks?event_id=eq.${g.event_id}&select=ts,data&order=ts.desc&limit=1`))?.[0];
-    if (!z || now - Date.parse(z.ts) > 45 * 6e4) continue; // foto velha: o radar parou ou o jogo saiu da janela
+    // o radar fotografa a cada 10 min nas 6 h antes do jogo e a cada 2 h antes disso: foto mais velha que isso = radar parado
+    const lim = Date.parse(g.commence) - now > 6 * 36e5 ? 150 : 45;
+    if (!z || now - Date.parse(z.ts) > lim * 6e4) continue;
     const a = (await sb(`ev_ticks?event_id=eq.${g.event_id}&ts=gte.${new Date(Date.parse(g.commence) - 12 * 36e5).toISOString()}&select=ts,data&order=ts.asc&limit=1`))?.[0] ?? z;
     out.jogos++; fotos.set(g.event_id, z.data); hoje.add(etDate(g.commence));
     const ks = new Set<string>(); for (const b of EUA_BOOKS) for (const k of Object.keys(z.data?.[b] ?? {})) if (CACA.mks.includes(k.split('|')[1])) ks.add(k);
     for (const k of ks) {
       const mk = k.split('|')[1], x = cacaDe({ k, mk, abre: a.data, agora: z.data, kal: KAL[k], poly: P[k] });
+      if (dry) { const F = fontesDe(z.data, k, KAL[k], P[k]); if (F.main != null) { const M = movimento(a.data, z.data, k, F.main), J = justoAt(F, F.main, mk); (out.diag ??= []).push([k, F.main, M.caiu, M.subiu, M.dP, J?.p ?? null, J?.votos ?? 0, J?.desv ?? null, J?.fontes?.map((f: any) => f.f[0]).join('') ?? '']); } }
       if (!x) continue;
       const r99 = (L99.get(k) ?? []).find(y => +y[7] === x.L && y[9] > 1);
       sinais.push({ ...x, event_id: g.event_id, game: `${g.away} @ ${g.home}`, tip: g.commence, date: etDate(g.commence),
@@ -88,7 +91,8 @@ async function run(dry = false) {
   }
   sinais.sort((a, b) => (a.motivo === 'linha' ? 0 : 1) - (b.motivo === 'linha' ? 0 : 1) || (b.dP ?? 0) - (a.dP ?? 0) || b.votos - a.votos);
   await setCfg('CACA_LISTA', JSON.stringify({ at: new Date(now).toISOString(), jogos: out.jogos, poly: Object.keys(P).length, kal: Object.keys(KAL).length, l: sinais.slice(0, 40) })).catch(() => null);
-  if (dry) return { ...out, amostra: sinais.slice(0, 8) };
+  if (dry) { const D = out.diag ?? []; delete out.diag; return { ...out, chaves: D.length, comPoly: D.filter((d: any) => d[8].includes('P')).length, comKalshi: D.filter((d: any) => d[8].includes('K')).length,
+    linhaCaiu: D.filter((d: any) => d[2] >= 1).length, maiorDP: D.filter((d: any) => d[4] != null).sort((a: any, b: any) => b[4] - a[4]).slice(0, 8), caiu: D.filter((d: any) => d[2] >= 1).slice(0, 8), amostra: sinais.slice(0, 6) }; }
 
   // já gravadas hoje: segue o fechamento (mesma linha) até o jogo
   const datas = [...hoje].join(',') || etDate(now);
