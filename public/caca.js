@@ -5,14 +5,15 @@
 //   • "linha caiu": 2+ casas dos EUA baixaram a linha principal (ex.: 8,5 → 7,5) e nenhuma subiu. A caça é na linha
 //     ANTIGA; sem preço justo direto nela, vale o piso: o under da linha antiga é mais provável que o da nova, então a
 //     odd mínima da linha nova já basta (é um teto do que precisa).
-//   • "preço andou": na mesma linha, a chance do under subiu 3+ pontos nas casas que estão nas duas fotos (2+ casas).
+//   • "preço andou": na mesma linha, a chance do under subiu 3+ pontos nas casas que estão nas duas fotos (2+ casas),
+//     ou 2+ pontos com 1 casa já tendo baixado a linha (dois sinais juntos).
 // Preço justo = média sem margem: casas dos EUA (2 casas = 1 voto, 3+ = 2 votos), Kalshi (escada, interpolada perto)
-// e Polymarket (meio do livro, só com spread ≤ 6¢). Fontes brigando (> 7 pt) ficam fora. Odd mínima = 1/p (EV 0) e
+// e Polymarket (meio do livro, só com spread ≤ 8¢). Fontes brigando (> 7 pt) ficam fora. Odd mínima = 1/p (EV 0) e
 // odd alvo = 1,05/p (EV 5%, folga porque o preço justo costuma andar contra até o jogo: CLV justo do Under −1,6 pt).
 import { nk, EUA_BOOKS } from './eua.js';
 
-export const CACA = { mks: ['PTS', 'REB', 'AST', '3PM', 'FTA'], pMin: .40, pMax: .80, desvMax: .07, polySpread: .06, kalSpread: .05,
-  mov: .03, ev: .05, votos: 2, janelaH: 10, leadMin: 10, maxDia: 15 };
+export const CACA = { mks: ['PTS', 'REB', 'AST', '3PM', 'FTA'], pMin: .40, pMax: .80, desvMax: .07, polySpread: .08, kalSpread: .05,
+  mov: .03, movMix: .02, ev: .05, votos: 2, janelaH: 10, leadMin: 10, maxDia: 15 };
 const GAP = { PTS: 5, REB: 2, AST: 2, '3PM': 1, FTA: 2 };
 const r3 = x => Math.round(x * 1e3) / 1e3;
 const lg = p => Math.log(p / (1 - p)), ex = z => 1 / (1 + Math.exp(-z)), cl = p => Math.min(.995, Math.max(.005, p));
@@ -72,7 +73,7 @@ export function cacaDe({ k, mk, abre, agora, kal, poly, C = CACA }) {
   if (M.caiu >= 2 && M.subiu === 0 && M.de != null && M.de > F.main) {
     motivo = 'linha'; L = M.de; de = M.de; J = justoAt(F, L, mk);
     if (!J || J.votos < C.votos) { J = justoAt(F, F.main, mk); piso = true; }
-  } else if (M.dP != null && M.dP >= C.mov) { motivo = 'preco'; J = justoAt(F, L, mk); }
+  } else if (M.dP != null && (M.dP >= C.mov || (M.caiu >= 1 && M.subiu === 0 && M.dP >= C.movMix))) { motivo = 'preco'; J = justoAt(F, L, mk); }
   if (!motivo || !J || J.votos < C.votos || J.desv > C.desvMax || J.p < C.pMin || J.p > C.pMax) return null;
   const viz = [L - 1, L + 1].map(x => { const j = justoAt(F, x, mk); return j && j.desv <= C.desvMax ? [x, j.p, r3(1 / j.p)] : null; }).filter(Boolean);
   return { k, mk, L, p: J.p, om: r3(1 / J.p), oa: r3((1 + C.ev) / J.p), motivo, piso, de, agora: F.main, dP: M.dP, caiu: M.caiu,

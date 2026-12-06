@@ -36,6 +36,10 @@ test('caça: preço andou para o under na mesma linha', () => {
   assert.equal(c.motivo, 'preco'); assert.ok(c.dP >= .03);
   assert.equal(cacaDe({ k, mk: 'REB', abre: foto(7.5, 1.9, 1.9), agora: foto(7.5, 1.88, 1.92) }), null); // parado
   assert.equal(cacaDe({ k, mk: 'REB', abre: foto(7.5, 2.1, 1.72), agora: foto(7.5, 1.85, 1.95) }), null); // andou pro over
+  // 2,4 pt sozinho não basta; com 1 casa baixando a linha, basta
+  const ab = foto(7.5, 1.9, 1.9), ag = foto(7.5, 1.99, 1.82); assert.equal(cacaDe({ k, mk: 'REB', abre: ab, agora: ag }), null);
+  const ab2 = { ...ab, novig: { [k]: [[8.5, 1.9, 1.9]] } }, ag2 = { ...ag, novig: { [k]: [[8.5, 2.3, 1.62], [7.5, 1.99, 1.82]] } };
+  assert.equal(cacaDe({ k, mk: 'REB', abre: ab2, agora: ag2 })?.motivo, 'preco');
 });
 test('caça: fontes brigando ficam fora', () => {
   const c = cacaDe({ k, mk: 'REB', abre: foto(7.5, 1.85, 1.95), agora: foto(7.5, 2.1, 1.72), kal: [[7.5, .25]] });
@@ -43,7 +47,7 @@ test('caça: fontes brigando ficam fora', () => {
 });
 test('caça: Polymarket e Kalshi', () => {
   const P = polyDe([{ markets: [{ sportsMarketType: 'rebounds', question: 'Fulano: Rebounds O/U 7.5', line: '7.5', bestBid: '0.44', bestAsk: '0.48' },
-    { sportsMarketType: 'points', question: 'Fulano: Points O/U 20.5', line: '20.5', bestBid: '0.01', bestAsk: '0.9' }] }]);
+    { sportsMarketType: 'points', question: 'Fulano: Points O/U 20.5', line: '20.5', bestBid: '0.40', bestAsk: '0.50' }] }]);
   assert.deepEqual(P, { 'fulano|REB': [[7.5, .46, .04]] });          // o de spread largo some
   assert.deepEqual(kalDe({ list: [{ name: 'Fulano', mk: 'REB', lines: { '7.5': .4, '9.5': .2 }, q: { '9.5': { s: .2 } } }] }), { 'fulano|REB': [[7.5, .4]] });
 });
