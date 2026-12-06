@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Black House · Finta (futebol)
 // @namespace    blackhouse
-// @version      1.4
+// @version      1.5
 // @description  Na Finta, lê de 30 em 30 min as linhas de futebol (chutes, no gol, faltas, desarmes e defesas do jogador; time e jogo) e manda para o Black House Futebol. Não lê nada de NBA.
 // @match        https://finta.win/*
 // @match        https://*.finta.win/*
@@ -34,8 +34,8 @@
   const UEFA = /^(UEFA|Europe)\.\s*(Champions League|Europa League|Conference League)$/i;
   const ligaDe = l => LIGAS[l] ?? (UEFA.test(l) ? l.replace(/^.*?\.\s*/, '').replace(/^Conference League$/i, 'Conference League') : null);
   const PL = { 'Stats: Shots - Player': 'SH', 'Stats: Shots on goal - Player': 'SOT', 'Stats: Fouls - Player': 'FC', 'Stats: Tackles - Player': 'TK', 'Stats: Saves - Player': 'SV' };
-  const TM = { 'Stats: Shots (all) - Home': ['TSH', 0], 'Stats: Shots (all) - Away': ['TSH', 1], 'Stats: Shots on goal - Home': ['TSOT', 0], 'Stats: Shots on goal - Away': ['TSOT', 1], 'Stats: Fouls - Home': ['TFC', 0], 'Stats: Fouls - Away': ['TFC', 1] };
-  const JG = { 'Stats: Shots (all)': 'JSH', 'Stats: Shots on goal': 'JSOT', 'Stats: Fouls': 'JFC' };
+  const TM = { 'Stats: Shots (all) - Home': ['TSH', 0], 'Stats: Shots (all) - Away': ['TSH', 1], 'Stats: Shots on goal - Home': ['TSOT', 0], 'Stats: Shots on goal - Away': ['TSOT', 1], 'Stats: Fouls - Home': ['TFC', 0], 'Stats: Fouls - Away': ['TFC', 1], 'Total for Team1 - Bookings': ['TYC', 0], 'Total for Team2 - Bookings': ['TYC', 1] };
+  const JG = { 'Stats: Shots (all)': 'JSH', 'Stats: Shots on goal': 'JSOT', 'Stats: Fouls': 'JFC', 'Total - Bookings': 'JYC' };
   const hhmm = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   let badge = null;
   const show = (txt, ok = true) => {
