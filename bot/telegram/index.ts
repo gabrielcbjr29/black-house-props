@@ -730,8 +730,11 @@ async function estrategiasCmd(rest: string[]): Promise<Out> {
   if (S) {
     const mine = picks.filter(x => x.strategy_id === S.id);
     const descr = (await sb(`strategies?id=eq.${S.id}&select=descr`).catch(() => []))?.[0]?.descr ?? '';
+    // 06/12: CLV pelo preço justo de fora (casas dos EUA, senão Kalshi): quanto a chance do lado andou da entrada ao fechamento
+    const cj = (await sb(`clv_justo?fonte=eq.estrategia&grupo=eq.${S.id}&select=n_clv,clv_p,bate`).catch(() => []))?.[0];
+    const cjTxt = cj?.n_clv ? `\n🇺🇸 CLV do preço justo <b>${(+cj.clv_p >= 0 ? '+' : '') + n1(+cj.clv_p * 100)} pt</b> em ${cj.n_clv} · bate ${Math.round(+cj.bate * 100)}%` : '';
     const regs = mine.map((x, i) => x.status === 'aberta' && x.pid ? BTN(`📝${i + 1}`, `be:${estKey(x)}:e.${S.id}`) : null).filter(Boolean) as { text: string; callback_data: string }[];
-    return { text: `<b>🧪 ${esc(S.name)}</b> <i>(${S.status})</i>\n<i>${esc(descr)}</i>\n<blockquote>Conferidas <b>${S.n}</b> · ✅ ${S.g} · ❌ ${S.r} · ➖ ${S.v}\nLucro <b>${u2(+S.lucro || 0)}</b> · ROI <b>${S.roi == null ? '–' : pctS(+S.roi)}</b> · odd média ${S.odd_media ? n2(+S.odd_media) : '–'}\nCLV médio ${S.clv_linha_media == null ? '–' : (S.clv_linha_media >= 0 ? '+' : '') + n1(+S.clv_linha_media)} · EV médio ${ev(S.edge_medio == null ? null : +S.edge_medio)}</blockquote>\n<b>Hoje</b>\n${mine.length ? mine.map((x, i) => pickLn(x, i + 1)).join('\n') : 'Nenhuma entrada hoje.'}\n<i>* odd estimada (1,87). O placar é teste em papel (1u por entrada).${regs.length ? ' 📝 registra a sua entrada real com a odd que você pegou.' : ''}</i>`,
+    return { text: `<b>🧪 ${esc(S.name)}</b> <i>(${S.status})</i>\n<i>${esc(descr)}</i>\n<blockquote>Conferidas <b>${S.n}</b> · ✅ ${S.g} · ❌ ${S.r} · ➖ ${S.v}\nLucro <b>${u2(+S.lucro || 0)}</b> · ROI <b>${S.roi == null ? '–' : pctS(+S.roi)}</b> · odd média ${S.odd_media ? n2(+S.odd_media) : '–'}\nCLV médio ${S.clv_linha_media == null ? '–' : (S.clv_linha_media >= 0 ? '+' : '') + n1(+S.clv_linha_media)} · EV médio ${ev(S.edge_medio == null ? null : +S.edge_medio)}${cjTxt}</blockquote>\n<b>Hoje</b>\n${mine.length ? mine.map((x, i) => pickLn(x, i + 1)).join('\n') : 'Nenhuma entrada hoje.'}\n<i>* odd estimada (1,87). O placar é teste em papel (1u por entrada).${regs.length ? ' 📝 registra a sua entrada real com a odd que você pegou.' : ''}</i>`,
       kb: { inline_keyboard: [...chunk(regs, 5), ...kb.inline_keyboard] } };
   }
   const tab = stats.map(s => `${String(s.name).padEnd(18).slice(0, 18)} ${String(s.n).padStart(3)} ${(s.n ? Math.round(s.g / s.n * 100) + '%' : '–').padStart(4)} ${u2(+s.lucro || 0).padStart(7)} ${s.clv_linha_media == null ? '   –' : ((s.clv_linha_media >= 0 ? '+' : '') + n1(+s.clv_linha_media)).padStart(4)}`).join('\n');
@@ -1188,13 +1191,15 @@ async function placarCmd(arg?: string): Promise<Out> {
 }
 async function statusCmd(): Promise<Out> {
   const ago = (iso?: string | null) => { if (!iso) return null; const m = Math.round((Date.now() - Date.parse(iso)) / 6e4); return m < 60 ? `há ${m} min` : `há ${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`; };
-  const [d, snap, api, picks, subs] = await Promise.all([
+  const [d, snap, api, picks, subs, painel] = await Promise.all([
     data().catch(() => null),
     sb('c99_snapshots?select=taken_at,n_events,n_markets&order=taken_at.desc&limit=1').then(r => r?.[0]).catch(() => null),
     // 03/12: a 99play vem da API da ClearEdge (hora do retrato gravada pela coleta); o leitor do PC virou reserva
     fetch(APP_URL + 'data/fonte99.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null),
     sb(`strategy_picks?date=eq.${etDate()}&select=status,alerted,strategy_id`).catch(() => [] as any[]),
     sb('bot_subs?select=chat_id&est=eq.true').catch(() => [] as any[]),
+    // 06/12: o mesmo painel da função `saude` (a cada 10 min), que também avisa no bot do Under
+    sb('bot_config?key=eq.SAUDE_PAINEL&select=value').then(r => JSON.parse(r?.[0]?.value ?? 'null')).catch(() => null),
   ]);
   const ageH = (iso?: string | null) => iso ? (Date.now() - Date.parse(iso)) / 36e5 : Infinity;
   const ok = (h: number, lim: number) => h < lim ? '✅' : h < lim * 2 ? '🟡' : '🔴';
@@ -1205,6 +1210,11 @@ async function statusCmd(): Promise<Out> {
   const n = picks?.length ?? 0, al = picks?.filter((p: any) => p.alerted).length ?? 0, ab = picks?.filter((p: any) => p.status === 'aberta').length ?? 0;
   L.push(`🧪 <b>Papel de hoje</b>: ${n} entradas · ${al} alertadas · ${ab} em aberto`);
   L.push(`📬 <b>Inscritos nos alertas</b>: ${subs?.length ?? 0}`);
+  if (painel?.ck?.length) {
+    const ruins = painel.ck.filter((c: any) => !c.ok);
+    L.push('', `🩺 <b>Vigia</b> <i>(checado ${ago(painel.at)})</i>: ${ruins.length ? `<b>${ruins.length} alerta(s)</b>` : 'tudo em ordem'}`);
+    for (const c of painel.ck) L.push(`${c.ok ? '🟢' : '🔴'} ${c.nome}${c.ok ? '' : ': ' + c.msg}`);
+  }
   L.push('', '<i>Coleta: de hora em hora aos :50 (99play pela API em cada coleta) · gravação e alertas: a cada 15 min · gabarito: 11h05.</i>');
   if (ageH(api?.gen) >= 2 && ageH(snap?.taken_at) >= 2) L.push('⚠️ <i>99play sem linha nova há 2h+: a API da ClearEdge não atualizou e o leitor do PC está parado.</i>');
   if (ageH(d?.gen) >= 2.5) L.push('⚠️ <i>Coleta parada há 2h30+: confira as execuções no GitHub.</i>');

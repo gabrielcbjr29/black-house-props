@@ -7,7 +7,9 @@ import { buildBotData, focoFile } from './botdata.js';
 import { topOdds, mergeTopLines } from './topodds.js';
 import { loadState, saveState, novigLines } from './oddsplan.js';
 import { oddsKey, euaJusto } from './http.js';
-import { fromLines, fairLines } from '../public/eua.js';
+import { fromLines, fairLines, euaAt } from '../public/eua.js';
+import { kalshiAt, norm } from '../scripts/alavanca.mjs';
+import { scoreOf } from '../scripts/score.mjs';
 import { fetch99, merge99 } from './casa99.js';
 import { pickStrategies } from './strategies.js';
 import { aberturaDoDia, marcaMovimento, buildCorrel } from './leitura.js';
@@ -77,6 +79,18 @@ writeFileSync(new URL('foco.json', dir), JSON.stringify(focoFile(bot))); // 🎯
 // fábrica de estratégias: entradas do dia de cada estratégia (registradas em papel pela função estrategias)
 try {
   const st = pickStrategies(bot, slate.games);
+  // 06/12: preço justo de fora em toda entrada (casas dos EUA na mesma linha, senão Kalshi) para o CLV justo (pz → pz_close)
+  // e o score de confiança em sombra. Não muda nenhuma regra nem alerta.
+  const KAL = new Map((kalshi?.list ?? []).map(k => [norm(k.name) + '|' + k.mk, k])), r3 = x => Math.round(x * 1000) / 1000;
+  let nz = 0;
+  for (const p of st.picks) {
+    const e = eua ? euaAt(eua, p.name, p.mk, p.line, p.side) : null, kk = KAL.get(norm(p.name) + '|' + p.mk), k = kk ? kalshiAt(kk, p.line, p.mk) : null;
+    const pk = k?.p != null ? r3(p.side === 'o' ? k.p : 1 - k.p) : null, pz = e ? r3(e.p) : pk;
+    if (pz == null) continue;
+    p.pz = pz; p.pzs = e ? 'E' : 'K'; nz++;
+    if (p.odd > 1) p.score = scoreOf({ fonte: e ? 'EUA' : 'Kalshi', pe: e?.p ?? null, ne: e?.n ?? 0, pk, ev: pz * p.odd - 1, tip: p.tip_utc }, { gen: e ? eua.gen : kalshi?.gen }).v;
+  }
+  console.log(`estratégias: preço justo de fora em ${nz} de ${st.picks.length} entradas`);
   writeFileSync(new URL('strategies.json', dir), JSON.stringify(st));
   console.log('estratégias: ' + st.strategies.map(s => `${s.id} ${st.picks.filter(p => p.strategy_id === s.id).length}`).join(' · '));
 } catch (e) { console.log('estratégias: falhou (' + e.message + ')'); }

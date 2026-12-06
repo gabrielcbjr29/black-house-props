@@ -30,7 +30,7 @@ async function sb(path: string, init: RequestInit = {}) {
 }
 async function conf() {
   const v: Record<string, string> = {};
-  for (const x of await sb('bot_config?select=key,value&key=in.(EV_ODDS_API_KEY,EV_SECRET)') ?? []) v[x.key] = x.value;
+  for (const x of await sb('bot_config?select=key,value&key=in.(EV_ODDS_API_KEY,EV_SECRET,RISCO_TETO_JOGADOR,RISCO_TETO_JOGO,RISCO_TETO_DIA)') ?? []) v[x.key] = x.value;
   return v;
 }
 const norm = (s: string) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\b(jr|sr|ii|iii|iv)\b\.?/g, '').replace(/[^a-z]/g, '');
@@ -93,6 +93,12 @@ async function run() {
   if (longe.length) for (const t of await sb(`ev_ticks?select=event_id,ts&event_id=in.(${longe.map(e => e.id).join(',')})&order=ts.desc&limit=500`) ?? []) if (!ult.has(t.event_id)) ult.set(t.event_id, Date.parse(t.ts));
   const alvo = todos.filter(e => Date.parse(e.commence_time) < now + CFG.janelaH * 36e5 || now - (ult.get(e.id) ?? 0) >= CFG.longeMin * 6e4);
   const out: any = { ok: true, jogos: alvo.length, creditos: 0, restante: null, fotos: 0, novas: 0, atualizadas: 0 };
+  // 06/12: tetos de exposição (só reduzem stake), iguais aos do Under: por jogador, por jogo e por dia (bot_config RISCO_TETO_*)
+  const TETO = { j: +(C.RISCO_TETO_JOGADOR ?? 2) || 2, g: +(C.RISCO_TETO_JOGO ?? 3) || 3, d: +(C.RISCO_TETO_DIA ?? 8) || 8 };
+  const dia0 = new Date(now - 3 * 36e5).toISOString().slice(0, 10);
+  const EXP = { j: new Map<string, number>(), g: new Map<string, number>(), d: 0 };
+  for (const x of await sb(`ev_picks?date=eq.${dia0}&stake=gt.0&select=pid,game,stake`).catch(() => []) ?? []) { EXP.j.set(x.pid, (EXP.j.get(x.pid) ?? 0) + +x.stake); EXP.g.set(x.game, (EXP.g.get(x.game) ?? 0) + +x.stake); EXP.d += +x.stake; }
+  const teto = (pid: string, jogo: string, st: number) => { const livre = Math.max(0, Math.min(TETO.j - (EXP.j.get(pid) ?? 0), TETO.g - (EXP.g.get(jogo) ?? 0), TETO.d - EXP.d)); const f = Math.round(Math.min(st, livre) * 20) / 20; EXP.j.set(pid, (EXP.j.get(pid) ?? 0) + f); EXP.g.set(jogo, (EXP.g.get(jogo) ?? 0) + f); EXP.d += f; return f; };
   if (alvo.length) {
     const E = await fetch(PAGES + 'ev99.json?t=' + Math.floor(now / 3e5)).then(r => r.ok ? r.json() : null).catch(() => null);
     const L99 = (E?.l ?? []).filter((x: any[]) => Date.parse(x[5]) > now + 5 * 6e4);
@@ -132,8 +138,10 @@ async function run() {
             continue;
           }
           if (ev < CFG.evPapel || ev > CFG.evMax || odd < CFG.oddMin || odd > CFG.oddMax || (st && st !== 'ok')) continue;
-          const verdict = ev < CFG.evMin ? 'papel' : g.sc >= 7 ? 'entrar' : g.sc <= 3 ? 'nao' : 'pequeno';
-          const stake = verdict === 'entrar' ? stakeOf(p, odd) : verdict === 'pequeno' ? stakeOf(p, odd, true) : 0;
+          let verdict = ev < CFG.evMin ? 'papel' : g.sc >= 7 ? 'entrar' : g.sc <= 3 ? 'nao' : 'pequeno';
+          const bruto = verdict === 'entrar' ? stakeOf(p, odd) : verdict === 'pequeno' ? stakeOf(p, odd, true) : 0;
+          const stake = bruto > 0 ? teto(String(pid), String(jogo), bruto) : 0;
+          if (bruto > 0 && stake <= 0) verdict = 'papel'; // teto cheio: vira papel
           await sb('ev_picks?on_conflict=date,pid,mk,side', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates' }, body: JSON.stringify({
             date: day, event_id: e.id, pid, name: nome, team: time, opp: adv, game: jogo, tip_utc: tipUtc, mk, side, verdict, score: g.sc, score_now: g.sc,
             open_line: L, open_odd: odd, odd99_at: lido, p_fair: r3(p), ev: r3(ev), n_books: ps.length, move: { dP: g.dP, fav: g.fav, con: g.con },

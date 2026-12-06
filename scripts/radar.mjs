@@ -30,6 +30,7 @@ export const CFG = {
   oddMin: 1.40, oddMax: 4.50, pMin: .30, expMin: 18,
   leadMin: 10,                 // não compra a menos de 10 min do jogo
   perGame: 3, perDay: 12,      // travas: 1 por jogador, 3 por jogo, 12 por dia
+  tetoJogo: 3, tetoDia: 8,     // 06/12: tetos em unidades (iguais aos do Under e do +EV); só reduzem stake
   banca: 100, frac: .25, maxStake: 2, minStake: .1,
   longOdd: 3, longMax: 1,      // odd acima de 3,00: no máximo 1u (a cauda é onde o modelo mais erra)
   nvMin: 0, kMin: -.02,        // segunda opinião: EV pela Novig ≥ 0, pela Kalshi ≥ −2%
@@ -109,11 +110,14 @@ export function choose(S, carteira, cfg = CFG) {
   const today = carteira.filter(x => x.date === S.date);
   const have = new Set(today.map(keyOf)), perGame = {}, perPlayer = new Set(today.map(x => x.pid + '|' + x.game));
   for (const x of today) perGame[x.game] = (perGame[x.game] ?? 0) + 1;
+  const uJogo = {}; let uDia = 0; for (const x of today) { uJogo[x.game] = (uJogo[x.game] ?? 0) + (+x.stake || 0); uDia += +x.stake || 0; }
   let n = today.length; const buys = [];
   for (const c of S.cands.filter(c => c.ok).sort((a, b) => b.ev - a.ev)) {
     if (n >= cfg.perDay) break;
     if (have.has(keyOf(c)) || perPlayer.has(c.pid + '|' + c.game) || (perGame[c.game] ?? 0) >= cfg.perGame) continue;
-    const stake = stakeOf(c.p, c.odd, cfg); if (!stake) continue;
+    const bruto = stakeOf(c.p, c.odd, cfg); if (!bruto) continue;
+    const stake = Math.round(Math.min(bruto, (cfg.tetoJogo ?? 99) - (uJogo[c.game] ?? 0), (cfg.tetoDia ?? 99) - uDia) * 20) / 20; if (!(stake > 0)) continue;
+    uJogo[c.game] = (uJogo[c.game] ?? 0) + stake; uDia += stake;
     buys.push({ id: `${S.date}|${keyOf(c)}`, date: S.date, at: S.at, pid: c.pid, name: c.name, team: c.team, opp: c.opp, game: c.game, tip: c.tip,
       mk: c.mk, side: c.side, line: c.line, odd: c.odd, casa: c.casa, p: c.p, q: c.q ?? null, ev: c.ev, pNv: c.pNv, pk: c.pk, stake, status: 'aberta' });
     have.add(keyOf(c)); perPlayer.add(c.pid + '|' + c.game); perGame[c.game] = (perGame[c.game] ?? 0) + 1; n++;

@@ -24,7 +24,7 @@ const fmt = (n: number) => n.toLocaleString('pt-BR');
 type Ck = { id: string; nome: string; ok: boolean; msg: string; sig: string };
 
 async function run() {
-  const rows: any[] = await sb("bot_config?select=key,value&or=(key.like.SAUDE_*,key.like.ERR_*,key.in.(UNDER_REC_AT,EST_REC_AT,ODDS_RESTANTE,ODDS_HIST,UNDER_BOT_TOKEN,UNDER_ALLOWED,ALLOWED_CHATS))") ?? [];
+  const rows: any[] = await sb("bot_config?select=key,value&or=(key.like.SAUDE_*,key.like.ERR_*,key.in.(UNDER_REC_AT,EST_REC_AT,ODDS_RESTANTE,ODDS_HIST,UNDER_BOT_TOKEN,UNDER_ALLOWED,ALLOWED_CHATS,TELEGRAM_BOT_TOKEN))") ?? [];
   const C: Record<string, string> = Object.fromEntries(rows.map(r => [r.key, r.value]));
   if (C.SAUDE_ON === '0') return { ok: true, desligado: true };
   const L = { coleta: num(C.SAUDE_COLETA_MIN, 80), queda: num(C.SAUDE_QUEDA, .3), grava: num(C.SAUDE_GRAVA_MIN, 120), odds: num(C.SAUDE_ODDS_MIN, 25000), erros: num(C.SAUDE_ERROS_MIN, 1) };
@@ -83,8 +83,11 @@ async function run() {
     if (!c.ok && st !== c.sig) { env.push(`⚠️ <b>${c.nome}</b>: ${c.msg}`); await setCfg('SAUDE_ST_' + c.id, c.sig); }
     else if (c.ok && st) { env.push(`✅ <b>${c.nome}</b> voltou ao normal: ${c.msg}`); await setCfg('SAUDE_ST_' + c.id, ''); }
   }
-  if (env.length && C.UNDER_BOT_TOKEN) for (const chat of chats)
-    await fetch(`https://api.telegram.org/bot${C.UNDER_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  // 06/12: SAUDE_BOTS = under (padrão) | principal | ambos — em qual bot o aviso chega
+  const qual = (C.SAUDE_BOTS ?? 'under').toLowerCase();
+  const tokens = [qual !== 'principal' ? C.UNDER_BOT_TOKEN : null, qual === 'principal' || qual === 'ambos' ? C.TELEGRAM_BOT_TOKEN : null].filter(Boolean);
+  if (env.length) for (const tk of tokens) for (const chat of (tk === C.TELEGRAM_BOT_TOKEN ? (ids(C.SAUDE_CHAT).length ? ids(C.SAUDE_CHAT) : ids(C.ALLOWED_CHATS).slice(0, 1)) : chats))
+    await fetch(`https://api.telegram.org/bot${tk}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ chat_id: chat, text: `🩺 <b>Saúde do Black House</b>\n\n${env.join('\n\n')}\n\n<i>/saude mostra o painel completo.</i>`, parse_mode: 'HTML', disable_notification: quiet,
         reply_markup: { inline_keyboard: [[{ text: '🩺 Painel', callback_data: '/saude' }]] } }) }).catch(() => null);
   const painel = { at: new Date().toISOString(), ck: ck.map(c => ({ id: c.id, nome: c.nome, ok: c.ok, msg: c.msg })) };

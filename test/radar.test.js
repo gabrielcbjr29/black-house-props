@@ -19,10 +19,17 @@ test('radar: segunda opinião da bolsa na mesma linha e em outra linha', () => {
 });
 test('radar: travas (1 por jogador, 3 por jogo, sem repetir)', () => {
   const S = { date: '2026-11-21', at: 'x', cands: [cand({ ev: .2, line: 22.5 }), cand({ ev: .15 }), cand({ pid: '2', ev: .1 }), cand({ pid: '3', ev: .09 }), cand({ pid: '4', ev: .08 }), cand({ pid: '5', ok: false, ev: .3 })] };
-  const b = choose(S, []);
+  const b = choose(S, [], { ...CFG, tetoJogo: 99, tetoDia: 99 });
   assert.deepEqual(b.map(x => x.pid), ['1', '2', '3']);  // jogador 1 uma vez só (a de maior EV), teto de 3 no jogo
   assert.equal(b[0].line, 22.5);
   assert.equal(choose(S, b).length, 0);                   // já comprado: não repete
+});
+test('radar: tetos em unidades (3u por jogo, 8u por dia) só reduzem a stake', () => {
+  const S = { date: '2026-11-21', at: 'x', cands: [cand({ ev: .2 }), cand({ pid: '2', ev: .1 }), cand({ pid: '3', ev: .09 })] };
+  const b = choose(S, []);                                  // 2u + 1u (cortada) e a 3ª não entra
+  assert.deepEqual(b.map(x => [x.pid, x.stake]), [['1', 2], ['2', 1]]);
+  const D = { date: '2026-11-21', at: 'x', cands: ['a', 'b', 'c', 'd', 'e'].map((g, i) => cand({ pid: String(i), game: g })) };
+  assert.equal(choose(D, []).reduce((s, x) => s + x.stake, 0), 8); // 2+2+2+2 e a 5ª fica de fora
 });
 test('radar: fechamento, liquidação e CLV', () => {
   const C = choose({ date: '2026-11-21', at: 'x', cands: [cand()] }, []);

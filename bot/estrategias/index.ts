@@ -156,9 +156,11 @@ async function record(silent = false) {
   for (const p of st.picks) {
     if (p.tip_utc && Date.parse(p.tip_utc) <= now + 5 * 6e4) continue; // jogo começado: fica a última gravada
     if (!p.odd) continue; // sem odd da 99play: não entra
-    const { t9, fo, ...pp } = p; if (t9) t9Of.set(key(p), t9); // hora da leitura da 99play: só para o alerta (não vai para o banco)
-    const row = { date: st.date, ...pp, stat: MK2STAT[p.mk], odd_src: p.odd_src || '99play', updated_at: new Date(now).toISOString() };
+    const { t9, fo, pz, pzs, score, ...pp } = p; if (t9) t9Of.set(key(p), t9); // hora da leitura da 99play: só para o alerta (não vai para o banco)
+    // 06/12: preço justo de fora (EUA → Kalshi): pz fica o da entrada; pz_close acompanha até o jogo (clv_p é calculado no banco)
+    const row: any = { date: st.date, ...pp, stat: MK2STAT[p.mk], odd_src: p.odd_src || '99play', updated_at: new Date(now).toISOString(), ...(pz != null ? { pz_close: pz } : {}) };
     if (had.has(key(p))) { rows.push(row); continue; }
+    if (pz != null) { row.pz = pz; row.pz_src = pzs ?? null; row.score = score ?? null; }
     if ((count[p.strategy_id] || 0) >= (maxOf[p.strategy_id] ?? 5)) continue; // teto do dia já preenchido
     count[p.strategy_id] = (count[p.strategy_id] || 0) + 1; fresh.push(row); // 29/11: sem Finta na NBA
   }

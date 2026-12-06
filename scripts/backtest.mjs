@@ -6,19 +6,22 @@
 //   node scripts/backtest.mjs under  [--de 2026-11-13] [--ate 9999] [--juizes eua,kalshi,golazo] [--ev 0.07] [--odd 1.6-4.5] [--kelly 0.25] [--banca 100] [--teto 2] [--mk PTS,REB]
 //   node scripts/backtest.mjs golazo-valor [--ev 0.03] [--chance 0.30-0.75] [--odd 1.5-3.0]
 //   node scripts/backtest.mjs juiz --juiz kalshi [--ev 0.04] [--lado u|o|ambos]   → qualquer juiz, para comparar
+//   node scripts/backtest.mjs foco [--ev 0] [--fila]  → regra do Foco: sequência + matchup + defesa (trendOK) na abertura
+//        e EV > --ev pelo preço justo de fora (EUA → Kalshi). Com --fila, mede também a fila (sem preço justo).
 //   --json  imprime o resultado em JSON
 //
 // Juízes na abertura: eua = fe (casas dos EUA, desde 04/12), kalshi = fk, golazo = fzq (desde 30/11). Todos = chance do OVER.
 // Limites: sequência/minutos (travas do Under) não estão na auditoria; a trava aqui é só a de jogador em dúvida (st).
-import { dias, auditoriaDia } from './lab.mjs';
+import { dias, auditoriaDia, linhasComProps } from './lab.mjs';
+import { trendOK } from '../collector/botdata.js';
 const a = process.argv.slice(2), modo = a[0] ?? 'under';
 const opt = (k, d) => { const i = a.indexOf('--' + k); return i >= 0 ? a[i + 1] : d; };
 const faixa = (s, d) => { const [x, y] = String(opt(s, d)).split('-').map(Number); return [x, y]; };
 const P = {
   de: opt('de', '2026-11-13'), ate: opt('ate', '9999'),
   juizes: String(opt('juizes', modo === 'golazo-valor' ? 'golazo' : opt('juiz', 'eua,kalshi'))).split(','),
-  ev: +opt('ev', modo === 'under' ? .07 : modo === 'golazo-valor' ? .03 : .04),
-  odd: faixa('odd', modo === 'golazo-valor' ? '1.5-3.0' : '1.6-4.5'), chance: faixa('chance', modo === 'golazo-valor' ? '0.30-0.75' : '0-1'),
+  ev: +opt('ev', modo === 'under' ? .07 : modo === 'golazo-valor' ? .03 : modo === 'foco' ? 0 : .04),
+  odd: faixa('odd', modo === 'golazo-valor' ? '1.5-3.0' : modo === 'foco' ? '1.6-2.3' : '1.6-4.5'), chance: faixa('chance', modo === 'golazo-valor' ? '0.30-0.75' : '0-1'),
   lado: opt('lado', modo === 'under' ? 'u' : 'ambos'), kelly: +opt('kelly', .25), banca: +opt('banca', 100), teto: +opt('teto', 2),
   mk: opt('mk', '') ? opt('mk', '').split(',') : null,
 };
@@ -59,8 +62,30 @@ function resumo(E) {
     residuo: r1(g / n - E.reduce((t, e) => t + e.q0, 0) / n), clvJusto: cp.length ? r1(cp.reduce((t, v) => t + v, 0) / cp.length) : null, clvOdd: co.length ? r1(co.reduce((t, v) => t + v, 0) / co.length) : null,
     bate: cp.length ? r1(cp.filter(v => v > 0).length / cp.length) : null, quedaMax: Math.round(dd * 10) / 10 };
 }
+// Foco (06/12): a mesma régua do bot (trendOK) montada com o evaluate na linha de ABERTURA; preço justo de fora na abertura.
+function foco(x, d) {
+  const out = [];
+  for (const s of ['o', 'u']) {
+    const h = x.e?.[s === 'o' ? 'over' : 'under'], odd = s === 'o' ? x.fo : x.fu; if (!h || !(odd > 1)) continue;
+    const rk = x.pr.rank?.rank ? { r: x.pr.rank.rank, of: x.pr.rank.of } : null;
+    const row = { c9: 1, d: odd, s, mn: Math.round(((x.pr.ctx?.m5 ?? 0) + (x.pr.ctx?.m20 ?? 0)) / 2), st: x.pr.p?.status,
+      l10: h.hits?.L10 || null, l5: h.hits?.L5?.[1] ? h.hits.L5 : null, hh: h.hits?.H2H?.[1] ? h.hits.H2H : null, dv: rk };
+    if (!trendOK(row) || (P.mk && !P.mk.includes(x.mk))) continue;
+    const j = P.juizes.find(j => JZ[j]?.(x) != null), pO = j ? JZ[j](x) : null, p = pO == null ? null : s === 'o' ? pO : 1 - pO;
+    const ev = p == null ? null : p * odd - 1, fila = p == null;
+    if (!fila && ev <= P.ev) continue;
+    if (fila && !a.includes('--fila')) continue;
+    const win = s === 'o' ? x.y > x.fL : x.y < x.fL, q0 = s === 'o' ? x.fq : 1 - x.fq;
+    const pc = !fila && x.L === x.fL ? CLOSE[j](x) : null, clvP = pc != null ? (s === 'o' ? pc : 1 - pc) - p : null;
+    const oc = s === 'o' ? x.o : x.u, clvO = x.L === x.fL && oc > 1 ? odd / oc - 1 : null;
+    const k = p != null ? (p * odd - 1) / (odd - 1) : 0, stake = Math.min(P.teto, Math.max(0, Math.round(P.banca * k * P.kelly * 20) / 20));
+    out.push({ d, mk: x.mk, j: fila ? 'fila' : j, s, p: p ?? q0, odd, ev, win, u: win ? odd - 1 : -1, stake, uk: stake ? (win ? stake * (odd - 1) : -stake) : 0, clvP, clvO, q0 });
+  }
+  return out;
+}
 const E = [];
-for (const d of dias(P.de, P.ate)) for (const r of auditoriaDia(d)) { const e = decide({ ...r, d }); if (e) E.push(e); }
+if (modo === 'foco') { for (const d of dias(P.de, P.ate)) for (const x of linhasComProps(d)) E.push(...foco(x, d)); }
+else for (const d of dias(P.de, P.ate)) for (const r of auditoriaDia(d)) { const e = decide({ ...r, d }); if (e) E.push(e); }
 const meio = [...new Set(E.map(e => e.d))].sort(), corte = meio[Math.floor(meio.length / 2)];
 const out = { modo, params: P, total: resumo(E), metades: { a: resumo(E.filter(e => e.d < corte)), b: resumo(E.filter(e => e.d >= corte)) },
   porMercado: Object.fromEntries([...new Set(E.map(e => e.mk))].map(m => [m, resumo(E.filter(e => e.mk === m))])),
