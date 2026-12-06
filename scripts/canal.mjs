@@ -12,6 +12,8 @@ import { lines99 } from '../public/clv.js';
 import { alavancaPlan } from './alavanca.mjs';
 import { criarPlan } from './criar.mjs';
 import { volumePlan } from './volume.mjs';
+import { futLoad, futPool, futPlan } from './futvol.mjs';
+import { oidcHeaders } from '../collector/http.js';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JER } from '../public/engine.js';
@@ -358,8 +360,8 @@ async function main() {
   const botOk = bot?.date === slate.meta?.date ? bot : null;
   const kalshi = existsSync(join(ROOT, 'data', 'kalshi.json')) ? J('kalshi.json') : null;
   // 06/12: canais em modo volume (sequência + matchup, sem EV) saem da divisão do hub e têm a pauta do scripts/volume.mjs
-  const isVol = c => c.cfg?.modo === 'volume';
-  const hubEV = hub ? { ...hub, canais: (hub.canais ?? []).filter(c => !isVol(c)) } : hub;
+  const isVol = c => c.cfg?.modo === 'volume', isFut = c => c.cfg?.modo === 'futebol';
+  const hubEV = hub ? { ...hub, canais: (hub.canais ?? []).filter(c => !isVol(c) && !isFut(c)) } : hub;
   const P = hub?.canais?.length && botOk ? applyAlavanca({ ...planHub({ bot: botOk, slate, events, hub: hubEV }), gen: strat?.gen ?? null }, { hub: hubEV, slate, kalshi, events })
     : plan({ strat, slate, events, bot: botOk });
   const volC = (hub?.canais ?? []).filter(isVol);
@@ -369,13 +371,23 @@ async function main() {
     for (const [id, c] of Object.entries(V.canais)) P.canais[id] = { modo: 'volume', singles: c.singles.map(packS), multis: c.multis.map(packM(id)) };
     console.log(`volume: ${V.pool} linhas com sequência no pool`);
   }
+  // 06/12: canal de futebol (ODD VIP): gols, 1º tempo e ambas marcam pela sequência dos dois times + Poisson (scripts/futvol.mjs)
+  const futC = (hub?.canais ?? []).filter(isFut);
+  if (P.v === 2 && futC.length) {
+    try {
+      const F = await futLoad({ oidc: await oidcHeaders('black-house-c99') }), ids = new Set(futC.map(c => c.id));
+      const pool = futPool(F);
+      Object.assign(P.canais, futPlan({ pool, chans: futC, posted: (hub.postados ?? []).filter(p => ids.has(p.canal_id)) }));
+      console.log(`futebol: ${F.fut?.lines?.length ?? 0} linhas da 99play (${F.fut?.at ?? 'sem leitura'}), ${F.games.length} jogos no slate, ${pool.length} no pool`);
+    } catch (e) { console.error('futebol', e.message); }
+  }
   const dir = join(ROOT, 'data', 'canal'); rmSync(dir, { recursive: true, force: true }); mkdirSync(join(dir, '365'), { recursive: true });
   const font = f => readFileSync(join(ROOT, 'fonts', f)).toString('base64');
   const css = CSS(font); const css365 = CSS365(font);
   const { chromium } = await import('playwright');
   const b = await chromium.launch(); const pg = await b.newPage({ viewport: { width: 540, height: 800 }, deviceScaleFactor: 2 });
   let n = 0;
-  const all = P.v === 2 ? [...new Map(Object.values(P.canais).flatMap(c => [...c.singles, ...c.multis]).map(x => [x.img, x])).values()] : [...P.singles, ...P.multis];
+  const all = P.v === 2 ? [...new Map(Object.values(P.canais).filter(c => c.modo !== 'futebol').flatMap(c => [...c.singles, ...c.multis]).map(x => [x.img, x])).values()] : [...P.singles, ...P.multis];
   for (const x of all) {
     await pg.setContent(page(css, cardHTML(x)), { waitUntil: 'load' });
     await (await pg.$('.phone')).screenshot({ path: join(ROOT, 'data', x.img), type: 'jpeg', quality: 90 }); n++;

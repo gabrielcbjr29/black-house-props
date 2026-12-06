@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Black House · bilhetes 99
 // @namespace    blackhouse
-// @version      1.1
+// @version      1.2
 // @description  Monta na 99play o cupom de cada entrada entregue pelo bot do tipster, gera o código de reserva do cupom (botão de reserva da própria 99play, SEM apostar) e manda para o bot trocar o link do card pelo bilhete pronto. Um clique: ▶️ Montar todos.
 // @include      /^https:\/\/([a-z0-9-]+\.)?99play\.[a-z]{2,10}\//
 // @updateURL    __C99_SELF__
@@ -71,7 +71,11 @@
   ];
   const mkDe = titulo => { const t = nrm(titulo); for (const [rx, mk] of MKTS) if (rx.test(t)) return mk; return null; };
   const MKN = { PTS: 'pontos', REB: 'rebotes', AST: 'assistências', '3PM': 'bolas de 3', PRA: 'pts+reb+ast', PR: 'pts+reb', PA: 'pts+ast', RA: 'reb+ast', FGM: 'arremessos convertidos', FGA: 'arremessos tentados', '2PM': 'arremessos de 2', '2PA': 'tentativas de 2', '3PA': 'tentativas de 3', FTM: 'lances livres convertidos', FTA: 'lances livres tentados', STL: 'roubos', BLK: 'tocos', SB: 'roubos+tocos', TOV: 'erros', PF: 'faltas' };
-  const rotulo = l => `${l.name} ${l.side === 'o' ? 'mais' : 'menos'} ${String(l.line).replace('.', ',')} ${MKN[l.mk] ?? l.mk}`;
+  // 1.2 (06/12): futebol do canal ODD VIP (gols, gols no 1º tempo, ambas marcam; o id do jogo vem da leitura da 99play)
+  const FUTN = { GOLS: 'gols', GOLS1T: 'gols no 1º tempo', BTTS: 'ambas marcam', BTTS1T: 'ambas marcam no 1º tempo' };
+  const FUTT = { GOLS: /^total de gols$/, GOLS1T: /^1.? tempo\s*-\s*total de gols$/, BTTS: /^ambas (as )?equipes marcam$/, BTTS1T: /^1.? tempo\s*-\s*ambas (as )?equipes marcam$/ };
+  const rotulo = l => l.sp === 'fut' ? `${l.name}: ${FUTN[l.mk]} ${/^BTTS/.test(l.mk) ? (l.side === 'u' ? 'não' : 'sim') : `${l.side === 'o' ? 'mais' : 'menos'} ${String(l.line).replace('.', ',')}`}`
+    : `${l.name} ${l.side === 'o' ? 'mais' : 'menos'} ${String(l.line).replace('.', ',')} ${MKN[l.mk] ?? l.mk}`;
 
   // ---------- achar o jogo na 99play pelos times (o feed da ClearEdge não traz o id do evento) ----------
   const APELIDO = { ATL: 'hawks', BOS: 'celtics', BKN: 'nets', BRK: 'nets', CHA: 'hornets', CHO: 'hornets', CHI: 'bulls', CLE: 'cavaliers', DAL: 'mavericks', DEN: 'nuggets', DET: 'pistons', GSW: 'warriors', GS: 'warriors', HOU: 'rockets', IND: 'pacers', LAC: 'clippers', LAL: 'lakers', MEM: 'grizzlies', MIA: 'heat', MIL: 'bucks', MIN: 'timberwolves', NOP: 'pelicans', NO: 'pelicans', NYK: 'knicks', NY: 'knicks', OKC: 'thunder', ORL: 'magic', PHI: '76ers', PHX: 'suns', PHO: 'suns', POR: 'blazers', SAC: 'kings', SAS: 'spurs', SA: 'spurs', TOR: 'raptors', UTA: 'jazz', UTAH: 'jazz', WAS: 'wizards', WSH: 'wizards' };
@@ -199,7 +203,54 @@
     for (const aba of [...caixa.querySelectorAll('[class*="MarketBoxTab"]')]) { clique(aba); await dorme(700); r = await tentar(); if (r) return r; }
     return null;
   }
+  // ---------- futebol: mercado principal do jogo (sem aba de jogadores) ----------
+  const nomeMercado = n => nrm(txt(n)).replace(/\s+/g, ' ').trim();
+  const blocoFut = mk => { const n = todos('[class*="EventDetailsMarketName"], h2, h3').find(x => FUTT[mk].test(nomeMercado(x)));
+    return n ? { nome: n, caixa: n.closest('[class*="MarketBoxRoot"]') || n.closest('section') || n.parentElement?.parentElement?.parentElement } : null; };
+  async function abreJogoFut(ev, mk) {
+    if (!/\/sports/.test(location.pathname)) { location.href = location.origin + '/sports#/event/' + ev; await dorme(60000); }
+    if (!new RegExp('event/' + ev + '\\b').test(location.hash)) location.hash = '#/event/' + ev;
+    let tentativas = 0, abas = 0;
+    const b = await espera(() => {
+      const x = blocoFut(mk); if (x) return x;
+      const denovo = todos('button,a').find(e => /^tentar de novo$/i.test(txt(e)));
+      if (denovo && tentativas < 3 && Date.now() - (abreJogoFut.ultimo || 0) > 3000) { tentativas++; abreJogoFut.ultimo = Date.now(); denovo.click(); }
+      // o mercado pode estar em outra aba do jogo (Todos / Gols / 1º tempo)
+      if (todos('[class*="EventDetailsMarketName"]').length && Date.now() - (abreJogoFut.aba || 0) > 2500) {
+        const aba = todos('button,[role="tab"]').filter(e => /^(todos|todos os mercados|gols|1.? tempo|principais)$/i.test(nrm(txt(e))))[abas++];
+        if (aba) { abreJogoFut.aba = Date.now(); aba.click(); }
+      }
+      return null;
+    }, 30000);
+    if (!b) throw new Error(`não achei ${FUTN[mk]} neste jogo (evento ${ev})`);
+    if (!botoesOdd(b.caixa).length) { clique(b.nome.closest('[class*="MarketHeader"]') || b.nome); await espera(() => botoesOdd(b.caixa).length, 5000); }
+    return b;
+  }
+  async function poeFut(l) {
+    if (!l.ev) throw new Error(`sem o id do jogo de ${l.name} (a 99play ainda não foi lida)`);
+    diz(`Abrindo ${l.name}…`);
+    const b = await abreJogoFut(l.ev, l.mk), L = +l.line, btts = /^BTTS/.test(l.mk);
+    const quer = btts ? (l.side === 'u' ? /^n[aã]o\b/ : /^sim\b/) : (l.side === 'o' ? /^mais de/ : /^menos de/);
+    const acha = () => {
+      const bts = botoesOdd(b.caixa);
+      // botão com o rótulo ("Mais de 2.5", "Sim")
+      const rot = bts.find(x => { const t = nrm(folhas(x).filter(f => !/^\d+[.,]\d{2}$/.test(f)).join(' ')); if (!quer.test(t)) return false; if (btts) return true; const m = /([\d]+[.,]\d)/.exec(t); return m && Math.abs(num(m[1]) - L) < .01; });
+      if (rot) return rot;
+      if (btts) return null;
+      // linhas com a linha fora do botão (coluna "2.5" + Mais/Menos)
+      for (const x of bts) { let e = x.parentElement; while (e && e !== b.caixa) { const f = [...e.querySelectorAll('*')].filter(y => !y.children.length && !y.closest('button')).map(txt).find(t => /^\d+[.,]5$/.test(t)); if (f) { if (Math.abs(num(f) - L) < .01) { const os = [...e.querySelectorAll('button')].filter(y => !isNaN(valorOdd(y))); return os[l.side === 'o' ? 0 : 1] ?? null; } break; } e = e.parentElement; } }
+      return null;
+    };
+    let bt = acha();
+    for (let i = 0; !bt && i < 4; i++) { const mais = [...b.caixa.querySelectorAll('button')].find(x => /mostrar (mais|todos)/i.test(txt(x))); if (!mais) break; clique(mais); await dorme(700); bt = acha(); }
+    if (!bt) throw new Error(`a linha ${rotulo(l)} não está na 99play agora`);
+    const odd = valorOdd(bt), antes = cupomQtd();
+    clique(bt);
+    if (!await espera(() => cupomQtd() > antes, 5000)) throw new Error(`cliquei na odd (${rotulo(l)}), mas não entrou no cupom`);
+    return odd;
+  }
   async function poeNoCupom(l) {
+    if (l.sp === 'fut') return poeFut(l);
     diz(`Abrindo o jogo de ${l.name}…`);
     await abreJogo(await eventoDe(l));
     const b = await espera(() => blocoDoMercado(l.mk), 10000);

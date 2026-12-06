@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Black House · leitor 99play
 // @namespace    blackhouse
-// @version      2.0
+// @version      2.1
 // @description  Enquanto uma aba da 99play estiver aberta, lê as linhas de jogador da NBA (com a escada de marcos e o duplo/triplo-duplo) e manda para o Black House: de hora em hora, a cada 15 min nas 3h antes dos jogos e na hora em que você pedir no bot. Desde a 1.4 também lê, de 30 em 30 min, as linhas de futebol (chutes, chutes ao gol, defesas, 1º tempo e faltas; time e jogo) e manda para o Black House Futebol. Também lê, sem clicar em nada, a odd total do Criar Aposta que a 99play mostra quando você monta o bilhete.
 // @match        https://99play.io/*
 // @match        https://99play.im/*
@@ -134,6 +134,8 @@
   const FPLAYER = { 15735: 'SH', 15734: 'SOT', 17938: 'SV', 5025: 'SH1', 5026: 'SOT1', 31453: 'FC' };
   const FTEAM = { 15728: ['TSH', 0], 15729: ['TSH', 1], 15726: ['TSOT', 0], 15727: ['TSOT', 1], 15732: ['TFC', 0], 15733: ['TFC', 1], 140: ['TYC', 0], 141: ['TYC', 1] };
   const FMATCH = { 15738: 'JSH', 15737: 'JSOT', 15740: 'JFC', 139: 'JYC' };
+  // 2.1 (06/12): gols, gols do 1º tempo e ambas marcam (jogo inteiro e 1º tempo) para o canal ODD VIP (vai para a c99-ingest do Black House Props)
+  const FGOL = { 18: 'GOLS', 68: 'GOLS1T', 29: 'BTTS', 75: 'BTTS1T' };
   const lineOf = o => +(String(o.name).match(/(\d+(?:[.,]\d+)?)/)?.[1] ?? '').replace(',', '.');
   let futTxt = '';
   async function lerFut() {
@@ -143,7 +145,7 @@
       const ev = await get('GetEvents?' + qs({ eventCount: '0', sportId: '66', champIds: Object.keys(CHAMPS).join(',') }));
       const now = Date.now(), comp = Object.fromEntries((ev.competitors || []).map(c => [c.id, c.name]));
       const events = (ev.events || []).filter(e => CHAMPS[e.champId] && Date.parse(e.startDate) > now && Date.parse(e.startDate) < now + 48 * 3600e3);
-      const lines = [];
+      const lines = [], gols = [];
       for (const e of events) {
         try {
           const d = await get('GetEventDetails?' + qs({ eventId: String(e.id) }));
@@ -163,6 +165,10 @@
               const [mk, side] = FTEAM[m.typeId], tn = names.find(n => String(m.name).includes(n)) ?? (side ? away : home);
               for (const o of pick(m, 12)) lines.push({ ...base, type: 'team', team: tn, mk, line: lineOf(o), odd: o.price });
               for (const o of pick(m, 13)) lines.push({ ...base, type: 'team', team: tn, mk, line: lineOf(o), odd: o.price, side: 'u' });
+            } else if (FGOL[m.typeId]) {
+              const mk = FGOL[m.typeId], g = { ...base, ev: e.id, mk };
+              if (/^BTTS/.test(mk)) { for (const o of pick(m, 74)) gols.push({ ...g, line: 0.5, odd: o.price }); for (const o of pick(m, 76)) gols.push({ ...g, line: 0.5, odd: o.price, side: 'u' }); }
+              else for (const [t, side] of [[12, 'o'], [13, 'u']]) for (const o of pick(m, t)) { const L = lineOf(o) || +m.sv; if (L > 0 && (L * 2) % 2 === 1) gols.push({ ...g, line: L, odd: o.price, side }); }
             } else if (FMATCH[m.typeId]) {
               for (const o of pick(m, 12)) lines.push({ ...base, type: 'match', mk: FMATCH[m.typeId], line: lineOf(o), odd: o.price });
               for (const o of pick(m, 13)) lines.push({ ...base, type: 'match', mk: FMATCH[m.typeId], line: lineOf(o), odd: o.price, side: 'u' });
@@ -179,6 +185,12 @@
         if (!r.ok) throw new Error('envio ' + r.status);
         futTxt = ` · ⚽ ${hhmm(now)} ${j.linhas} linhas`;
       } else futTxt = ` · ⚽ ${hhmm(now)} sem linhas`;
+      // 2.1: gols/1º tempo/ambas marcam vão para o Black House Props (canal ODD VIP); a última leitura substitui a anterior
+      if (gols.length) {
+        const gk = x => [x.ev, x.mk, x.line, x.side ?? 'o'].join('|'), gu = new Map(gols.map(x => [gk(x), x]));
+        const r = await of(API + '?fut=1&token=' + TOKEN, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lines: [...gu.values()] }) }).catch(() => null);
+        futTxt += r?.ok ? ` + ${gu.size} gols` : ` + gols erro ${r?.status ?? 'rede'}`;
+      }
       localStorage.setItem(FKEY, String(now));
     } catch (err) {
       futTxt = ` · ⚽ erro ${err.message}`;

@@ -92,6 +92,9 @@ const refOf = async (c: string, k?: Canal) => {
   return !k || String(k.owner) === await admin() ? encodeURIComponent(await cfg(CASAS[c].refKey, CASAS[c].ref)) : '';
 };
 const legsOf = (x: any) => x.legs ?? [x];
+// 06/12: mercados do futebol (canal ODD VIP); ambas marcam = sim/não
+const FUTMK: Record<string, string> = { GOLS: 'gols', GOLS1T: 'gols no 1º tempo', BTTS: 'ambas marcam', BTTS1T: 'ambas marcam no 1º tempo' };
+const mkTxt = (l: any) => /^BTTS/.test(l.mk) ? `${FUTMK[l.mk]} ${l.side === 'u' ? 'não' : 'sim'}` : `${MKS[l.mk] ?? FUTMK[l.mk] ?? l.mk} ${l.side === 'o' ? 'mais' : 'menos'} ${n1(l.line)}`;
 // link do jogo SEM o ref (com o ref o evento não abre, avisou o usuário em 16/11); o ref vai só no link do bilhete pronto
 // 06/12: sem o id do evento (feed da ClearEdge), o link leva os times (?bhjogo=VIS-CASA) e o script bilhete99 do dono abre o jogo
 const evLink = async (ev: number | null, c = '99', l?: any) => `${await baseOf(c)}${ev ? `#/event/${ev}` : c === '99' && l?.home && l?.away ? `?bhjogo=${encodeURIComponent(l.away + '-' + l.home)}` : ''}`;
@@ -121,7 +124,7 @@ function fill(cap: string, kind: string, link: string, k: Canal, st = 1) {
   const un = varUn(k) ? unText(st) : (kind === 'multipla' && k.cfg.unMulti) || k.cfg.un || '1 unidade', rod = k.cfg.rodape ?? '';
   return cap.replace('{UN}', esc(un)).replace('{LINK}', link) + (!rod || rod === '0' ? '' : `\n\n<i>${esc(rod)}</i>`);
 }
-const resumo = (x: any) => legsOf(x).map((l: any) => `${esc(l.name)} · ${MKS[l.mk] ?? l.mk} ${l.side === 'o' ? 'mais' : 'menos'} ${n1(l.line)} @${n2(l.odd)}`).join('\n');
+const resumo = (x: any) => legsOf(x).map((l: any) => `${esc(l.name)} · ${mkTxt(l)} @${n2(l.odd)}`).join('\n');
 // ---------- padrão de mensagem do canal (pedido de 16/11) ----------
 // O dono manda ao bot um post no padrão do canal (texto ou legenda, com os emojis personalizados). Guardamos o texto e as
 // "entities" do Telegram (negrito, citação, link, emoji personalizado...). Na hora de postar: a sequência do post de
@@ -173,7 +176,8 @@ async function tgCaption(method: string, body: any, capKey: 'caption' | 'media' 
 }
 const minLegs = (x: any) => legsOf(x).map((l: any) => ({ pid: l.pid, name: l.name, team: l.team, opp: l.opp, home: l.home, away: l.away, game: l.game, ev: l.ev,
   mk: l.mk, stat: MK2STAT[l.mk], side: l.side, line: l.line, odd: l.odd, tip: l.tip, sq: l.sq ?? null,
-  ...(l.met ? { met: l.met, pk: l.pk, evk: l.evk, pm: l.p, evm: l.edge } : {}) })); // Método Alavanca: chance da Kalshi e do modelo na hora do post
+  ...(l.met ? { met: l.met, pk: l.pk, evk: l.evk, pm: l.p, evm: l.edge } : {}), // Método Alavanca: chance da Kalshi e do modelo na hora do post
+  ...(l.sp ? { sp: l.sp, fx: l.fx, lg: l.lg, hf: l.hf, league: l.league } : {}) })); // futebol: jogo e arquivo do histórico (correção)
 const img365 = (img: string) => img.replace(/^canal\//, 'canal/365/');
 // botões embaixo do post no canal (controles no canal, não no privado do bot). Só o dono do canal consegue usar;
 // botoes=false na configuração do canal tira (ex.: num canal público).
@@ -253,7 +257,7 @@ const identOf = (l: any) => `${l.pid}-${l.mk}`;
 // saem no ritmo de sempre (espaçadas até 40 min antes do jogo; bingos no horário de cada faixa).
 const descOf = (x: any) => { const L = legsOf(x), l = L[0] ?? {};
   return L.length > 1 ? `🎰 Bingo @${n2(x.odd)} · ${L.length} pernas`
-    : `${esc(l.name)} · ${MKS[l.mk] ?? l.mk} ${l.side === 'o' ? 'mais' : 'menos'} ${n1(l.line)} @${n2(x.odd ?? l.odd)}${x.l10 ? ` · L10 ${x.l10[0]}/${x.l10[1]}` : ''}`; };
+    : `${esc(l.name)} · ${mkTxt(l)} @${n2(x.odd ?? l.odd)}${x.l10 ? ` · L10 ${x.l10[0]}/${x.l10[1]}` : ''}`; };
 const jsonCfg = async (key: string) => { try { return JSON.parse(await cfg(key, '{}')); } catch { return {}; } };
 async function aprovFila(k: Canal, date: string, h: number, items: any[], gen: string) {
   const S = await jsonCfg(`APROV_S_${k.id}_${date}`), D = await jsonCfg(`APROV_D_${k.id}_${date}`);
@@ -269,7 +273,7 @@ async function aprovFila(k: Canal, date: string, h: number, items: any[], gen: s
           caption: `${i + j + 1}. ${descOf(x).replace(/<[^>]+>/g, '')}` }));
         await TG('sendMediaGroup', { chat_id: own, media });
       }
-      const lista = novos.map((x, i) => `${i + 1}. ${descOf(x)}${legsOf(x).length > 1 ? '\n' + legsOf(x).map((l: any) => `     · ${esc(l.name)} ${MKS[l.mk] ?? l.mk} ${l.side === 'o' ? 'mais' : 'menos'} ${n1(l.line)} @${n2(l.odd)}`).join('\n') : ''}`).join('\n');
+      const lista = novos.map((x, i) => `${i + 1}. ${descOf(x)}${legsOf(x).length > 1 ? '\n' + legsOf(x).map((l: any) => `     · ${esc(l.name)} ${mkTxt(l)} @${n2(l.odd)}`).join('\n') : ''}`).join('\n');
       const xs = novos.map((_, i) => ({ text: `❌ ${i + 1}`, callback_data: `/apv ${k.id} ${date} ${b} x ${i}` }));
       const rows = [[{ text: `✅ Postar todas (${novos.length})`, callback_data: `/apv ${k.id} ${date} ${b} a` }, { text: '🚫 Nenhuma', callback_data: `/apv ${k.id} ${date} ${b} n` }]];
       for (let i = 0; i < xs.length; i += 5) rows.push(xs.slice(i, i + 5));
@@ -313,10 +317,6 @@ async function rodada(cid: string | null, chat: string | null, tudo: boolean) {
   if (!k || k.cfg.entrega !== 'bot' || !chat) return { ok: false, erro: 'canal não é entregue pelo bot' };
   const send = (m: string, b: unknown) => TG(m, b, TIP), title = esc(k.title ?? 'Canal');
   const back = { inline_keyboard: [[{ text: '🔁 Reenviar tudo de hoje', callback_data: `/rd ${k.id} tudo` }], [{ text: '⬅️ Menu do canal', callback_data: `/cn ${k.id}` }]] };
-  if (k.cfg.esporte === 'futebol') {
-    await send('sendMessage', { chat_id: chat, parse_mode: 'HTML', text: `⚽ <b>${title}</b>: o motor do futebol (gols over/under, 1º tempo, ambas marcam) ainda está em construção. Assim que ficar pronto, a rodada deste canal sai aqui.` });
-    return { ok: true, futebol: true };
-  }
   const date = etDate(), now = Date.now(), c = casaOf(k.cfg.casa);
   const P = await getJ('canal.json');
   if (!P || P.date !== date) {
@@ -382,7 +382,7 @@ async function itemTxt(r: any, k: Canal, c: string) {
   const bil = r.share_code ? ` · <a href="${await shareLink(r.share_code, c, k)}">🎟️ bilhete</a>` : '';
   const head = `${(+f.n || 0) + 1}. ${st}<b>${f.s ? hm(+f.s) : '--:--'}</b> · ${descOf(x)}`;
   if (L.length === 1) return head + (bil || ` · <a href="${await evLink(L[0].ev, c, L[0])}">🔗 jogo</a>`);
-  const pernas = await Promise.all(L.map(async (l: any) => `     · ${esc(l.name)} ${MKS[l.mk] ?? l.mk} ${l.side === 'o' ? 'mais' : 'menos'} ${n1(l.line)} @${n2(l.odd)} · <a href="${await evLink(l.ev, c, l)}">jogo</a>`));
+  const pernas = await Promise.all(L.map(async (l: any) => `     · ${esc(l.name)} ${mkTxt(l)} @${n2(l.odd)} · <a href="${await evLink(l.ev, c, l)}">jogo</a>`));
   return head + bil + '\n' + pernas.join('\n');
 }
 // monta as mensagens da lista (até ~3.800 caracteres cada); a 1ª leva o cabeçalho da rodada
@@ -604,12 +604,19 @@ async function settle() {
   if (!open.length) return 0;
   // gabarito · futebol (21/11): corrige pela ESPN, sem mandar nada no canal nem no privado
   const fut = await settleFut(open.filter(p => p.band === 'gab' && !(p.legs ?? []).length)).catch(e => { console.error('futebol', e); return 0; });
-  const res = await getJ('results.json'); if (!res?.stats) return fut;
-  const done = (date: string, team: string) => !!res.games?.[date]?.some((g: any[]) => g[1] === team || g[2] === team);
   let n = 0; const days = new Set<string>(), listas = new Set<string>();
-  for (const p of open) {
+  const isFV = (p: any) => (p.legs ?? []).length > 0 && p.legs.every((l: any) => l.sp === 'fut');
+  // 06/12: canal de futebol (ODD VIP) corrige pelo histórico do Black House Futebol (placar e 1º tempo de cada jogo)
+  const FV = open.filter(isFV);
+  if (FV.length) {
+    const G = await gradeFutVol(FV).catch(e => { console.error('futvol', e); return new Map<number, string[]>(); });
+    for (const p of FV) { const st = G.get(p.id); if (st && !st.includes('falta')) await fecha(p, st); }
+  }
+  const res = await getJ('results.json');
+  const done = (date: string, team: string) => !!res?.games?.[date]?.some((g: any[]) => g[1] === team || g[2] === team);
+  for (const p of res?.stats ? open : []) {
     const legs = p.legs ?? [];
-    if (!legs.length) continue; // gabarito sem pernas de NBA (futebol: settleFut acima; não leu: fica pendente)
+    if (!legs.length || isFV(p)) continue; // gabarito sem pernas de NBA (futebol: settleFut acima; não leu: fica pendente)
     // gabarito: o time pode não estar no slate (post de outro dia); vale o jogador com estatística no dia, ou o dia já fechado
     const pronto = p.band === 'gab' ? res.dates?.includes(p.date) && (legs.every((l: any) => linhaDe(res, p.date, l)) || (res.dates.at(-1) > p.date))
       : res.dates?.includes(p.date) && !legs.some((l: any) => !done(p.date, l.team));
@@ -622,6 +629,14 @@ async function settle() {
     // jogador sem linha nos resultados (nem pelo ID nem pelo nome): espera; só depois de 2 dias conta como "não entrou".
     // Em 24/11 a troca NBA → ESPN mudou os IDs e anulou todas as entradas de 23/11 por engano.
     if (st.includes('falta')) { if (!(res.dates.at(-1) > ymdIso(p.date, 1))) continue; st = st.map((x: string) => x === 'falta' ? 'void' : x); }
+    await fecha(p, st);
+  }
+  for (const l of listas) { const [ch, msg, cid] = l.split('|'); await redesenha(ch, msg, await canalById(cid)).catch(e => console.error('lista', e)); }
+  for (const d of days) { const [date, cid] = d.split('|'); await dayReport(date, cid).catch(e => console.error('resumo', e)); }
+  return n + fut;
+  // grava o resultado de um post (st = status de cada perna), avisa no canal e marca a lista do bot e o resumo do dia
+  async function fecha(p: any, st: string[]) {
+    const legs = p.legs ?? [];
     const live = legs.filter((_: any, i: number) => st[i] !== 'void');
     const status = st.includes('red') ? 'red' : !live.length ? 'void' : 'green';
     // todas as pernas valendo: a odd do post (no Criar Aposta é a odd estimada da casa, não o produto das pernas)
@@ -631,16 +646,40 @@ async function settle() {
     await sb(`channel_posts?id=eq.${p.id}`, { method: 'PATCH', body: JSON.stringify({ status, profit, settled_at: new Date().toISOString() }) });
     const k = await canalById(p.canal_id), chat = k?.chat_id;
     if (k?.cfg.resultado !== false && chat && p.channel_msg_id) {
-      const text = status === 'green' ? `✅ <b>GREEN</b>${live.length < legs.length ? ` <i>(perna anulada; odd ${n2(odd)})</i>` : ''}` : status === 'red' ? '❌ <b>RED</b>' : '↩️ <b>Anulada</b> <i>(jogador não entrou)</i>';
+      const text = status === 'green' ? `✅ <b>GREEN</b>${live.length < legs.length ? ` <i>(perna anulada; odd ${n2(odd)})</i>` : ''}` : status === 'red' ? '❌ <b>RED</b>' : `↩️ <b>Anulada</b> <i>(${legs[0]?.sp ? 'jogo não aconteceu' : 'jogador não entrou'})</i>`;
       await TG('sendMessage', { chat_id: chat, text, parse_mode: 'HTML', reply_parameters: { message_id: p.channel_msg_id, allow_sending_without_reply: true }, disable_notification: true });
       if (p.espelho_msg) await TG('sendMessage', { chat_id: p.espelho_chat, text, parse_mode: 'HTML', reply_parameters: { message_id: p.espelho_msg, allow_sending_without_reply: true }, disable_notification: true });
     }
     if (k?.cfg.entrega === 'bot' && p.owner_msg_id && p.fids?.n != null) listas.add(`${p.owner_chat}|${p.owner_msg_id}|${p.canal_id}`); // 06/12: lista da rodada
     days.add(`${p.date}|${p.canal_id}`); n++;
   }
-  for (const l of listas) { const [ch, msg, cid] = l.split('|'); await redesenha(ch, msg, await canalById(cid)).catch(e => console.error('lista', e)); }
-  for (const d of days) { const [date, cid] = d.split('|'); await dayReport(date, cid).catch(e => console.error('resumo', e)); }
-  return n + fut;
+}
+// ---------- canal de futebol (ODD VIP, 06/12): placar final e do 1º tempo pelo histórico do Black House Futebol ----------
+// Cada perna leva o jogo (fx, id da API-Football) e o arquivo do histórico (hf, ex. "PL-2026"), atualizado a cada 30 min.
+// Jogo que não aparece em 3 dias (adiado/cancelado) = anulada.
+const HIST_FUT = 'https://raw.githubusercontent.com/gabrielcbjr29/black-house-futebol/main/data/hist/';
+async function gradeFutVol(posts: any[]) {
+  const files = new Map<string, Map<number, any>>(), out = new Map<number, string[]>();
+  const load = async (f: string) => {
+    if (!files.has(f)) {
+      const t = /^[A-Z0-9]+-\d{4}$/.test(f) ? await fetch(HIST_FUT + f + '.ndjson').then(r => r.ok ? r.text() : '').catch(() => '') : '';
+      const m = new Map<number, any>(); for (const ln of t.split('\n')) { try { const x = JSON.parse(ln); if (x?.id) m.set(+x.id, x); } catch { /* linha vazia */ } }
+      files.set(f, m);
+    }
+    return files.get(f)!;
+  };
+  for (const p of posts) {
+    const st: string[] = [];
+    for (const l of p.legs) {
+      if (Date.parse(l.tip) + 125 * 6e4 > Date.now()) { st.push('falta'); continue; } // jogo ainda não acabou
+      const m = (await load(String(l.hf ?? ''))).get(+l.fx), s = /1T$/.test(l.mk) ? m?.g1 : m?.g;
+      if (!Array.isArray(s) || s[0] == null || s[1] == null) { st.push(Date.now() - Date.parse(l.tip) > 3 * 864e5 ? 'void' : 'falta'); continue; }
+      const over = /^BTTS/.test(l.mk) ? s[0] > 0 && s[1] > 0 : s[0] + s[1] > +l.line, hit = l.side === 'u' ? !over : over;
+      st.push(!/^BTTS/.test(l.mk) && s[0] + s[1] === +l.line ? 'void' : hit ? 'green' : 'red');
+    }
+    out.set(p.id, st);
+  }
+  return out;
 }
 // ---------- gabarito · futebol: placar do dia (soccer/all) + resumo da partida da ESPN ----------
 const ESPN_FUT = 'https://site.api.espn.com/apis/site/v2/sports/soccer/all/';
@@ -719,7 +758,7 @@ async function weekly(ks: Canal[]) {
     if (!rows.length) continue;
     const g = rows.filter(r => r.status === 'green'), u = rows.reduce((a, r) => a + (+r.profit || 0), 0);
     const top = g.sort((a, b) => +b.odd - +a.odd).slice(0, 8).map(r => r.kind === 'multipla' ? `✅ Múltipla @${n2(+r.odd)} (${(r.legs ?? []).length} pernas)`
-      : `✅ ${esc(r.legs?.[0]?.name ?? '')} ${r.legs?.[0]?.side === 'o' ? 'mais' : 'menos'} ${n1(+r.legs?.[0]?.line)} ${MKS[r.legs?.[0]?.mk] ?? ''} @${n2(+r.odd)}`);
+      : `✅ ${esc(r.legs?.[0]?.name ?? '')} ${r.legs?.[0] ? mkTxt(r.legs[0]) : ''} @${n2(+r.odd)}`);
     const dm = (d: string) => d.slice(8, 10) + '/' + d.slice(5, 7);
     const text = `📊 <b>RESUMO DA SEMANA</b> · ${dm(from)} a ${dm(to)}\n<blockquote>✅ ${g.length} greens · ❌ ${rows.length - g.length} reds · ${Math.round(100 * g.length / rows.length)}% de acerto\n💰 Resultado: <b>${u >= 0 ? '+' : ''}${n2(u)} unidades</b></blockquote>\n🔥 <b>Destaques</b>\n${top.join('\n')}`;
     const r = await TG('sendMessage', { chat_id: (t ?? k).chat_id, text, parse_mode: 'HTML' });
@@ -763,7 +802,7 @@ Deno.serve(guarda('canal', async (req: Request) => {
     if (u.searchParams.has('hub')) { // público: só o necessário para a divisão (sem chat, dono ou links)
       const ks = (await canais()).filter(k => k.cfg.on !== false && k.cfg.modo !== 'espelho'), d = etDate();
       const pick = (c: any) => ({ max: c.max, oddMin: c.oddMin, oddMax: c.oddMax, evMin: c.evMin, mercados: c.mercados, lado: c.lado, multis: c.multis, metodo: c.metodo ?? null,
-        ...(c.modo === 'volume' ? { modo: 'volume', bingos: c.bingos ?? null, legMin: c.legMin, legMax: c.legMax } : {}) }); // 06/12: modo volume
+        ...(c.modo === 'volume' ? { modo: 'volume', bingos: c.bingos ?? null, legMin: c.legMin, legMax: c.legMax } : {}), ...(c.modo === 'futebol' ? { modo: 'futebol' } : {}) }); // 06/12: modo volume e futebol
       const postados = (await sb(`channel_posts?date=eq.${d}&select=canal_id,kind,pkey,band,legs`) ?? []).map((p: any) => ({ ...p, legs: (p.legs ?? []).map((l: any) => ({ pid: l.pid, mk: l.mk, side: l.side })) }));
       return json({ date: d, canais: ks.map(k => ({ id: k.id, cfg: pick(k.cfg) })), postados });
     }

@@ -58,13 +58,18 @@ Deno.serve(guarda('c99-ingest', async (req: Request) => {
         return json(rows.filter(p => (p.legs ?? []).length && (p.legs ?? []).every((l: any) => (l.ev || casa === '99') && l.mk && l.side && l.line != null)
           && (casa !== '99' || (p.legs ?? []).every((l: any) => !l.tip || Date.parse(l.tip) > Date.now()))).map(p => ({
           id: p.id, canal_id: p.canal_id, canal: ks.find(k => k.id === p.canal_id)?.title ?? String(p.canal_id), date: p.date, kind: p.kind, odd: +p.odd, stake: +p.stake || 1, casa: p.casa,
-          legs: p.legs.map((l: any) => ({ name: l.name, team: l.team, opp: l.opp, home: l.home, away: l.away, ev: l.ev, mk: l.mk, side: l.side, line: +l.line, odd: +l.odd, tip: l.tip })),
+          legs: p.legs.map((l: any) => ({ name: l.name, team: l.team, opp: l.opp, home: l.home, away: l.away, ev: l.ev, mk: l.mk, side: l.side, line: +l.line, odd: +l.odd, tip: l.tip, ...(l.sp ? { sp: l.sp } : {}) })),
         })));
       }
       // "Ler 99play agora" (bot /combo): o leitor confere a cada minuto se há pedido mais novo que a última leitura
       if (url.searchParams.get('pedido')) return json({ pedido: (await sb('bot_config?key=eq.C99_PEDIDO&select=value'))?.[0]?.value ?? null });
       // hora da última leitura (leve, para o bot explicar a pauta vazia)
       if (url.searchParams.get('ultima')) { const r = await sb('c99_snapshots?select=taken_at,n_events,versao:payload->>versao&order=taken_at.desc&limit=1'); return json(r?.[0] ?? null); }
+      // 06/12: linhas de gols/1º tempo/ambas marcam da 99play (ODD VIP), lidas pelo leitor; a coleta lê com o OIDC
+      if (url.searchParams.get('fut')) {
+        if (!(await oidcOk(bearer(req), 'black-house-c99')) && !tokOk(req, url, await cfgVal('C99_TOKEN'))) return json({ ok: false, erro: 'chave' }, 403);
+        const v = await cfgVal('FUT99'); return json(v ? JSON.parse(v) : { at: null, lines: [] });
+      }
       if (!url.searchParams.get('latest')) return json({ ok: true });
       // 29/11 (revisão de segurança): a foto inteira da 99play só sai com chave: o token OIDC da rodada do GitHub
       // Actions (a coleta, sem secret) ou a chave do leitor. Antes saía para qualquer um que tivesse o endereço.
@@ -98,6 +103,15 @@ Deno.serve(guarda('c99-ingest', async (req: Request) => {
       if (c?.casa !== '99play') return json({ ok: false, erro: 'casa' }, 400);
       await sb('capturas', { method: 'POST', body: JSON.stringify({ casa: c.casa, fonte: String(c.fonte ?? '').slice(0, 200), odd: +c.odd > 1 ? +c.odd : null, pernas: c.pernas ?? null, bruto: c.bruto ?? null }) });
       return json({ ok: true });
+    }
+    // 06/12: linhas de gols do futebol (ODD VIP): guarda só a última leitura (as próximas 48 h)
+    if (url.searchParams.get('fut')) {
+      if (raw.length > 1_500_000) return json({ ok: false, erro: 'grande demais' }, 413);
+      const f = JSON.parse(raw), MK = new Set(['GOLS', 'GOLS1T', 'BTTS', 'BTTS1T']);
+      const lines = (Array.isArray(f?.lines) ? f.lines : []).filter((l: any) => MK.has(l?.mk) && +l.odd > 1 && +l.line >= 0 && l.home && l.away)
+        .map((l: any) => ({ ev: +l.ev || null, home: String(l.home).slice(0, 60), away: String(l.away).slice(0, 60), utc: String(l.utc ?? ''), league: String(l.league ?? '').slice(0, 40), mk: l.mk, line: +l.line, side: l.side === 'u' ? 'u' : 'o', odd: +l.odd }));
+      await sb('bot_config?on_conflict=key', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ key: 'FUT99', value: JSON.stringify({ at: new Date().toISOString(), lines }) }) });
+      return json({ ok: true, linhas: lines.length });
     }
     if (raw.length > 6_000_000) return json({ ok: false, erro: 'grande demais' }, 413);
     const p = JSON.parse(raw);
