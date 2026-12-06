@@ -148,8 +148,8 @@ async function record(silent = false) {
   await sb('strategies?on_conflict=id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' },
     body: JSON.stringify(st.strategies.map((s: any) => ({ id: s.id, name: s.name, descr: s.descr, markets: s.markets, updated_at: new Date().toISOString() }))) });
   const now = Date.now();
-  const have: any[] = await sb(`strategy_picks?date=eq.${st.date}&select=strategy_id,pid,mk,alerted`) ?? [];
-  const key = (x: any) => `${x.strategy_id}|${x.pid}|${x.mk}`, had = new Set(have.map(key));
+  const have: any[] = await sb(`strategy_picks?date=eq.${st.date}&select=strategy_id,pid,mk,alerted,pz`) ?? [];
+  const key = (x: any) => `${x.strategy_id}|${x.pid}|${x.mk}`, had = new Set(have.map(key)), semPz = new Set(have.filter(h => h.pz == null).map(key));
   const count: Record<string, number> = {}; for (const h of have) count[h.strategy_id] = (count[h.strategy_id] || 0) + 1;
   const maxOf = Object.fromEntries(st.strategies.map((s: any) => [s.id, s.max ?? 5]));
   const rows: any[] = [], fresh: any[] = [], t9Of = new Map<string, string>();
@@ -159,7 +159,8 @@ async function record(silent = false) {
     const { t9, fo, pz, pzs, score, ...pp } = p; if (t9) t9Of.set(key(p), t9); // hora da leitura da 99play: só para o alerta (não vai para o banco)
     // 06/12: preço justo de fora (EUA → Kalshi): pz fica o da entrada; pz_close acompanha até o jogo (clv_p é calculado no banco)
     const row: any = { date: st.date, ...pp, stat: MK2STAT[p.mk], odd_src: p.odd_src || '99play', updated_at: new Date(now).toISOString(), ...(pz != null ? { pz_close: pz } : {}) };
-    if (had.has(key(p))) { rows.push(row); continue; }
+    // entrada gravada antes do preço justo existir: o 1º preço justo visto vira o da entrada
+    if (had.has(key(p))) { if (pz != null && semPz.has(key(p))) { row.pz = pz; row.pz_src = pzs ?? null; row.score = score ?? null; } rows.push(row); continue; }
     if (pz != null) { row.pz = pz; row.pz_src = pzs ?? null; row.score = score ?? null; }
     if ((count[p.strategy_id] || 0) >= (maxOf[p.strategy_id] ?? 5)) continue; // teto do dia já preenchido
     count[p.strategy_id] = (count[p.strategy_id] || 0) + 1; fresh.push(row); // 29/11: sem Finta na NBA
@@ -193,8 +194,10 @@ async function record(silent = false) {
     }
   }
   const fechadas = await closeRest(st.date, new Set([...rows, ...fresh].map(key)), now).catch(e => ({ erro: String(e) }));
-  if (rows.length) await sb('strategy_picks?on_conflict=date,strategy_id,pid,mk', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify(rows) });
-  if (fresh.length) await sb('strategy_picks?on_conflict=date,strategy_id,pid,mk', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify(fresh) });
+  // o envio em lote exige as mesmas colunas em todas as linhas: um lote por formato (06/12: pz/pz_close/score são opcionais)
+  const lotes = (L: any[]) => Object.values(L.reduce((m: Record<string, any[]>, x) => ((m[Object.keys(x).sort().join(',')] ??= []).push(x), m), {}));
+  for (const L of lotes(rows)) await sb('strategy_picks?on_conflict=date,strategy_id,pid,mk', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify(L) });
+  for (const L of lotes(fresh)) await sb('strategy_picks?on_conflict=date,strategy_id,pid,mk', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify(L) });
   for (const x of trendLate) await sb(`strategy_picks?date=eq.${x.date}&strategy_id=eq.${x.strategy_id}&pid=eq.${x.pid}&mk=eq.${encodeURIComponent(x.mk)}`, { method: 'PATCH', body: JSON.stringify({ alerted: true }) }).catch(() => null);
   const toAlert = [...fresh.filter(x => x.alerted), ...trendLate].map(x => ({ ...x, t9: t9Of.get(key(x)) })).sort((a, b) => (b.edge ?? -1) - (a.edge ?? -1));
   const bot = await getJ('bot.json').catch(() => null);
