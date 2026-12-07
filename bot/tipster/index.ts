@@ -73,7 +73,7 @@ async function canalTela(id: string) {
   const lista = xs.map(p => `${st(p)} ${p.kind === 'multipla' ? `🎰 Bingo @${n2(+p.odd)} (${(p.legs ?? []).length} pernas)` : `${esc(p.legs?.[0]?.name)} ${mkTxt(p.legs?.[0])} @${n2(+p.odd)}`}`).join('\n');
   return {
     text: `${icon(k)} <b>${esc(k.title)}</b>\n${cfgResumo(k)}\n\n<b>Hoje (${dm(d)})</b>${xs.length ? `\n<blockquote expandable>${lista}</blockquote>\n<i>⏳ link do jogo · 🎟️ bilhete pronto · ✅/❌ resultado</i>` : ': nada entregue ainda.'}`,
-    kb: { inline_keyboard: [[B('📦 Rodada de hoje', `/rd ${k.id}`)], [B('🔁 Reenviar tudo de hoje', `/rd ${k.id} tudo`), B('📊 Resultados', `/rs ${k.id}`)], [B('📝 Padrão da legenda', `/tp ${k.id}`), B('⬅️ Canais', '/menu')]] },
+    kb: { inline_keyboard: [[B('📦 Rodada de hoje', `/rd ${k.id}`)], [B('🔁 Reenviar tudo de hoje', `/rd ${k.id} tudo`), B('📊 Resultados', `/rs ${k.id}`)], [B(`🎚️ Odd mínima ${n2(+(k.cfg?.oddMin ?? 1.4))}`, `/om ${k.id}`), B('📝 Padrão da legenda', `/tp ${k.id}`)], [B('⬅️ Canais', '/menu')]] },
   };
 }
 // ---------- resultados ----------
@@ -108,6 +108,28 @@ async function salvaTpl(chat: number, msg: any, pend: string) {
   await sb(`canais?id=eq.${k.id}`, { method: 'PATCH', body: JSON.stringify({ cfg: { ...k.cfg, tpl: { text, entities: ents } } }) });
   return { text: `✅ Padrão de ${esc(k.title)} salvo (${ents.filter((e: any) => e.type === 'custom_emoji').length} emojis personalizados). Vale a partir da próxima rodada.`, kb: { inline_keyboard: [[B('⬅️ Canal', `/cn ${k.id}`)]] } };
 }
+// ---------- odd mínima das simples (06/12, pedido do dono: "quero trabalhar com odd mínima de 1.55") ----------
+// Vale para as simples do canal (a pauta da coleta e a rodada já filtram); as pernas dos bingos seguem com o piso delas.
+const OM_OPC = [1.4, 1.5, 1.55, 1.6, 1.65, 1.7, 1.8, 2];
+async function oddTela(id: string, val?: string, chat?: number, todos = false) {
+  const k = await canal(id); if (!k) return { text: 'Canal não encontrado.' };
+  const back = [B('⬅️ Canal', `/cn ${k.id}`)];
+  if (val === 'outro') { await putCfg(`TIP_PEND_${chat}`, `om ${k.id}`);
+    return { text: `✏️ Mande a odd mínima de <b>${esc(k.title)}</b> (ex.: <code>1,57</code>).`, kb: { inline_keyboard: [[B('✖️ Cancelar', `/om ${k.id}`)]] } }; }
+  if (val) {
+    const v = Math.round(parseFloat(val.replace(',', '.')) * 100) / 100;
+    const alvo = todos ? await canais() : [k];
+    const max = Math.min(...alvo.map(c => +(c.cfg?.oddMax ?? 2.3)));
+    if (!(v >= 1.1 && v < max)) return { text: `⚠️ Odd mínima inválida: use um valor entre 1,10 e ${n2(max - .01)} (a máxima é ${n2(max)}).`, kb: { inline_keyboard: [[B('🎚️ Escolher de novo', `/om ${k.id}`)], back] } };
+    for (const c of alvo) await sb(`canais?id=eq.${c.id}`, { method: 'PATCH', body: JSON.stringify({ cfg: { ...c.cfg, oddMin: v } }) });
+    const outros = (await canais()).filter(c => c.id !== k.id && +(c.cfg?.oddMin ?? 1.4) !== v);
+    return { text: `✅ Odd mínima <b>${n2(v)}</b> em ${todos ? 'todos os canais' : `<b>${esc(k.title)}</b>`}. A rodada já filtra; a pauta nova (até 1 h) já sai assim.\n<i>Vale para as simples. As pernas dos bingos seguem com o piso delas.</i>`,
+      kb: { inline_keyboard: [...(!todos && outros.length ? [[B(`📌 Usar ${n2(v)} em todos os canais`, `/om ${k.id} ${v} todos`)]] : []), back] } };
+  }
+  const cur = +(k.cfg?.oddMin ?? 1.4), opc = OM_OPC.map(o => B(`${o === cur ? '✅ ' : ''}${n2(o)}`, `/om ${k.id} ${o}`));
+  return { text: `🎚️ <b>Odd mínima de ${esc(k.title)}</b>: ${n2(cur)} (máxima ${n2(+(k.cfg?.oddMax ?? 2.3))})\nEscolha o novo piso das simples:`,
+    kb: { inline_keyboard: [opc.slice(0, 4), opc.slice(4), [B('✏️ Outro valor', `/om ${k.id} outro`)], back] } };
+}
 // ---------- bilhete na 99play ----------
 async function bilheteTela() {
   const tok = await cfgV('C99_TOKEN');
@@ -134,13 +156,15 @@ async function pedeRodada(id: string, chat: number, tudo: boolean) {
 async function route(text: string, chat: number, msg?: any) {
   const pend = msg && !text.startsWith('/') ? await cfgV(`TIP_PEND_${chat}`) : '';
   if (pend.startsWith('tpl ')) return salvaTpl(chat, msg, pend);
-  const [cmd, a, b] = text.trim().split(/\s+/);
+  if (pend.startsWith('om ')) { await putCfg(`TIP_PEND_${chat}`, null); return oddTela(pend.split(' ')[1], (text.match(/\d+[.,]?\d*/) ?? [''])[0] || 'x', chat); }
+  const [cmd, a, b, c] = text.trim().split(/\s+/);
   switch (cmd.replace(/@\w+$/, '')) {
     case '/cn': return canalTela(a);
     case '/rd': return pedeRodada(a, chat, b === 'tudo');
     case '/rs': return resultados(a ?? '0');
     case '/resultados': return resultados('0');
     case '/tp': return tplTela(a, b, chat);
+    case '/om': return oddTela(a, b, chat, c === 'todos');
     case '/bi': case '/bilhete': return bilheteTela();
     default: return menu();
   }

@@ -330,7 +330,9 @@ async function rodada(cid: string | null, chat: string | null, tudo: boolean) {
   const cedo = (x: any) => legsOf(x).every((l: any) => Date.parse(l.tip) > now + LEAD);
   const velha = (x: any) => legsOf(x).some((l: any) => l.t9 && now - Date.parse(l.t9) >= STALE);
   const max = +k.cfg.max || 10, nS = done.filter(d => d.kind === 'simples').length;
-  const S0 = (pauta.singles ?? []).filter((x: any) => !keys.has(x.key) && !pids.has(x.pid) && cedo(x));
+  // 06/12: odd mínima/máxima do canal (o dono muda no bot do tipster) vale na hora, mesmo com a pauta da coleta anterior
+  const oMin = +(k.cfg.oddMin ?? 0), oMax = +(k.cfg.oddMax ?? 99);
+  const S0 = (pauta.singles ?? []).filter((x: any) => !keys.has(x.key) && !pids.has(x.pid) && cedo(x) && +x.odd >= oMin && +x.odd <= oMax);
   const M0 = (pauta.multis ?? []).filter((m: any) => !bands.has(m.band) && cedo(m));
   const S = S0.filter((x: any) => !velha(x)).slice(0, Math.max(0, max - nS)), M = M0.filter((m: any) => !velha(m));
   const nVelha = S0.length + M0.length - S0.filter((x: any) => !velha(x)).length - M.length;
