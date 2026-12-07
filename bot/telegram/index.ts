@@ -1874,6 +1874,45 @@ ${legTxt}
 
 // ---------- hub de canais do Telegram (postagem automática na função canal) ----------
 // Cada canal tem dono (quem colocou o bot como administrador) e configuração própria na tabela canais, editada pelo
+// ---------- acesso ao bot (07/12, pedido do dono: liberar um amigo) ----------
+// Quem não tem acesso e escreve no privado vira um pedido: o dono recebe nome, @ e id com "✅ Liberar" / "🚫 Recusar"
+// (no máximo 1 aviso a cada 6 h por pessoa; recusado = 30 dias sem aviso). Liberar acrescenta o id no fim de
+// ALLOWED_CHATS (o dono continua o 1º). /acessos lista e tira. Banca, envio diário e alertas já são por pessoa.
+const quemDe = (f: any) => [f?.first_name, f?.last_name].filter(Boolean).join(' ') + (f?.username ? ` (@${f.username})` : '');
+const getCfgJ = async (k: string) => { try { return JSON.parse((await sb(`bot_config?key=eq.${k}&select=value`))?.[0]?.value ?? 'null'); } catch { return null; } };
+const putCfg = (k: string, v: string) => sb('bot_config?on_conflict=key', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ key: k, value: v, updated_at: new Date().toISOString() }) });
+async function pedidoAcesso(chatId: number, from: any, text: string) {
+  const c = await cfg(), k = `PEDIDO_ACESSO_${chatId}`, ja = await getCfgJ(k), quem = quemDe(from) || 'sem nome';
+  if (!ja || Date.now() - ja.at > 6 * 36e5) {
+    await putCfg(k, JSON.stringify({ at: Date.now(), quem })).catch(() => null);
+    if (c.allowed[0]) await TG('sendMessage', { chat_id: c.allowed[0], parse_mode: 'HTML', text: `🔑 <b>Pedido de acesso ao Black House Props</b>\n<blockquote>👤 ${esc(quem)}\n🆔 <code>${chatId}</code>${text ? `\n💬 ${esc(text.slice(0, 80))}` : ''}</blockquote>\nLibera?`,
+      reply_markup: { inline_keyboard: [[BTN('✅ Liberar', `lib:${chatId}`, 'success'), BTN('🚫 Recusar', `neg:${chatId}`, 'danger')]] } });
+  }
+  await TG('sendMessage', { chat_id: chatId, text: '🔒 O Black House Props é um bot privado. Já avisei o dono do seu pedido: assim que ele liberar, você recebe uma mensagem aqui.' });
+}
+async function salvarAcessos(lista: string[]) { await putCfg('ALLOWED_CHATS', [...new Set(lista)].join(',')); CFG = null; }
+async function liberarAcesso(chatId: number, alvo: string): Promise<{ text: string; kb: any }> {
+  const c = await cfg(); if (!(await isAdmin(chatId))) return { text: 'Só o dono libera acesso.', kb: { inline_keyboard: [] } };
+  const p = await getCfgJ(`PEDIDO_ACESSO_${alvo}`);
+  if (!c.allowed.includes(alvo)) await salvarAcessos([...c.allowed, alvo]);
+  await sb(`bot_config?key=eq.PEDIDO_ACESSO_${alvo}`, { method: 'DELETE' }).catch(() => null);
+  await TG('sendMessage', { chat_id: alvo, parse_mode: 'HTML', text: '✅ <b>Acesso liberado!</b> Bem-vindo ao Black House Props.\nToque abaixo para abrir o menu. Você já começa recebendo os avisos do dia; ajuste em 📬 Envio diário.', reply_markup: { inline_keyboard: [[BTN('🏠 Abrir o menu', '/menu', 'primary')]] } });
+  return { text: `✅ Liberado: <b>${esc(p?.quem ?? alvo)}</b> (<code>${alvo}</code>). Ele já recebeu a mensagem de boas-vindas. A banca e o envio diário dele são separados dos seus.`, kb: { inline_keyboard: [[BTN('👥 Acessos', '/acessos')]] } };
+}
+async function recusarAcesso(chatId: number, alvo: string): Promise<{ text: string; kb: any }> {
+  if (!(await isAdmin(chatId))) return { text: 'Só o dono mexe nos acessos.', kb: { inline_keyboard: [] } };
+  await putCfg(`PEDIDO_ACESSO_${alvo}`, JSON.stringify({ at: Date.now() + 30 * 864e5, recusado: true }));
+  return { text: `🚫 Pedido de <code>${esc(alvo)}</code> recusado.`, kb: { inline_keyboard: [] } };
+}
+async function acessosTxt(chatId: number, tirar?: string): Promise<{ text: string; kb: any }> {
+  const c = await cfg(); if (!(await isAdmin(chatId))) return { text: 'Só o dono vê os acessos.', kb: { inline_keyboard: [] } };
+  if (tirar && tirar !== c.allowed[0] && c.allowed.includes(tirar)) { await salvarAcessos(c.allowed.filter(x => x !== tirar)); return acessosTxt(chatId); }
+  const nomes: Record<string, string> = {};
+  for (const id of c.allowed) { const r: any = await TG('getChat', { chat_id: id }).catch(() => null); if (r?.ok) nomes[id] = quemDe(r.result) || r.result.title || id; }
+  return { text: `<b>👥 ACESSOS AO BLACK HOUSE PROPS</b>\n<blockquote>${c.allowed.map((id, i) => `${i === 0 ? '👑' : '👤'} ${esc(nomes[id] ?? id)} · <code>${id}</code>`).join('\n')}</blockquote>\n<i>Para liberar alguém, peça para a pessoa dar /start no bot: o pedido chega aqui.</i>`,
+    kb: { inline_keyboard: c.allowed.slice(1).map(id => [BTN(`❌ Tirar ${String(nomes[id] ?? id).slice(0, 24)}`, `rmac:${id}`, 'danger')]) } };
+}
+
 // /canais no privado do bot. Só o dono do canal (ou o administrador do bot) mexe nele.
 const FN = (name: string) => `${Deno.env.get('SUPABASE_URL') ?? 'https://brtexfomhlvltdsuezsi.supabase.co'}/functions/v1/${name}`;
 const getCfgKey = async (k: string) => (await sb(`bot_config?key=eq.${k}&select=value`).catch(() => null))?.[0]?.value as string | undefined;
@@ -2304,9 +2343,16 @@ async function handle(update: any) {
   const allowed = (await cfg()).allowed;
   if (allowed.length && !allowed.includes(String(chatId))) {
     if (cq) await TG('answerCallbackQuery', { callback_query_id: cq.id });
-    await TG('sendMessage', { chat_id: chatId, text: `Este bot é privado. Peça acesso ao dono e informe o seu ID: ${chatId}` });
+    if (msg.chat.type === 'private') await pedidoAcesso(chatId, update.message?.from ?? cq?.from, text);
     return;
   }
+  // acesso (07/12): só o dono (1º de ALLOWED_CHATS) libera, recusa ou tira
+  if (cq && /^(lib|neg|rmac):-?\d+$/.test(text)) {
+    await TG('answerCallbackQuery', { callback_query_id: cq.id });
+    const [op, alvo] = text.split(':'), o = op === 'lib' ? await liberarAcesso(chatId, alvo) : op === 'neg' ? await recusarAcesso(chatId, alvo) : await acessosTxt(chatId, alvo);
+    await TG('sendMessage', { chat_id: chatId, parse_mode: 'HTML', text: o.text, reply_markup: o.kb }); return;
+  }
+  if (/^\/acessos(@\w+)?$/i.test(text.trim())) { const o = await acessosTxt(chatId); await TG('sendMessage', { chat_id: chatId, parse_mode: 'HTML', text: o.text, reply_markup: o.kb }); return; }
   // todo usuário novo já entra recebendo tudo (tops, modelo por mercado e alertas); ele desliga em /receber.
   // ignore-duplicates: quem já tem inscrição (inclusive desligada) não muda
   await sb('bot_subs?on_conflict=chat_id', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates' },
