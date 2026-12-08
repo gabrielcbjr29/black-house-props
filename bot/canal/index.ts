@@ -100,7 +100,10 @@ const mkTxt = (l: any) => /^BTTS/.test(l.mk) ? `${FUTMK[l.mk]} ${l.side === 'u' 
 const evLink = async (ev: number | null, c = '99', l?: any) => `${await baseOf(c)}${ev ? `#/event/${ev}` : c === '99' && l?.home && l?.away ? `?bhjogo=${encodeURIComponent(l.away + '-' + l.home)}` : ''}`;
 // 06/12: "R:<código>" = código de reserva do cupom (99play, sem aposta) → ?reservationCode=; o resto é shareCode
 const shareLink = async (code: string, c = '99', k?: Canal) => { const r = await refOf(c, k), rv = /^R:/.test(code);
-  return `${await baseOf(c)}?${r ? `ref=${r}&` : ''}${rv ? 'reservationCode' : 'shareCode'}=${encodeURIComponent(rv ? code.slice(2) : code)}`; };
+  return `${await baseOf(c)}?${r ? `ref=${r}&` : ''}${rv ? 'reservationCode' : 'shareCode'}=${encodeURIComponent(rv ? code.slice(2) : code)}${r && c === '99' ? `&utm_source=${r}` : ''}`; };
+// 08/12: bets que o dono manda no bot do tipster (print + share code) ficam em channel_posts com estas bands; não contam
+// na rodada automática (limite de simples, jogador repetido) nem no resumo do dia (o bot do tipster mostra à parte)
+const MANB = new Set(['man', 'manb', 'super']);
 const gamesOf = (x: any) => { const g = new Map<string, any>(); for (const l of legsOf(x)) if (!g.has(l.game)) g.set(l.game, l); return [...g.values()]; };
 async function linkHTML(x: any, code?: string | null, c = '99', k?: Canal) {
   if (code) return `🎟️ <a href="${await shareLink(code, c, k)}">Clique aqui para pegar o bilhete pronto.</a>`;
@@ -324,7 +327,7 @@ async function rodada(cid: string | null, chat: string | null, tudo: boolean) {
     return { ok: false, erro: 'pauta de outro dia' };
   }
   const pauta = P.canais?.[k.id] ?? {};
-  const done: any[] = await sb(`channel_posts?canal_id=eq.${k.id}&date=eq.${date}&select=*&order=id`) ?? [];
+  const done: any[] = (await sb(`channel_posts?canal_id=eq.${k.id}&date=eq.${date}&select=*&order=id`) ?? []).filter((d: any) => !MANB.has(d.band));
   const keys = new Set(done.map(d => d.pkey)), bands = new Set(done.filter(d => d.kind === 'multipla').map(d => d.band));
   const pids = new Set(done.filter(d => d.kind === 'simples').flatMap(d => (d.legs ?? []).map((l: any) => l.pid)));
   const cedo = (x: any) => legsOf(x).every((l: any) => Date.parse(l.tip) > now + LEAD);
@@ -447,7 +450,7 @@ async function run() {
     const cedo = h < +(k.cfg.inicio ?? 10); // fila de aprovação: a lista vai ao dono 1 h antes; postar, só a partir do horário
     if (h < +(k.cfg.inicio ?? 10) - (k.cfg.aprovar ? 1 : 0)) { res[k.title ?? k.id] = `antes de ${k.cfg.inicio}h`; continue; }
     if (!pauta?.singles?.length && !pauta?.multis?.length) { await emptyWarn(k, date); res[k.title ?? k.id] = 'pauta vazia'; continue; }
-    const done = doneAll.filter(d => d.canal_id === k.id);
+    const done = doneAll.filter(d => d.canal_id === k.id && !MANB.has(d.band));
     const keys = new Set(done.map(d => d.pkey)), bands = new Set(done.filter(d => d.kind === 'multipla').map(d => bandKey(d.band)));
     const pids = new Set(done.filter(d => d.kind === 'simples').flatMap(d => (d.legs ?? []).map((l: any) => l.pid)));
     // trava dos 30%: simples "repetidas" (jogador + mercado já postado em outro canal hoje)
@@ -728,7 +731,7 @@ function fech(all: any[]) {
   return `\nFechamento: ${fav.length} de ${lidas.length} simples bateram o fechamento${fav.length ? ` (${g} green)` : ''}`;
 }
 async function dayReport(date: string, cid: string) {
-  const all: any[] = await sb(`channel_posts?date=eq.${date}&canal_id=eq.${cid}&select=kind,status,profit,odd,band,legs`) ?? [];
+  const all: any[] = (await sb(`channel_posts?date=eq.${date}&canal_id=eq.${cid}&select=kind,status,profit,odd,band,legs`) ?? []).filter((p: any) => !MANB.has(p.band));
   const key = `CANAL_RESUMO_${cid}_${date}`;
   if (!all.length || all.some(p => p.status === 'postada') || (await cfg(key))) return;
   const k = await canalById(cid), own = await owner(k); if (!own) return;

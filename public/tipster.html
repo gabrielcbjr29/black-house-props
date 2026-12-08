@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Painel das bets · Black House</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0f1115; --card: #171a21; --card2: #1d212a; --line: #2a2f3a;
+    --text-primary: #eef0f4; --text-secondary: #9aa1ad; --text-dim: #6c7380;
+    --series-1: #338ced; --pos: #0aac23; --neg: #eb6263; --gold: #f2b233; --void: #8a8f99;
+    --r: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text-primary); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { padding: 14px 14px calc(24px + env(safe-area-inset-bottom)); max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 17px; margin: 0; letter-spacing: .2px; }
+  .sub { color: var(--text-secondary); font-size: 12px; }
+  .top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
+  .row { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .row::-webkit-scrollbar { display: none; }
+  .chip { flex: none; border: 1px solid var(--line); background: var(--card); color: var(--text-secondary); border-radius: 999px; padding: 7px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  .chip[aria-pressed="true"] { background: var(--text-primary); color: var(--bg); border-color: var(--text-primary); font-weight: 600; }
+  .filters { display: grid; gap: 8px; margin-bottom: 12px; }
+  .hero { background: linear-gradient(135deg, #1b2130, #151820); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; margin-bottom: 10px; }
+  .hero .lbl { color: var(--text-secondary); font-size: 12px; text-transform: uppercase; letter-spacing: .6px; }
+  .hero .big { font-size: 38px; font-weight: 750; letter-spacing: -1px; margin: 2px 0 4px; font-variant-numeric: tabular-nums; }
+  .hero .meta { color: var(--text-secondary); font-size: 13px; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+  .kpi .v { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .kpi .l { font-size: 11px; color: var(--text-secondary); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 12px; margin-bottom: 10px; }
+  .card h2 { font-size: 13px; margin: 0 0 8px; color: var(--text-secondary); font-weight: 600; text-transform: uppercase; letter-spacing: .6px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 7px 4px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--text-dim); font-weight: 500; font-size: 11px; }
+  th:first-child, td:first-child { text-align: left; }
+  tr:last-child td { border-bottom: 0; }
+  .pos { color: var(--pos); } .neg { color: var(--neg); } .dim { color: var(--text-dim); }
+  .tag { display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 999px; background: var(--card2); color: var(--text-secondary); }
+  .tag.super { color: var(--gold); }
+  .st { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+  .chart { position: relative; }
+  .chart svg { width: 100%; height: auto; display: block; }
+  .tip { position: absolute; pointer-events: none; background: #0b0d11; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: 12px; white-space: nowrap; opacity: 0; transition: opacity .1s; transform: translate(-50%, -110%); }
+  .legend { display: flex; gap: 12px; font-size: 12px; color: var(--text-secondary); margin-top: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .empty, .msg { text-align: center; color: var(--text-secondary); padding: 30px 10px; }
+  .bets td:nth-child(2) { text-align: left; }
+  a { color: var(--series-1); text-decoration: none; }
+  .bonus { display: flex; justify-content: space-between; align-items: center; }
+  @media (max-width: 420px) { .kpis { grid-template-columns: repeat(2, 1fr); } .hero .big { font-size: 32px; } .hide-s { display: none; } }
+</style>
+</head>
+<body>
+<div class="top"><h1>📊 Painel das bets</h1><span class="sub" id="upd"></span></div>
+<div class="filters">
+  <div class="row" id="fCanal" role="group" aria-label="Canal"></div>
+  <div class="row" id="fPer" role="group" aria-label="Período"></div>
+</div>
+<main id="app"><div class="msg">Carregando…</div></main>
+
+<script>
+const API = 'https://brtexfomhlvltdsuezsi.supabase.co/functions/v1/tipster?painel=1';
+const tg = window.Telegram?.WebApp; try { tg?.ready(); tg?.expand(); tg?.setHeaderColor?.('#0f1115'); tg?.setBackgroundColor?.('#0f1115'); } catch {}
+const S = { canal: 'all', per: '30', D: null };
+const TIPO = { man: 'Simples', manb: 'Bingo', super: 'Super odd' }, CASA = { '365': 'BR365', '99': '99play' };
+const nf = (x, d = 2) => (+x).toFixed(d).replace('.', ',');
+const uu = x => (x > 0 ? '+' : x < 0 ? '−' : '') + nf(Math.abs(x)) + 'u';
+const cls = x => x > 0 ? 'pos' : x < 0 ? 'neg' : 'dim';
+const pct = x => x == null || !isFinite(x) ? '—' : Math.round(x * 100) + '%';
+const dm = d => d.slice(8, 10) + '/' + d.slice(5, 7);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const addDays = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+
+function chips(el, items, key) {
+  el.innerHTML = items.map(([v, t]) => `<button class="chip" aria-pressed="${S[key] === v}" data-v="${esc(v)}">${esc(t)}</button>`).join('');
+  el.onclick = e => { const b = e.target.closest('button'); if (!b) return; S[key] = b.dataset.v; tg?.HapticFeedback?.selectionChanged?.(); render(); };
+}
+function stats(xs) {
+  const g = xs.filter(p => p.status === 'green'), r = xs.filter(p => p.status === 'red');
+  const v = xs.filter(p => p.status === 'void').length, pend = xs.filter(p => p.status === 'postada').length;
+  const lucro = xs.reduce((s, p) => s + (+p.profit || 0), 0), staked = [...g, ...r].reduce((s, p) => s + (+p.stake || 0), 0);
+  return { n: xs.length, g: g.length, r: r.length, v, pend, lucro, staked, roi: staked ? lucro / staked : null, hit: g.length + r.length ? g.length / (g.length + r.length) : null };
+}
+function chart(xs, from, to) {
+  if (!xs.length) return '';
+  const days = []; for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);
+  if (days.length > 120) days.splice(0, days.length - 120);
+  const daily = days.map(d => xs.filter(p => p.date === d).reduce((s, p) => s + (+p.profit || 0), 0));
+  let acc = 0; const cum = daily.map(x => (acc += x));
+  const W = 380, H = 190, L = 30, R = 8, T = 10, B = 20, iw = W - L - R, ih = H - T - B;
+  const lo = Math.min(0, ...cum, ...daily), hi = Math.max(0, ...cum, ...daily), pad = (hi - lo || 1) * .08;
+  const y0 = lo - pad, y1 = hi + pad, Y = v => T + ih * (1 - (v - y0) / (y1 - y0)), step = iw / days.length, X = i => L + step * (i + .5);
+  const ticks = [y0 + pad, 0, y1 - pad].filter((v, i, a) => a.findIndex(w => Math.abs(w - v) < (y1 - y0) * .12) === i);
+  const bw = Math.max(2, Math.min(18, step - 2));
+  const bars = daily.map((v, i) => { if (!v) return ''; const ya = Y(Math.max(v, 0)), yb = Y(Math.min(v, 0)), h = Math.max(1.5, yb - ya);
+    return `<rect x="${X(i) - bw / 2}" y="${ya}" width="${bw}" height="${h}" rx="${Math.min(3, bw / 2)}" fill="var(--${v > 0 ? 'pos' : 'neg'})" opacity=".55"/>`; }).join('');
+  const path = cum.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join('');
+  const lab = [0, Math.floor((days.length - 1) / 2), days.length - 1].filter((v, i, a) => a.indexOf(v) === i);
+  const hits = days.map((d, i) => `<rect x="${L + step * i}" y="${T}" width="${step}" height="${ih}" fill="transparent" data-i="${i}"/>`).join('');
+  const svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Lucro por dia e acumulado em unidades">
+    ${ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" ${Math.abs(v) < 1e-9 ? '' : 'stroke-dasharray="3 4"'}/><text x="${L - 6}" y="${Y(v) + 4}" fill="var(--text-dim)" font-size="11" text-anchor="end">${nf(v, Math.abs(v) >= 10 ? 0 : 1)}</text>`).join('')}
+    ${bars}
+    <path d="${path}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle r="4" fill="var(--series-1)" stroke="var(--card)" stroke-width="2" cx="${X(days.length - 1)}" cy="${Y(cum.at(-1))}"/>
+    ${lab.map(i => `<text x="${X(i)}" y="${H - 6}" fill="var(--text-dim)" font-size="11" text-anchor="${i === 0 ? 'start' : i === days.length - 1 ? 'end' : 'middle'}">${dm(days[i])}</text>`).join('')}
+    <line id="xh" y1="${T}" y2="${T + ih}" stroke="var(--text-dim)" stroke-width="1" opacity="0"/>
+    <circle id="xd" r="5" fill="var(--series-1)" stroke="var(--card)" stroke-width="2" opacity="0"/>
+    ${hits}</svg>`;
+  setTimeout(() => {
+    const box = document.getElementById('ch'); if (!box) return; const s = box.querySelector('svg'), tip = box.querySelector('.tip'), xh = s.querySelector('#xh'), xd = s.querySelector('#xd');
+    const show = e => { const r = e.target.closest('rect[data-i]'); if (!r) return; const i = +r.dataset.i, bb = s.getBoundingClientRect(), k = bb.width / W;
+      xh.setAttribute('x1', X(i)); xh.setAttribute('x2', X(i)); xh.setAttribute('opacity', .6); xd.setAttribute('cx', X(i)); xd.setAttribute('cy', Y(cum[i])); xd.setAttribute('opacity', 1);
+      tip.innerHTML = `<b>${dm(days[i])}</b> · dia <span class="${cls(daily[i])}">${uu(daily[i])}</span><br>acumulado <b class="${cls(cum[i])}">${uu(cum[i])}</b>`;
+      tip.style.left = Math.min(bb.width - 70, Math.max(70, X(i) * k)) + 'px'; tip.style.top = Y(cum[i]) * k + 'px'; tip.style.opacity = 1; };
+    const hide = () => { tip.style.opacity = 0; xh.setAttribute('opacity', 0); xd.setAttribute('opacity', 0); };
+    s.addEventListener('pointermove', show); s.addEventListener('pointerdown', show); s.addEventListener('pointerleave', hide);
+  });
+  return `<div class="card"><h2>Lucro (sem super odds)</h2><div class="chart" id="ch">${svg}<div class="tip"></div></div>
+    <div class="legend"><span><i style="background:var(--series-1)"></i>Acumulado</span><span><i style="background:var(--pos);opacity:.55"></i>Dia positivo</span><span><i style="background:var(--neg);opacity:.55"></i>Dia negativo</span></div></div>`;
+}
+function linhaTipo(nome, x, extra = '') {
+  return `<tr><td>${nome}${extra}</td><td>${x.n}</td><td>${x.g}–${x.r}</td><td class="hide-s">${pct(x.hit)}</td><td class="${cls(x.lucro)}">${uu(x.lucro)}</td><td>${pct(x.roi)}</td></tr>`;
+}
+function render() {
+  const D = S.D; if (!D) return;
+  chips(document.getElementById('fCanal'), [['all', 'Todos'], ...D.canais.map(k => [String(k.id), (k.esporte === 'futebol' ? '⚽ ' : '🏀 ') + k.title])], 'canal');
+  const mes = D.hoje.slice(0, 7);
+  chips(document.getElementById('fPer'), [['7', '7 dias'], ['30', '30 dias'], ['mes', 'Este mês'], ['tudo', 'Tudo']], 'per');
+  const from = S.per === '7' ? addDays(D.hoje, -6) : S.per === '30' ? addDays(D.hoje, -29) : S.per === 'mes' ? mes + '-01' : (D.bets[0]?.date ?? D.hoje);
+  const xs = D.bets.filter(p => (S.canal === 'all' || String(p.canal_id) === S.canal) && p.date >= from);
+  const base = xs.filter(p => p.band !== 'super'), sup = xs.filter(p => p.band === 'super');
+  const A = stats(base), Sp = stats(sup);
+  const app = document.getElementById('app');
+  if (!xs.length) { app.innerHTML = `<div class="card empty">Nenhuma bet nesse período.<br><span class="sub">Mande o print + o link com share code no bot e escolha o canal.</span></div>`; return; }
+  const nomeCanal = id => D.canais.find(k => k.id === id)?.title ?? '?';
+  let h = `<section class="hero"><div class="lbl">Lucro · ${S.canal === 'all' ? 'todos os canais' : esc(nomeCanal(+S.canal))}</div>
+    <div class="big ${cls(A.lucro)}">${uu(A.lucro)}</div>
+    <div class="meta">ROI <b>${pct(A.roi)}</b> · ${nf(A.staked)}u apostadas · ${A.n} bets${A.pend ? ` · ${A.pend} em aberto` : ''}</div></section>
+  <div class="kpis">
+    <div class="kpi"><div class="v">${pct(A.hit)}</div><div class="l">acerto</div></div>
+    <div class="kpi"><div class="v"><span class="pos">${A.g}</span> <span class="dim">/</span> <span class="neg">${A.r}</span></div><div class="l">green / red</div></div>
+    <div class="kpi"><div class="v">${A.v}</div><div class="l">anuladas</div></div>
+    <div class="kpi"><div class="v">${A.pend}</div><div class="l">em aberto</div></div></div>`;
+  h += chart(base.filter(p => p.status !== 'postada'), from < (D.bets[0]?.date ?? from) ? D.bets[0].date : from, D.hoje);
+  h += `<div class="card"><h2>Por tipo</h2><table><tr><th>Tipo</th><th>Bets</th><th>G–R</th><th class="hide-s">Acerto</th><th>Lucro</th><th>ROI</th></tr>
+    ${linhaTipo('Simples <span class="sub">1u</span>', stats(base.filter(p => p.band === 'man')))}
+    ${linhaTipo('Bingos <span class="sub">0,1u</span>', stats(base.filter(p => p.band === 'manb')))}</table></div>`;
+  h += `<div class="card"><h2>⭐ Super odds · bônus</h2><div class="bonus"><span>${Sp.n ? `${Sp.g} green · ${Sp.r} red${Sp.pend ? ` · ${Sp.pend} em aberto` : ''}` : 'nenhuma no período'}</span><b class="${cls(Sp.lucro)}">${Sp.n ? uu(Sp.lucro) : ''}</b></div><div class="sub">Fora do lucro e do ROI acima.</div></div>`;
+  if (S.canal === 'all' && D.canais.length > 1) h += `<div class="card"><h2>Por canal</h2><table><tr><th>Canal</th><th>Bets</th><th>G–R</th><th class="hide-s">Acerto</th><th>Lucro</th><th>ROI</th></tr>
+    ${D.canais.map(k => ({ k, x: stats(base.filter(p => p.canal_id === k.id)) })).filter(o => o.x.n).map(o => linhaTipo(esc(o.k.title), o.x)).join('')}</table></div>`;
+  const casas = ['365', '99'].map(c => ({ c, x: stats(base.filter(p => p.casa === c)) })).filter(o => o.x.n);
+  if (casas.length > 1) h += `<div class="card"><h2>Por casa</h2><table><tr><th>Casa</th><th>Bets</th><th>G–R</th><th class="hide-s">Acerto</th><th>Lucro</th><th>ROI</th></tr>${casas.map(o => linhaTipo(CASA[o.c], o.x)).join('')}</table></div>`;
+  const dias = [...new Set(base.map(p => p.date))].sort().reverse().slice(0, 14);
+  h += `<div class="card"><h2>Dia a dia</h2><table><tr><th>Dia</th><th>Bets</th><th>G–R</th><th>Lucro</th></tr>${dias.map(d => { const x = stats(base.filter(p => p.date === d)); return `<tr><td>${dm(d)}</td><td>${x.n}</td><td>${x.g}–${x.r}${x.pend ? ` <span class="dim">+${x.pend}⏳</span>` : ''}</td><td class="${cls(x.lucro)}">${uu(x.lucro)}</td></tr>`; }).join('')}</table></div>`;
+  const ST = { green: '✅', red: '❌', void: '↩️', postada: '⏳' };
+  const lista = [...xs].sort((a, b) => b.id - a.id).slice(0, 40);
+  h += `<div class="card"><h2>Últimas bets</h2><table class="bets"><tr><th>Dia</th><th>Bet</th><th>Odd</th><th></th><th>Lucro</th></tr>${lista.map(p => `<tr>
+    <td>${dm(p.date)}</td><td><a href="${esc(p.link)}" target="_blank" rel="noopener">#${p.id}</a> <span class="tag${p.band === 'super' ? ' super' : ''}">${TIPO[p.band]}</span> <span class="sub hide-s">${CASA[p.casa] ?? esc(p.casa)}${S.canal === 'all' ? ' · ' + esc(nomeCanal(p.canal_id)) : ''}</span></td>
+    <td>${p.odd ? '@' + nf(p.odd) : '<span class="dim">—</span>'}</td><td class="st">${ST[p.status] ?? ''}</td><td class="${cls(+p.profit || 0)}">${p.status === 'postada' ? '<span class="dim">—</span>' : uu(+p.profit || 0)}</td></tr>`).join('')}</table></div>`;
+  app.innerHTML = h;
+}
+async function load() {
+  const init = tg?.initData;
+  if (!init) { document.getElementById('app').innerHTML = '<div class="card msg">Abra o painel pelo bot do tipster (botão 📊 Painel).</div>'; return; }
+  try {
+    const r = await fetch(API, { headers: { 'X-Tg-Init': init } }), j = await r.json();
+    if (!j.ok) throw new Error(j.erro || r.status);
+    S.D = j; document.getElementById('upd').textContent = 'atualizado ' + new Date(j.at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    render();
+  } catch (e) { document.getElementById('app').innerHTML = `<div class="card msg">Não consegui carregar (${esc(e.message)}).<br><button class="chip" onclick="load()">Tentar de novo</button></div>`; }
+}
+load();
+</script>
+</body>
+</html>

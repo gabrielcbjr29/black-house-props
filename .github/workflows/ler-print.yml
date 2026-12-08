@@ -1,6 +1,7 @@
 # Black House Under (05/12): lê os prints que o dono manda no bot (OCR com tesseract) e devolve o texto para a avaliação.
+# 08/12: também a fila do bot do tipster (odd do print das bets dos canais).
 # Roda a cada 5 min, mas só instala o tesseract quando há print na fila. Chave: token OIDC da rodada, sem secret.
-name: Ler prints do Under
+name: Ler prints (Under e tipster)
 on:
   schedule:
     - cron: '*/5 * * * *'
