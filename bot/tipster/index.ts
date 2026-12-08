@@ -61,8 +61,8 @@ async function menu() {
   const linha = (k: Canal) => { const all = hoje.filter(p => p.canal_id === k.id), xs = all.filter(p => !isMan(p)), mb = all.filter(isMan);
     const bets = mb.length ? `📸 ${mb.length} bet${mb.length > 1 ? 's' : ''} (${uu(mb.filter(p => p.band !== 'super').reduce((s, p) => s + (+p.profit || 0), 0))})` : '';
     if (!xs.length) return bets || 'nada hoje';
-    const g = xs.filter(p => p.status === 'green').length, r = xs.filter(p => p.status === 'red').length, bil = xs.filter(p => p.share_code).length;
-    return `${xs.length} da rodada · ${bil}/${xs.length} com bilhete${g + r ? ` · ${g}✅ ${r}❌` : ''}${bets ? ' · ' + bets : ''}`; };
+    const bil = xs.filter(p => p.share_code).length; // rodada: só a contagem (o placar é só das bets que o dono manda)
+    return `${bets || '📸 nenhuma bet'} · rodada ${xs.length} (${bil} com bilhete)`; };
   return {
     text: `🗂️ <b>Seus canais</b> · ${dm(d)}\n<blockquote>${ks.map(k => `${icon(k)} <b>${esc(k.title)}</b>: ${linha(k)}`).join('\n') || 'Nenhum canal ligado.'}</blockquote>\n📸 <b>Bet nova:</b> mande aqui o print + o link com o share code; eu pergunto o canal, ponho o ref do canal e devolvo no padrão do grupo.\nEm cada canal: 📦 Rodada de hoje, resultados e os padrões.`,
     kb: { inline_keyboard: [...ks.map(k => [B(`${icon(k)} ${k.title}`, `/cn ${k.id}`)]), [{ text: '📊 Painel', web_app: { url: PAINEL } }, B('⏳ Pendentes', '/pd'), B('📄 Planilha', '/csv')], [B('🎟️ Bilhete na 99play', '/bi'), B('📊 Placar geral', '/rs 0')]] },
@@ -89,7 +89,8 @@ async function resultados(id: string) {
   const ks = await canais(), alvo = id === '0' ? ks : ks.filter(k => String(k.id) === id);
   if (!alvo.length) return { text: 'Canal não encontrado.', kb: { inline_keyboard: [[B('⬅️ Canais', '/menu')]] } };
   const from = etDate(-29);
-  const rows: any[] = await sb(`channel_posts?canal_id=in.(${alvo.map(k => k.id).join(',')})&date=gte.${from}&status=in.(green,red,void)&select=canal_id,date,kind,band,status,profit,stake&order=date`) ?? [];
+  const rows: any[] = await sb(`channel_posts?canal_id=in.(${alvo.map(k => k.id).join(',')})&band=in.${BAND_SET}&date=gte.${from}&status=in.(green,red,void)&select=canal_id,date,kind,band,status,profit,stake&order=date`) ?? [];
+  // 08/12, pedido do dono: o placar é só o que ele manda (📸); a rodada automática fica fora
   const bloco = (xs: any[]) => { const g = xs.filter(p => p.status === 'green').length, r = xs.filter(p => p.status === 'red').length, u = xs.reduce((s, p) => s + (+p.profit || 0), 0), st = xs.filter(p => p.status !== 'void').reduce((s, p) => s + (+p.stake || 1), 0);
     return xs.length ? `${g}✅ ${r}❌${g + r ? ` (${Math.round(100 * g / (g + r))}%)` : ''} · <b>${uu(u)}</b>${st ? ` · ROI ${Math.round(100 * u / st)}%` : ''}` : '—'; };
   // 08/12: as bets que o dono manda (📸) são a planilha: simples 1u, bingo 0,1u; super odd conta à parte, como bônus
@@ -97,8 +98,8 @@ async function resultados(id: string) {
     return `Simples: ${bloco(base.filter(p => p.kind === 'simples'))}\nBingos: ${bloco(base.filter(p => p.kind === 'multipla'))}${sup.length ? `\n⭐ Super odds (bônus): ${bloco(sup)}` : ''}\nTotal: ${bloco(base)}`; };
   const d7 = etDate(-6), d1 = etDate(-1), d0 = etDate();
   const sem = (xs: any[]) => xs.filter(p => p.band !== 'super');
-  const txt = alvo.map(k => { const all = rows.filter(p => p.canal_id === k.id), xs = all.filter(isMan), auto = all.filter(p => !isMan(p));
-    return `${icon(k)} <b>${esc(k.title)}</b> · 📸 suas bets\n<blockquote><b>Hoje</b> · ${bloco(sem(xs.filter(p => p.date === d0)))}\n<b>Ontem</b> · ${bloco(sem(xs.filter(p => p.date === d1)))}\n<b>7 dias</b>\n${parte(xs.filter(p => p.date >= d7))}\n<b>30 dias</b>\n${parte(xs)}</blockquote>${auto.length ? `\n🤖 Rodada do bot (30 dias): ${bloco(auto)}` : ''}`; }).join('\n');
+  const txt = alvo.map(k => { const xs = rows.filter(p => p.canal_id === k.id);
+    return `${icon(k)} <b>${esc(k.title)}</b>\n<blockquote><b>Hoje</b> · ${bloco(sem(xs.filter(p => p.date === d0)))}\n<b>Ontem</b> · ${bloco(sem(xs.filter(p => p.date === d1)))}\n<b>7 dias</b>\n${parte(xs.filter(p => p.date >= d7))}\n<b>30 dias</b>\n${parte(xs)}</blockquote>`; }).join('\n');
   return { text: `📊 <b>Resultados</b> (simples 1u · bingo acima de @5 = 0,1u · super odd = bônus, fora do total)\n${txt}`, kb: { inline_keyboard: [[{ text: '📊 Painel', web_app: { url: PAINEL } }, B('📄 Planilha', '/csv')], [B('⬅️ ' + (id === '0' ? 'Canais' : 'Canal'), id === '0' ? '/menu' : `/cn ${id}`)]] } };
 }
 // ---------- padrão da legenda (o dono manda um post no padrão do canal) ----------

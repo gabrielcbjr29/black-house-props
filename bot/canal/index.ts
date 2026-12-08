@@ -736,6 +736,7 @@ async function dayReport(date: string, cid: string) {
   if (!all.length || all.some(p => p.status === 'postada') || (await cfg(key))) return;
   const k = await canalById(cid), own = await owner(k); if (!own) return;
   if (k?.cfg?.gabarito) return; // gabarito: nada no privado; o dono pede o resultado em /resultadoscanal
+  if (k?.cfg?.entrega === 'bot') return; // 08/12: canais do tipster: o placar é só das bets que o dono manda (bot do tipster)
   const part = (k: string) => { const xs = all.filter(p => p.kind === k), g = xs.filter(p => p.status === 'green').length, r = xs.filter(p => p.status === 'red').length;
     const u = xs.reduce((s, p) => s + (+p.profit || 0), 0); return { n: xs.length, g, r, u }; };
   const S = part('simples'), M = part('multipla'), CA = (() => { const xs = all.filter(p => /^ca-/.test(p.band ?? '')); // Método Criar Aposta (dentro das múltiplas)
