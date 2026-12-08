@@ -57,6 +57,16 @@ export function oddDoPrint(texts) {
 /* odd escrita pelo dono na legenda (@1,74 / odd 1.74) */
 export function oddDaLegenda(text) { const m = /(?:@|\bodds?\s*:?\s*)(\d{1,4}[.,]\d{1,2})/i.exec(String(text ?? '')); return m ? money(m[1]) : null; }
 
+/* gabarito automático (08/12): as pernas lidas no print só valem se baterem com a odd da bet
+   (1 perna: odd dela ≈ odd da bet; várias: produto das odds ≈ odd total). Leitura pela metade nunca corrige sozinha. */
+export function legsConferem(legs, odd) {
+  if (!legs?.length) return false;
+  const os = legs.map(l => +l.odd).filter(x => x > 1);
+  if (legs.length === 1) return !(os[0] && +odd > 1 && Math.abs(os[0] / odd - 1) > 0.03);
+  if (os.length !== legs.length || !(+odd > 1)) return false;
+  return Math.abs(os.reduce((a, b) => a * b, 1) / odd - 1) <= 0.05;
+}
+
 /* tipo pela odd: até 5 = simples (1u); acima de 5 = bingo (0,1u). Super odd o dono marca no bot (1u, conta como bônus). */
 export const TIPOS = { man: { nome: 'Simples', kind: 'simples', u: 1 }, manb: { nome: 'Bingo', kind: 'multipla', u: 0.1 }, super: { nome: 'Super odd', kind: 'simples', u: 1 } };
 export const tipoDe = odd => (+odd > 5 ? 'manb' : 'man');

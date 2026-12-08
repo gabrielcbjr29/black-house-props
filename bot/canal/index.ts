@@ -104,6 +104,12 @@ const shareLink = async (code: string, c = '99', k?: Canal) => { const r = await
 // 08/12: bets que o dono manda no bot do tipster (print + share code) ficam em channel_posts com estas bands; não contam
 // na rodada automática (limite de simples, jogador repetido) nem no resumo do dia (o bot do tipster mostra à parte)
 const MANB = new Set(['man', 'manb', 'super']);
+// bets do dono corrigidas sozinhas nesta rodada: o bot do tipster atualiza a mensagem de controle e manda um resumo
+const AUTO_MAN: number[] = [];
+const FN_TIP = 'https://brtexfomhlvltdsuezsi.supabase.co/functions/v1/tipster';
+async function avisaTipster(ids: number[]) {
+  await fetch(FN_TIP + '?ctrl=1', { method: 'POST', headers: { 'x-bh-key': await cfg('TIP_WEBHOOK_SECRET'), 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) });
+}
 const gamesOf = (x: any) => { const g = new Map<string, any>(); for (const l of legsOf(x)) if (!g.has(l.game)) g.set(l.game, l); return [...g.values()]; };
 async function linkHTML(x: any, code?: string | null, c = '99', k?: Canal) {
   if (code) return `🎟️ <a href="${await shareLink(code, c, k)}">Clique aqui para pegar o bilhete pronto.</a>`;
@@ -608,7 +614,10 @@ async function settle() {
   const open: any[] = await sb('channel_posts?status=eq.postada&select=id,canal_id,date,kind,legs,odd,band,channel_msg_id,stake,espelho_chat,espelho_msg,cap,owner_chat,owner_msg_id,fids') ?? [];
   if (!open.length) return 0;
   // gabarito · futebol (21/11): corrige pela ESPN, sem mandar nada no canal nem no privado
-  const fut = await settleFut(open.filter(p => p.band === 'gab' && !(p.legs ?? []).length)).catch(e => { console.error('futebol', e); return 0; });
+  AUTO_MAN.length = 0;
+  // 08/12: bets do dono no bot do tipster (📸) de futebol, lidas no print, também corrigem pela ESPN
+  const capOf = (p: any) => { try { return JSON.parse(p.cap ?? '{}') ?? {}; } catch { return {}; } };
+  const fut = await settleFut(open.filter(p => !(p.legs ?? []).length && (p.band === 'gab' || (MANB.has(p.band) && capOf(p).esporte === 'Futebol' && capOf(p).ocr)))).catch(e => { console.error('futebol', e); return 0; });
   let n = 0; const days = new Set<string>(), listas = new Set<string>();
   const isFV = (p: any) => (p.legs ?? []).length > 0 && p.legs.every((l: any) => l.sp === 'fut');
   // 06/12: canal de futebol (ODD VIP) corrige pelo histórico do Black House Futebol (placar e 1º tempo de cada jogo)
@@ -623,7 +632,7 @@ async function settle() {
     const legs = p.legs ?? [];
     if (!legs.length || isFV(p)) continue; // gabarito sem pernas de NBA (futebol: settleFut acima; não leu: fica pendente)
     // gabarito: o time pode não estar no slate (post de outro dia); vale o jogador com estatística no dia, ou o dia já fechado
-    const pronto = p.band === 'gab' ? res.dates?.includes(p.date) && (legs.every((l: any) => linhaDe(res, p.date, l)) || (res.dates.at(-1) > p.date))
+    const pronto = p.band === 'gab' || MANB.has(p.band) ? res.dates?.includes(p.date) && (legs.every((l: any) => linhaDe(res, p.date, l)) || (res.dates.at(-1) > p.date))
       : res.dates?.includes(p.date) && !legs.some((l: any) => !done(p.date, l.team));
     if (!pronto) continue;
     let st = legs.map((l: any) => {
@@ -638,6 +647,7 @@ async function settle() {
   }
   for (const l of listas) { const [ch, msg, cid] = l.split('|'); await redesenha(ch, msg, await canalById(cid)).catch(e => console.error('lista', e)); }
   for (const d of days) { const [date, cid] = d.split('|'); await dayReport(date, cid).catch(e => console.error('resumo', e)); }
+  if (AUTO_MAN.length) await avisaTipster([...AUTO_MAN]).catch(e => console.error('tipster', e));
   return n + fut;
   // grava o resultado de um post (st = status de cada perna), avisa no canal e marca a lista do bot e o resumo do dia
   async function fecha(p: any, st: string[]) {
@@ -655,6 +665,7 @@ async function settle() {
       await TG('sendMessage', { chat_id: chat, text, parse_mode: 'HTML', reply_parameters: { message_id: p.channel_msg_id, allow_sending_without_reply: true }, disable_notification: true });
       if (p.espelho_msg) await TG('sendMessage', { chat_id: p.espelho_chat, text, parse_mode: 'HTML', reply_parameters: { message_id: p.espelho_msg, allow_sending_without_reply: true }, disable_notification: true });
     }
+    if (MANB.has(p.band)) AUTO_MAN.push(p.id);
     if (k?.cfg.entrega === 'bot' && p.owner_msg_id && p.fids?.n != null) listas.add(`${p.owner_chat}|${p.owner_msg_id}|${p.canal_id}`); // 06/12: lista da rodada
     days.add(`${p.date}|${p.canal_id}`); n++;
   }
@@ -718,6 +729,7 @@ async function settleFut(posts: any[]) {
     const stk = +p.stake || 1, odd = +p.odd;
     const profit = g.status === 'green' ? (odd > 1 ? Math.round(stk * (odd - 1) * 100) / 100 : 0) : g.status === 'red' ? -stk : 0;
     await sb(`channel_posts?id=eq.${p.id}`, { method: 'PATCH', body: JSON.stringify({ status: g.status, profit, settled_at: new Date().toISOString(), cap }) });
+    if (MANB.has(p.band)) AUTO_MAN.push(p.id);
     n++;
   }
   return n;

@@ -13,7 +13,9 @@ import { autorizado, safeEq, oidcOk, bearer } from '../_shared/auth.ts';
 import { guarda, registraErro } from '../_shared/guarda.ts';
 import { tplApply } from '../_shared/tpl.ts';
 // @ts-ignore módulo JS compartilhado com os testes
-import { parseShare, trackLink, refDoLink, oddDoPrint, oddDaLegenda, TIPOS, tipoDe, lucro } from '../../public/tipbet.js';
+import { parseShare, trackLink, refDoLink, oddDoPrint, oddDaLegenda, TIPOS, tipoDe, lucro, legsConferem } from '../../public/tipbet.js';
+// @ts-ignore módulo JS compartilhado (o mesmo leitor do gabarito do canal principal)
+import { parseEntry } from '../../public/gabarito.js';
 
 const FN = 'https://brtexfomhlvltdsuezsi.supabase.co/functions/v1/';
 const esc = (t: unknown) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -244,22 +246,37 @@ async function postaBet(chat: number, k: Canal, s: any, nota = '') {
   if (!sent.ok) return { text: `⚠️ O Telegram não aceitou o post (${esc(sent.description)}). Tente de novo.` };
   const [row] = await sb('channel_posts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({
     canal_id: k.id, date: etDate(), kind: T.kind, band, odd: s.odd ?? null, stake: T.u, status: 'postada', legs: [], link: url,
-    share_code: (s.sh.rv ? 'R:' : '') + s.sh.code, casa, owner_chat: chat, pkey: `man-${s.src}`, cap: cap.text, posted_at: new Date().toISOString(),
+    share_code: (s.sh.rv ? 'R:' : '') + s.sh.code, casa, owner_chat: chat, pkey: `man-${s.src}`, posted_at: new Date().toISOString(),
+    cap: JSON.stringify({ t: cap.text, esporte: k.cfg?.esporte === 'futebol' ? 'Futebol' : 'NBA', ...(s.ph ? {} : { gab: 'sem print' }) }),
     fids: { ph: s.ph ?? null, pt: s.pt ?? null, out: sent.result?.message_id, src: s.src, ref, tm: !!s.sup } }) });
   await putBet(chat, null); await putCfg(`TIP_PEND_${chat}`, null);
-  if (!row.odd && s.ph) await putCfg(`TIP_PRINT_${row.id}`, JSON.stringify({ file: s.ph, chat, at: Date.now() }));
+  // o print sempre vai para a leitura: odd (se faltar) e as pernas da bet para o gabarito automático
+  if (s.ph) await putCfg(`TIP_PRINT_${row.id}`, JSON.stringify({ file: s.ph, chat, at: Date.now() }));
   const c = await ctrlTela(row, k, nota);
   const m = await TG('sendMessage', { chat_id: chat, text: c.text, parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: c.kb, reply_parameters: { message_id: sent.result?.message_id, allow_sending_without_reply: true } });
   if (m.ok) await sb(`channel_posts?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ owner_msg_id: m.result.message_id }) });
   if (!row.odd) await putCfg(`TIP_PEND_${chat}`, `odd ${row.id}`);
   return null;
 }
+const capJ = (p: any) => { try { const c = JSON.parse(p.cap ?? '{}'); return c && typeof c === 'object' ? c : {}; } catch { return {}; } };
+const MKP: Record<string, string> = { ...MKS, '3PM': 'bolas de 3' };
+const pernaTxt = (l: any) => `${l.name} ${MKP[l.mk] ?? l.mk} ${l.side === 'o' ? 'mais' : 'menos'} ${n1(+l.line)}`;
+// linha do gabarito automático na mensagem de controle
+function gabTxt(p: any) {
+  const c = capJ(p), legs = p.legs ?? [];
+  if (p.status !== 'postada') return c.auto ? '🤖 corrigida sozinha' : '';
+  if (legs.length) return `🤖 Gabarito automático: ${legs.length > 1 ? `${legs.length} pernas` : esc(pernaTxt(legs[0]))}`;
+  if (c.esporte === 'Futebol' && c.ocr) return '🤖 Gabarito automático pelo placar (ESPN)';
+  if (c.gab) return `✋ ${esc(c.gab)}: marque o resultado aqui`;
+  return p.fids?.ph ? '🤖 lendo a bet no print…' : '';
+}
 const stTxt = (p: any) => p.status === 'green' ? `✅ <b>Green</b> ${uu(+p.profit || 0)}` : p.status === 'red' ? `❌ <b>Red</b> ${uu(+p.profit || 0)}` : p.status === 'void' ? '↩️ Anulada (0u)' : '⏳ Pendente';
 async function ctrlTela(p: any, k?: Canal, nota = '') {
   k ??= await canal(p.canal_id); const T = TIPOS[p.band] ?? TIPOS.man, aberto = p.status === 'postada';
   const odd = p.odd ? `<b>@${n2(+p.odd)}</b>` : p.fids?.ph ? '⏳ lendo a odd no print (alguns minutos)… ou mande a odd aqui (ex.: <code>1,74</code>)' : 'mande a odd aqui (ex.: <code>1,74</code>)';
+  const gab = gabTxt(p), auto = (p.legs ?? []).length || (capJ(p).esporte === 'Futebol' && capJ(p).ocr);
   return {
-    text: `${nota ? nota + '\n' : ''}📸 <b>${esc(k?.title ?? 'Canal')}</b> · ${CASA_NOME[p.casa] ?? p.casa} · #${p.id}\n<blockquote>${T.nome} · ${n1(T.u)}u${p.band === 'super' ? ' (bônus)' : ''}\nOdd: ${odd}\n🔗 <a href="${esc(p.link)}">link trackeado</a> (ref ${esc(p.fids?.ref ?? '—')})\n${stTxt(p)}</blockquote>${aberto ? '\n☝️ Encaminhe ou copie o post acima para o grupo. Quando sair o resultado, marque aqui.' : ''}`,
+    text: `${nota ? nota + '\n' : ''}📸 <b>${esc(k?.title ?? 'Canal')}</b> · ${CASA_NOME[p.casa] ?? p.casa} · #${p.id}\n<blockquote>${T.nome} · ${n1(T.u)}u${p.band === 'super' ? ' (bônus)' : ''}\nOdd: ${odd}\n🔗 <a href="${esc(p.link)}">link trackeado</a> (ref ${esc(p.fids?.ref ?? '—')})\n${stTxt(p)}${gab ? '\n' + gab : ''}</blockquote>${aberto ? `\n☝️ Encaminhe ou copie o post acima para o grupo. ${auto ? 'O resultado entra sozinho depois do jogo (ou marque aqui).' : 'Quando sair o resultado, marque aqui.'}` : ''}`,
     kb: { inline_keyboard: [
       aberto ? [B('✅ Green', `/bs ${p.id} g`), B('❌ Red', `/bs ${p.id} r`), B('↩️ Anulada', `/bs ${p.id} v`)] : [B('🔓 Reabrir', `/bs ${p.id} p`)],
       [B('✏️ Odd', `/bo ${p.id}`), B(`🔁 ${T.nome}`, `/bk ${p.id}`), B('🗑️', `/bd ${p.id}`)],
@@ -365,16 +382,53 @@ async function betPend(chat: number, msg: any, pend: string, text: string) {
 }
 // OCR do print (fila TIP_PRINT_<id>; o GitHub Actions lê com o tesseract e devolve o texto em ?print=ocr)
 const printFila = async () => ((await sb(`bot_config?key=like.TIP_PRINT_*&select=key,value`)) ?? []).map((r: any) => { try { return { id: r.key.slice(10), ...JSON.parse(r.value) }; } catch { return null; } }).filter(Boolean);
+// jogadores do dia (o mesmo bot.json que o gabarito do canal principal usa)
+async function jogadores() {
+  const d: any = await fetch('https://gabrielcbjr29.github.io/black-house-props/data/bot.json?t=' + Math.floor(Date.now() / 6e5)).then(r => r.ok ? r.json() : null).catch(() => null);
+  return [...new Map((d?.rows ?? []).map((r: any) => [r.id, { id: r.id, name: r.n, team: r.t, opp: r.o, game: r.g, tip: null }])).values()];
+}
 async function printOcr(id: string, texts: string[]) {
-  const p = await betRow(id); await putCfg(`TIP_PRINT_${id}`, null);
+  let p = await betRow(id); await putCfg(`TIP_PRINT_${id}`, null);
   if (!p) return { ok: false, erro: 'bet sumiu' };
-  if (p.odd) return { ok: true, odd: +p.odd, ja: true };
-  const odd = oddDoPrint(texts);
-  if (!odd) { if (p.owner_chat) await TG('sendMessage', { chat_id: p.owner_chat, parse_mode: 'HTML', text: `🔎 Não consegui ler a odd do print da bet #${p.id}. Mande a odd aqui (ex.: <code>1,74</code>).`, reply_parameters: { message_id: p.owner_msg_id, allow_sending_without_reply: true } });
-    if (p.owner_chat) await putCfg(`TIP_PEND_${p.owner_chat}`, `odd ${p.id}`); return { ok: true, odd: null }; }
-  const q = await setOdd(p, odd); await redesenhaCtrl(q, `🔎 Odd lida no print: @${n2(odd)}`);
-  if (p.owner_chat && (await cfgV(`TIP_PEND_${p.owner_chat}`)) === `odd ${p.id}`) await putCfg(`TIP_PEND_${p.owner_chat}`, null);
-  return { ok: true, odd };
+  const notas: string[] = [];
+  // 1) odd (se ainda não tem)
+  if (!p.odd) {
+    const odd = oddDoPrint(texts);
+    if (odd) { p = await setOdd(p, odd); notas.push(`🔎 Odd lida no print: @${n2(odd)}`); if (p.owner_chat && (await cfgV(`TIP_PEND_${p.owner_chat}`)) === `odd ${p.id}`) await putCfg(`TIP_PEND_${p.owner_chat}`, null); }
+  }
+  // 2) a bet em si, para o gabarito automático (só o que bate com a odd; senão fica para o dono marcar)
+  const c = capJ(p), ts = texts.filter(t => t.trim());
+  let legs: any[] = [], gab = '';
+  if (c.esporte === 'Futebol') c.ocr = (ts.sort((a, b) => b.length - a.length)[0] ?? '').slice(0, 2000);
+  else {
+    const P = await jogadores(), opts = ts.map(t => ({ t, E: parseEntry(t, '', P) })).sort((a, b) => b.E.legs.length - a.E.legs.length);
+    const best = opts.find(o => legsConferem(o.E.legs, +p.odd || o.E.odd)) ?? opts[0];
+    c.ocr = (best?.t ?? '').slice(0, 1500);
+    if (best && legsConferem(best.E.legs, +p.odd || best.E.odd)) legs = best.E.legs.map((l: any) => ({ ...l, odd: l.odd ?? (best.E.legs.length === 1 ? +p.odd || best.E.odd : null) }));
+    else gab = best?.E.legs.length ? 'leitura incompleta' : 'não achei a bet no print';
+  }
+  if (gab) c.gab = gab; else delete c.gab;
+  const [q] = await sb(`channel_posts?id=eq.${p.id}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ legs, cap: JSON.stringify(c) }) });
+  p = q ?? p;
+  if (!p.odd) {
+    if (p.owner_chat) { await TG('sendMessage', { chat_id: p.owner_chat, parse_mode: 'HTML', text: `🔎 Não consegui ler a odd do print da bet #${p.id}. Mande a odd aqui (ex.: <code>1,74</code>).`, reply_parameters: { message_id: p.owner_msg_id, allow_sending_without_reply: true } });
+      await putCfg(`TIP_PEND_${p.owner_chat}`, `odd ${p.id}`); }
+  }
+  await redesenhaCtrl(p, notas.join('\n'));
+  return { ok: true, odd: p.odd ? +p.odd : null, legs: legs.length };
+}
+// a função canal corrigiu bets sozinha: atualiza as mensagens de controle e manda um resumo curto
+async function corrigidas(ids: number[]) {
+  if (!ids.length) return { ok: true, n: 0 };
+  const xs: any[] = await sb(`channel_posts?id=in.(${ids.map(Number).join(',')})&band=in.${BAND_SET}&select=*`) ?? [];
+  for (const p of xs) { const c = capJ(p); if (!c.auto) { c.auto = true; await sb(`channel_posts?id=eq.${p.id}`, { method: 'PATCH', body: JSON.stringify({ cap: JSON.stringify(c) }) }); p.cap = JSON.stringify(c); } await redesenhaCtrl(p); }
+  const ks = await canais(), porChat = new Map<number, any[]>();
+  for (const p of xs) if (p.owner_chat) porChat.set(p.owner_chat, [...(porChat.get(p.owner_chat) ?? []), p]);
+  const ic = (s: string) => ({ green: '✅', red: '❌', void: '↩️' } as any)[s] ?? '⏳';
+  for (const [chat, ps] of porChat) await TG('sendMessage', { chat_id: chat, parse_mode: 'HTML', disable_notification: true,
+    text: `🤖 <b>Gabarito automático</b>\n<blockquote>${ps.map(p => `${ic(p.status)} #${p.id} · ${esc(ks.find(k => k.id === p.canal_id)?.title ?? '')}${p.odd ? ` @${n2(+p.odd)}` : ''} · ${p.status === 'void' ? '0u' : uu(+p.profit || 0)}${p.band === 'super' ? ' (bônus)' : ''}`).join('\n')}</blockquote>`,
+    reply_markup: { inline_keyboard: [[{ text: '📊 Painel', web_app: { url: PAINEL } }, B('⏳ Pendentes', '/pd')]] } });
+  return { ok: true, n: xs.length };
 }
 // painel (mini app): confere o initData do Telegram (HMAC com o token do bot) e devolve as bets
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
@@ -436,6 +490,11 @@ Deno.serve(guarda('tipster', async (req: Request) => {
     const uid = await initUser(req.headers.get('x-tg-init') ?? '');
     if (!uid || !(await allowed()).includes(uid)) return Response.json({ ok: false, erro: 'abra o painel pelo bot' }, { status: 401, headers: CORS });
     return Response.json({ ok: true, ...(await painelDados()) }, { headers: CORS });
+  }
+  // a função canal avisa as bets que corrigiu sozinha (x-bh-key = TIP_WEBHOOK_SECRET)
+  if (url.searchParams.has('ctrl')) {
+    if (!(secret && autorizado(req, url, 'ctrl', secret))) return new Response('não autorizado', { status: 401 });
+    const b = await req.json().catch(() => ({})); return Response.json(await corrigidas(Array.isArray(b.ids) ? b.ids : []));
   }
   // leitura da odd nos prints (GitHub Actions, scripts/ler-print.mjs, token OIDC aud black-house-tipster)
   if (url.searchParams.has('print')) {

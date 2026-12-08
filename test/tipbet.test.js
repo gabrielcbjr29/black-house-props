@@ -26,6 +26,16 @@ test('odd do print: total, retorno ÷ aposta, odd única', () => {
   assert.equal(oddDaLegenda('Brunson @1,90'), 1.9);
 });
 
+test('gabarito automático: pernas só valem se batem com a odd', async () => {
+  const { legsConferem } = await import('../public/tipbet.js');
+  assert.equal(legsConferem([{ odd: 1.74 }], 1.74), true);
+  assert.equal(legsConferem([{ odd: null }], 1.74), true);
+  assert.equal(legsConferem([{ odd: 1.6 }], 2.6), false, 'dupla lida pela metade');
+  assert.equal(legsConferem([{ odd: 1.8 }, { odd: 2.1 }], 3.78), true);
+  assert.equal(legsConferem([{ odd: 1.8 }, { odd: null }], 3.78), false);
+  assert.equal(legsConferem([], 2), false);
+});
+
 test('tipo e lucro: bingo acima de 5 (0,1u), simples 1u', () => {
   assert.equal(tipoDe(1.74), 'man'); assert.equal(tipoDe(5), 'man'); assert.equal(tipoDe(7.4), 'manb');
   assert.equal(lucro('green', 1.74, 1), 0.74); assert.equal(lucro('red', 7.4, 0.1), -0.1); assert.equal(lucro('green', 12, 0.1), 1.1); assert.equal(lucro('void', 2, 1), 0);
