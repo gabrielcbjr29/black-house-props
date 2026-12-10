@@ -94,7 +94,7 @@ async function run(dry = false) {
   }
   sinais.sort((a, b) => (a.motivo === 'linha' ? 0 : 1) - (b.motivo === 'linha' ? 0 : 1) || (b.dP ?? 0) - (a.dP ?? 0) || b.votos - a.votos);
   await setCfg('CACA_LISTA', JSON.stringify({ at: new Date(now).toISOString(), jogos: out.jogos, poly: Object.keys(P).length, kal: Object.keys(KAL).length, l: sinais.slice(0, 40) })).catch(() => null);
-  if (dry) { const D = out.diag ?? []; delete out.diag; return { ...out, chaves: D.length, comPoly: D.filter((d: any) => d[8].includes('P')).length, comKalshi: D.filter((d: any) => d[8].includes('K')).length,
+  if (dry) { const LS = await lesoes(now).catch(() => null); for (const x of sinais.slice(0, 6)) x.motivos = LS ? motivoDe(x, LS) : ['(sem lesões)']; const D = out.diag ?? []; delete out.diag; return { ...out, chaves: D.length, comPoly: D.filter((d: any) => d[8].includes('P')).length, comKalshi: D.filter((d: any) => d[8].includes('K')).length,
     linhaCaiu: D.filter((d: any) => d[2] >= 1).length, maiorDP: D.filter((d: any) => d[4] != null).sort((a: any, b: any) => b[4] - a[4]).slice(0, 8), caiu: D.filter((d: any) => d[2] >= 1).slice(0, 8), amostra: sinais.slice(0, 6) }; }
 
   // já gravadas hoje: segue o fechamento (mesma linha) até o jogo
