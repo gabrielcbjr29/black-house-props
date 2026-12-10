@@ -13,7 +13,7 @@ import { autorizado } from '../_shared/auth.ts';
 import { guarda, registraErro } from '../_shared/guarda.ts';
 import { CACA, cacaDe, fontesDe, justoAt, polyDe, kalDe, movimento } from '../../public/caca.js';
 import { nk, EUA_BOOKS } from '../../public/eua.js';
-import { ARB, arbitragens, divisao } from '../../public/arb.js';
+import { ARB, arbitragens, divisaoTotal } from '../../public/arb.js';
 
 const APP = 'https://gabrielcbjr29.github.io/black-house-props/data/';
 const URL_ = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -59,7 +59,7 @@ function card(x: any) {
 async function run(dry = false) {
   const now = Date.now(), out: any = { ok: true, jogos: 0, sinais: 0, novas: 0, avisos: 0, fechamento: 0, liquidadas: 0 };
   const C: Record<string, string> = {};
-  for (const x of await sb("bot_config?select=key,value&key=in.(CACA_ON,CACA_MAX,CACA_CHAT,UNDER_BOT_TOKEN,UNDER_ALLOWED,ALLOWED_CHATS,ARB_ON,ARB_MIN,WEBHOOK_SECRET,UNDER_UNIDADE)") ?? []) C[x.key] = x.value;
+  for (const x of await sb("bot_config?select=key,value&key=in.(CACA_ON,CACA_MAX,CACA_CHAT,UNDER_BOT_TOKEN,UNDER_ALLOWED,ALLOWED_CHATS,ARB_ON,ARB_MIN,WEBHOOK_SECRET,ARB_VALOR)") ?? []) C[x.key] = x.value;
   if (C.CACA_ON === '0') return { ok: true, desligado: true };
   const maxDia = +(C.CACA_MAX ?? CACA.maxDia) || CACA.maxDia;
   // jogos de agora até 10 h (a partir de 10 min antes): foto mais nova e a de ~12 h antes do jogo
@@ -187,7 +187,7 @@ async function arbitragem(now: number, C: Record<string, string>, E99: any, chat
   if (!r?.lines?.length) return { ok: false, motivo: 'Golazo sem resposta' };
   const A = arbitragens(E99.l, r.lines, { now, C: { ...ARB, min: +(C.ARB_MIN ?? ARB.min) || ARB.min } });
   await setCfg('ARB_LISTA', JSON.stringify({ at: new Date(now).toISOString(), lido99: E99.gen, golazo: r.gen, l: A.slice(0, 30) })).catch(() => null);
-  const un = +(C.UNDER_UNIDADE ?? 100) || 100, at = new Date(now).toISOString(); let novas = 0, avisos = 0;
+  const V = +(C.ARB_VALOR ?? 300) || 300, at = new Date(now).toISOString(); let novas = 0, avisos = 0;
   for (const a of A) {
     const date = etDate(a.tip), base = { date, k: a.k, line: a.line, lado99: a.lado99 };
     const row = (await sb('arb_picks?on_conflict=date,k,line,lado99', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify({
@@ -199,11 +199,11 @@ async function arbitragem(now: number, C: Record<string, string>, E99: any, chat
     }
     novas++;
     if (!C.UNDER_BOT_TOKEN) continue;
-    const d = divisao(un, a.odd99, a.oddG), lado = a.lado99 === 'u' ? 'menos de' : 'mais de', ladoG = a.lado99 === 'u' ? 'mais de' : 'menos de';
-    const texto = `⚖️ <b>ARBITRAGEM · 99play × Golazo</b>\n\n<blockquote><b>${esc(a.name)}</b> (${a.team}) · ${NOME[a.mk] ?? a.mk} · linha <b>${n1(a.line)}</b>\n🕘 ${a.team} × ${a.opp} · ${hBR(a.tip)}\n\n1️⃣ <b>99play</b>: ${lado} ${n1(a.line)} <code>@${n2(a.odd99)}</code> → aposte <b>R$ ${n2(d.s99)}</b>\n2️⃣ <b>Golazo</b>: ${ladoG} ${n1(a.line)} <code>@${n2(a.oddG)}</code> → aposte <b>R$ ${n2(d.sg)}</b> <i>(+1% de comissão; R$ ${Math.round(a.liq)} disponíveis nessa odd)</i>\n\n💰 Retorno garantido <b>R$ ${n2(d.ret)}</b> · custo R$ ${n2(d.custo)} · lucro <b>R$ ${n2(d.lucro)} (${n1(a.margem * 100)}%)</b></blockquote>\n<i>99play lida às ${hBR(a.lido)}: confira as duas odds antes. Faça primeiro a 99play (é a que mais muda ou limita) e logo depois a Golazo. Jogador que não joga anula nas duas.</i>`;
+    const d = divisaoTotal(V, a.odd99, a.oddG), lado = a.lado99 === 'u' ? 'menos de' : 'mais de', ladoG = a.lado99 === 'u' ? 'mais de' : 'menos de';
+    const texto = `⚖️ <b>ARBITRAGEM · 99play × Golazo</b>\n\n<blockquote><b>${esc(a.name)}</b> (${a.team}) · ${NOME[a.mk] ?? a.mk} · linha <b>${n1(a.line)}</b>\n🕘 ${a.team} × ${a.opp} · ${hBR(a.tip)}\n\n1️⃣ <b>99play</b>: ${lado} ${n1(a.line)} <code>@${n2(a.odd99)}</code> → aposte <b>R$ ${n2(d.s99)}</b>\n2️⃣ <b>Golazo</b>: ${ladoG} ${n1(a.line)} <code>@${n2(a.oddG)}</code> → aposte <b>R$ ${n2(d.sg)}</b> <i>(+ R$ ${n2(d.com)} de comissão; R$ ${Math.round(a.liq)} disponíveis nessa odd)</i>\n\n🧮 Com <b>R$ ${n2(d.total)}</b>: volta <b>R$ ${n2(d.ret)}</b> em qualquer resultado · lucro <b>R$ ${n2(d.lucro)} (${n1(a.margem * 100)}%)</b>${d.sg > a.liq ? '\n⚠️ <i>a Golazo não tem dinheiro para tudo isso nessa odd</i>' : ''}</blockquote>\n<i>99play lida às ${hBR(a.lido)}: confira as duas odds antes. Faça primeiro a 99play (é a que mais muda ou limita) e logo depois a Golazo. Jogador que não joga anula nas duas.</i>`;
     for (const chat of chats) {
       const t = await fetch(`https://api.telegram.org/bot${C.UNDER_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: chat, parse_mode: 'HTML', disable_notification: quiet, text: texto,
-        reply_markup: { inline_keyboard: [[{ text: '✅ Fiz as duas', callback_data: `ab:${row.id}` }, { text: '⚖️ Arbitragens agora', callback_data: '/arb' }]] } }) }).catch(() => null);
+        reply_markup: { inline_keyboard: [[{ text: '✅ Fiz as duas', callback_data: `ab:${row.id}` }, { text: '🧮 Calculadora', callback_data: '/arb' }]] } }) }).catch(() => null);
       if (t?.ok) avisos++;
     }
   }

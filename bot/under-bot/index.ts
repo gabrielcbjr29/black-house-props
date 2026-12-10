@@ -10,6 +10,7 @@
 //   UNDER_BOT_TOKEN       token do @BotFather
 //   UNDER_WEBHOOK_SECRET  protege o webhook (cabeçalho do Telegram) e a instalação (?setup=1 com x-bh-key)
 //   UNDER_ALLOWED         IDs liberados, separados por vírgula (opcional; padrão = o 1º de ALLOWED_CHATS, o dono)
+import { divisaoTotal } from '../../public/arb.js';
 import { autorizado, safeEq, oidcOk, bearer } from '../_shared/auth.ts';
 // @ts-ignore módulo JS compartilhado com o pipeline
 import { parseEntry, marketOf, sideLine, oddsOf, nrm } from '../../public/gabarito.js';
@@ -385,9 +386,11 @@ async function apostar(chat: number, key: string): Promise<Out> {
 }
 async function ajustarOdd(chat: number, text: string): Promise<Out | null> {
   const m = text.trim().toLowerCase().match(/^(\d+(?:[.,]\d+)?)(?:\s+(.+))?$/); if (!m) return null;
-  const odd = parseFloat(m[1].replace(',', '.')); if (!(odd >= 1.01 && odd <= 20)) return null;
+  const odd = parseFloat(m[1].replace(',', '.'));
   const pend = JSON.parse((await sb(`bot_config?key=eq.UNDER_PEND_${chat}&select=value`).catch(() => null))?.[0]?.value ?? 'null');
   if (!pend || Date.now() - pend.at > 6 * 36e5) return null;
+  if (pend.tbl === 'arbv') { await sb(`bot_config?key=eq.UNDER_PEND_${chat}`, { method: 'DELETE' }).catch(() => null); return arb(chat, [m[1]]); }
+  if (!(odd >= 1.01 && odd <= 20)) return null;
   if (pend.tbl === 'cacaln' || (pend.tbl === 'caca' && /^\d/.test(m[2] ?? ''))) {
     // "7,5 1,70 bet365" = linha, odd e casa; "7,5" sozinho = só a linha (devolve a odd mínima)
     const nums = (text.match(/\d+(?:[.,]\d+)?/g) ?? []).map(x => parseFloat(x.replace(',', '.')));
@@ -407,25 +410,38 @@ async function ajustarOdd(chat: number, text: string): Promise<Out | null> {
   return { text: `✏️ Odd ajustada: <b>${esc(row.name)}</b> · menos de ${n1(+row.open_line)} ${NOME[row.mk] ?? row.mk} <code>@${n2(odd)}</code> na <b>${esc(casa)}</b> · ${n1(row.ctx.bet.u)}u = ${brl(row.ctx.bet.u * un)}`, kb: { inline_keyboard: [[BTN('↩️ Desfazer', `ud:${row.id}`), BTN('💼 Banca', '/banca')]] } };
 }
 // ---------- ⚖️ arbitragem 99play × Golazo (10/12): avisos vêm da função `caca`; aqui o /arb e o "Fiz as duas" ----------
-async function arb(): Promise<Out> {
+// 🧮 calculadora (10/12, pedido do dono): valor TOTAL a usar, padrão R$ 300 (bot_config ARB_VALOR)
+async function arbValor(): Promise<number> { const v = (await sb('bot_config?key=eq.ARB_VALOR&select=value').catch(() => null))?.[0]?.value; return +v > 0 ? +v : 300; }
+const calcTxt = (d: any) => `R$ ${n2(d.s99)} na 99play + R$ ${n2(d.sg)} na Golazo (+ R$ ${n2(d.com)} de comissão) → volta <b>R$ ${n2(d.ret)}</b> · lucro <b>R$ ${n2(d.lucro)}</b>`;
+async function arb(chat: number, args: string[] = []): Promise<Out> {
+  // /arb 500 = muda o valor · /arb 300 1,80 2,57 = conta livre com as odds que você achou (99play, Golazo)
+  const nums = args.map(x => parseFloat(String(x).replace('r$', '').replace(',', '.'))).filter(Number.isFinite);
+  if (nums.length >= 3) return arbConta(nums[0], nums[1], nums[2]);
+  if (nums.length === 1 && nums[0] >= 10 && nums[0] <= 100000) await setCfg('ARB_VALOR', String(Math.round(nums[0] * 100) / 100));
   let L: any = null; try { L = JSON.parse((await sb('bot_config?key=eq.ARB_LISTA&select=value'))?.[0]?.value ?? 'null'); } catch { L = null; }
-  const un = await unidade(), desde = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  const V = await arbValor(), un = await unidade(), desde = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
   const H: any[] = await sb(`arb_picks?date=gte.${desde}&select=id,date,name,mk,line,lado99,odd99,odd_g,margem,margem_max,bet&order=alerted_at.desc&limit=200`).catch(() => []) ?? [];
   const feitas = H.filter(x => x.bet), lucro = feitas.reduce((t, x) => t + (+x.bet.lucro || 0), 0);
   let t = `<b>⚖️ ARBITRAGEM · 99play × Golazo</b>\n<i>mesma linha, lados opostos, lucro garantido já com o 1% da Golazo</i>\n`;
   if (L?.at) t += `<i>checado às ${hora(L.at)} · 99play lida às ${hora(L.lido99)}</i>\n`;
   const A = (L?.l ?? []).filter((a: any) => Date.parse(a.tip) > Date.now());
-  t += A.length ? `\n<b>Agora</b>\n<blockquote>` + A.slice(0, 10).map((a: any) => `⚖️ <b>${esc(a.name)}</b> ${NOME[a.mk] ?? a.mk} ${n1(a.line)} · 99 ${a.lado99 === 'u' ? 'menos' : 'mais'} @${n2(a.odd99)} + Golazo ${a.lado99 === 'u' ? 'mais' : 'menos'} @${n2(a.oddG)} · <b>+${n1(a.margem * 100)}%</b>`).join('\n') + '</blockquote>'
+  t += A.length ? `\n<b>Agora</b> · 🧮 calculado para <b>R$ ${n2(V)}</b>\n` + A.slice(0, 8).map((a: any) => `<blockquote>⚖️ <b>${esc(a.name)}</b> ${NOME[a.mk] ?? a.mk} ${n1(a.line)} · <b>+${n1(a.margem * 100)}%</b>\n1️⃣ 99play ${a.lado99 === 'u' ? 'menos' : 'mais'} de ${n1(a.line)} @${n2(a.odd99)}\n2️⃣ Golazo ${a.lado99 === 'u' ? 'mais' : 'menos'} de ${n1(a.line)} @${n2(a.oddG)} <i>(R$ ${Math.round(a.liq)} disponíveis)</i>\n🧮 ${calcTxt(divisaoTotal(V, a.odd99, a.oddG))}${divisaoTotal(V, a.odd99, a.oddG).sg > a.liq ? '\n⚠️ <i>a Golazo não tem dinheiro para tudo isso nessa odd</i>' : ''}</blockquote>`).join('')
     : '\nNenhuma arbitragem de 2%+ agora. O aviso chega sozinho quando aparecer.';
   t += `\n<b>Últimos 30 dias</b>: ${H.length} avisadas · ${feitas.length} feitas · lucro <b>${brl(lucro)}</b>${H.length ? ` · margem média ${n1(H.reduce((a, x) => a + +x.margem, 0) / H.length * 100)}%` : ''}`;
-  t += `\n<i>Divisão no aviso para ${brl(un)} na 99play. Confira as duas odds antes; faça a 99play primeiro.</i>`;
-  return { text: t.slice(0, 4090), kb: { inline_keyboard: [[BTN('🔄 Atualizar', '/arb'), BTN('🏠 Menu', '/menu')]] } };
+  t += `\n<i>Confira as duas odds antes; faça a 99play primeiro. Mudar o valor: toque abaixo ou mande <code>/arb 500</code>. Conta livre com as odds que você achou: <code>/arb 300 1,80 2,57</code> (99play, Golazo).</i>`;
+  return { text: t.slice(0, 4090), kb: { inline_keyboard: [[100, 300, 500, 1000].map(v => BTN(`${v === V ? '✅ ' : ''}R$ ${v}`, `/arb ${v}`)), [BTN('🧮 Outro valor', 'arbv'), BTN('🔄 Atualizar', '/arb')], [BTN('🏠 Menu', '/menu')]] } };
+}
+function arbConta(total: number, o99: number, oG: number): Out {
+  if (!(total > 0 && o99 > 1 && oG > 1)) return { text: 'Mande assim: <code>/arb 300 1,80 2,57</code> (valor, odd da 99play, odd da Golazo).', kb: { inline_keyboard: [VOLTA] } };
+  const d = divisaoTotal(total, o99, oG);
+  return { text: `🧮 <b>CALCULADORA · R$ ${n2(total)}</b>\n<blockquote>99play @${n2(o99)} + Golazo @${n2(oG)} (lados opostos, mesma linha)\n1️⃣ 99play: <b>R$ ${n2(d.s99)}</b>\n2️⃣ Golazo: <b>R$ ${n2(d.sg)}</b> (+ R$ ${n2(d.com)} de comissão)\n💰 Volta <b>R$ ${n2(d.ret)}</b> em qualquer resultado · lucro <b>${d.lucro >= 0 ? '' : '−'}R$ ${n2(Math.abs(d.lucro))} (${n1(d.margem * 100)}%)</b></blockquote>${d.lucro < 0 ? '\n❌ <i>Com essas odds não é arbitragem: perde dinheiro.</i>' : ''}`,
+    kb: { inline_keyboard: [[BTN('⚖️ Arbitragens', '/arb'), BTN('🏠 Menu', '/menu')]] } };
 }
 async function arbFeita(id: string): Promise<Out> {
   const r = (await sb(`arb_picks?id=eq.${+id}&select=id,name,mk,line,lado99,odd99,odd_g,bet`))?.[0];
   if (!r) return { text: 'Não achei essa arbitragem.', kb: { inline_keyboard: [VOLTA] } };
-  const un = await unidade(), ret = un * +r.odd99, sg = ret / +r.odd_g, custo = un + sg * 1.01, lucro = Math.round((ret - custo) * 100) / 100;
-  const bet = r.bet ? null : { s99: un, sg: Math.round(sg * 100) / 100, odd99: +r.odd99, odd_g: +r.odd_g, lucro, at: new Date().toISOString() };
+  const d = divisaoTotal(await arbValor(), +r.odd99, +r.odd_g), lucro = d.lucro, un = d.s99;
+  const bet = r.bet ? null : { s99: d.s99, sg: d.sg, total: d.total, odd99: +r.odd99, odd_g: +r.odd_g, lucro, at: new Date().toISOString() };
   await sb(`arb_picks?id=eq.${r.id}`, { method: 'PATCH', body: JSON.stringify({ bet, updated_at: new Date().toISOString() }) });
   return { text: bet ? `✅ Registrei a arbitragem de <b>${esc(r.name)}</b> ${n1(+r.line)}: ${brl(un)} na 99play + ${brl(bet.sg)} na Golazo · lucro garantido <b>${brl(lucro)}</b>.` : `↩️ Registro da arbitragem de <b>${esc(r.name)}</b> desfeito.`,
     kb: { inline_keyboard: [[BTN(bet ? '↩️ Desfazer' : '✅ Fiz as duas', `ab:${r.id}`), BTN('⚖️ Arbitragens', '/arb')]] } };
@@ -810,7 +826,8 @@ async function route(text: string, chat = 0): Promise<Out> {
   if (cmd === '/unidade') { const v = parseFloat((args[0] ?? '').replace(',', '.')); if (!(v > 0)) return { text: `Unidade atual: <b>${brl(await unidade())}</b>. Para mudar: <code>/unidade 150</code>.`, kb: { inline_keyboard: [VOLTA] } }; await setCfg('UNDER_UNIDADE', String(v)); return { text: `✅ Unidade agora é <b>${brl(v)}</b>.`, kb: { inline_keyboard: [[BTN('💼 Banca', '/banca')], VOLTA] } }; }
   if (cmd === '/tentativas') return tentativas();
   if (cmd === '/caca' || cmd === '/caça') return caca();
-  if (cmd === '/arb' || cmd === '/arbitragem') return arb();
+  if (cmd === '/arb' || cmd === '/arbitragem') return arb(chat, args);
+  if (text === 'arbv') { await setCfg('UNDER_PEND_' + chat, JSON.stringify({ tbl: 'arbv', at: Date.now() })); return { text: '🧮 Mande o valor total que você quer usar na arbitragem (ex.: <code>450</code>).', kb: { inline_keyboard: [[BTN('⚖️ Arbitragens', '/arb')]] } }; }
   if (cmd === '/amanha' || cmd === '/amanhã') return amanha();
   if (cmd === '/seq') return seq(args);
   if (cmd === '/gabarito') { const d = args[0]?.match(/^(\d{1,2})\/(\d{1,2})$/); const g = await gabaritoTxt(d ? `${new Date().getFullYear()}-${d[2].padStart(2, '0')}-${d[1].padStart(2, '0')}` : undefined); return { text: g.text, kb: { inline_keyboard: [[BTN('📊 Placar', '/placar'), BTN('📋 Hoje', '/hoje')], [BTN('🏠 Menu', '/menu')]] } }; }

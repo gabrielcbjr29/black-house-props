@@ -18,6 +18,12 @@ export function divisao(s99, odd99, oddG, com = ARB.com) {
   const ret = s99 * odd99, sg = ret / oddG, custo = s99 + sg * (1 + com);
   return { s99, sg: Math.round(sg * 100) / 100, ret: Math.round(ret * 100) / 100, custo: Math.round(custo * 100) / 100, lucro: Math.round((ret - custo) * 100) / 100 };
 }
+/* 10/12 (pedido do dono: calculadora com o valor total, padrão R$ 300): divide o TOTAL entre as duas casas para o
+   mesmo retorno; a comissão de 1% da Golazo sai desse total */
+export function divisaoTotal(total, odd99, oddG, com = ARB.com) {
+  const s99 = total / (1 + (1 + com) * odd99 / oddG), sg = s99 * odd99 / oddG, ret = s99 * odd99, r2 = x => Math.round(x * 100) / 100;
+  return { total: r2(total), s99: r2(s99), sg: r2(sg), com: r2(sg * com), ret: r2(ret), lucro: r2(ret - total), margem: ret / total - 1 };
+}
 /* l99 = ev99.json (.l: [pid, nome, time, adv, jogo, tipUtc, mk, L, oO, oU, lido, st]); g = linhas da Golazo ({name, mk, line, o, u, lo, lu, teams, start}) */
 export function arbitragens(l99, g, { now = Date.now(), C = ARB } = {}) {
   const G = new Map(); for (const x of g ?? []) { const k = nk(x.name) + '|' + x.mk + '|' + x.line; G.set(k, x); }
