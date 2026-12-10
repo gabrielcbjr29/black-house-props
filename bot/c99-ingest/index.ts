@@ -54,7 +54,7 @@ Deno.serve(guarda('c99-ingest', async (req: Request) => {
         // 06/12: ?casa=99 (script bilhete99): posts da 99play, mesmo sem o id do evento (o feed da ClearEdge não traz;
         // o script acha o jogo pelos times na própria 99play). Sem casa: como antes (precisa do id do evento).
         const casa = url.searchParams.get('casa');
-        const rows: any[] = await sb(`channel_posts?date=in.(${d},${y})&share_code=is.null&status=eq.postada&legs=not.is.null&or=(band.is.null,band.neq.gab)${casa ? `&casa=eq.${encodeURIComponent(casa)}` : ''}&select=id,canal_id,date,kind,band,odd,stake,casa,legs,created_at&order=id.desc&limit=60`) ?? [];
+        const rows: any[] = await sb(`channel_posts?date=in.(${d},${y})&share_code=is.null&status=eq.postada&legs=not.is.null&or=(band.is.null,band.not.in.(gab,man,manb,super))${casa ? `&casa=eq.${encodeURIComponent(casa)}` : ''}&select=id,canal_id,date,kind,band,odd,stake,casa,legs,created_at&order=id.desc&limit=60`) ?? [];
         return json(rows.filter(p => (p.legs ?? []).length && (p.legs ?? []).every((l: any) => (l.ev || casa === '99') && l.mk && l.side && l.line != null)
           && (casa !== '99' || (p.legs ?? []).every((l: any) => !l.tip || Date.parse(l.tip) > Date.now()))).map(p => ({
           id: p.id, canal_id: p.canal_id, canal: ks.find(k => k.id === p.canal_id)?.title ?? String(p.canal_id), date: p.date, kind: p.kind, odd: +p.odd, stake: +p.stake || 1, casa: p.casa,

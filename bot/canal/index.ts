@@ -797,7 +797,7 @@ Deno.serve(guarda('canal', async (req: Request) => {
     if (ok('casa')) return json(await setCasa(u.searchParams.get('id') ?? '', u.searchParams.get('c') ?? '99'));
     if (ok('abertos')) { // posts recentes do canal ainda sem bilhete pronto, para o bot perguntar de qual é o link
       const d = etDate(), y = new Date(Date.parse(d + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10), cid = u.searchParams.get('canal');
-      return json(await sb(`channel_posts?date=in.(${d},${y})&share_code=is.null&status=eq.postada${cid ? `&canal_id=eq.${encodeURIComponent(cid)}` : ''}&select=id,kind,band,odd,legs,casa&order=id.desc&limit=8`) ?? []);
+      return json(await sb(`channel_posts?date=in.(${d},${y})&share_code=is.null&status=eq.postada&or=(band.is.null,band.not.in.(man,manb,super))${cid ? `&canal_id=eq.${encodeURIComponent(cid)}` : ''}&select=id,kind,band,odd,legs,casa&order=id.desc&limit=8`) ?? []);
     }
     if (ok('preview')) {
       const P = await getJ('canal.json'), k = await canalById(u.searchParams.get('canal')), own = await owner(k);

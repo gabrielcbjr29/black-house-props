@@ -47,18 +47,24 @@ async function TG(method: string, body: unknown) {
   return fetch(`https://api.telegram.org/bot${await cfgV('TIP_BOT_TOKEN')}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     .then(r => r.json()).catch(e => ({ ok: false, description: String(e) }));
 }
-const allowed = async () => (await cfgV('TIP_ALLOWED', (await cfgV('ALLOWED_CHATS')).split(',')[0] ?? '')).split(',').map(s => s.trim()).filter(Boolean);
+const admin = async () => (await cfgV('ALLOWED_CHATS')).split(',')[0]?.trim() ?? '';
+const allowed = async () => (await cfgV('TIP_ALLOWED', await admin())).split(',').map(s => s.trim()).filter(Boolean);
+// planilha ligada/desligada por pessoa (10/12, pedido do dono: os amigos escolhem); padrão = ligada
+const planOn = async (chat: number | string) => (await cfgV(`TIP_PLAN_${chat}`, '1')) !== '0';
 
 // ---------- canais do tipster ----------
+// 10/12: cada pessoa só vê os próprios canais/grupos (canais.owner = chat). Os grupos criados no bot (cfg.soBets) só
+// servem para as bets (print + link): on = false, a função canal nunca posta nem monta rodada neles.
 type Canal = { id: number; title: string; owner: number; cfg: any };
-const canais = async (): Promise<Canal[]> => ((await sb('canais?ativo=eq.true&select=id,title,owner,cfg&order=id')) ?? []).filter((k: any) => k.cfg?.entrega === 'bot');
-const canal = async (id: string | number) => (await canais()).find(k => String(k.id) === String(id));
+const canais = async (chat: number | string): Promise<Canal[]> => ((await sb(`canais?ativo=eq.true&owner=eq.${+chat}&select=id,title,owner,cfg&order=id`)) ?? []).filter((k: any) => k.cfg?.entrega === 'bot');
+const canal = async (id: string | number, chat: number | string) => (await canais(chat)).find(k => String(k.id) === String(id));
+const soBets = (k?: Canal) => !!k?.cfg?.soBets;
 const icon = (k: Canal) => k.cfg?.esporte === 'futebol' ? '⚽' : '🏀';
 const B = (text: string, data: string) => ({ text, callback_data: data });
 const isMan = (p: any) => ['man', 'manb', 'super'].includes(p?.band);
 
-async function menu() {
-  const ks = await canais(), d = etDate();
+async function menu(chat: number) {
+  const ks = await canais(chat), d = etDate(), plan = await planOn(chat), adm = String(chat) === await admin();
   const hoje: any[] = ks.length ? await sb(`channel_posts?date=eq.${d}&canal_id=in.(${ks.map(k => k.id).join(',')})&select=canal_id,status,share_code,band,profit`) ?? [] : [];
   const linha = (k: Canal) => { const all = hoje.filter(p => p.canal_id === k.id), xs = all.filter(p => !isMan(p)), mb = all.filter(isMan);
     const bets = mb.length ? `📸 ${mb.length} bet${mb.length > 1 ? 's' : ''} (${uu(mb.filter(p => p.band !== 'super').reduce((s, p) => s + (+p.profit || 0), 0))})` : '';
@@ -66,29 +72,34 @@ async function menu() {
     const bil = xs.filter(p => p.share_code).length; // rodada: só a contagem (o placar é só das bets que o dono manda)
     return `${bets || '📸 nenhuma bet'} · rodada ${xs.length} (${bil} com bilhete)`; };
   return {
-    text: `🗂️ <b>Seus canais</b> · ${dm(d)}\n<blockquote>${ks.map(k => `${icon(k)} <b>${esc(k.title)}</b>: ${linha(k)}`).join('\n') || 'Nenhum canal ligado.'}</blockquote>\n📸 <b>Bet nova:</b> mande aqui o print + o link com o share code; eu pergunto o canal, ponho o ref do canal e devolvo no padrão do grupo.\nEm cada canal: 📦 Rodada de hoje, resultados e os padrões.`,
-    kb: { inline_keyboard: [...ks.map(k => [B(`${icon(k)} ${k.title}`, `/cn ${k.id}`)]), [{ text: '📊 Painel', web_app: { url: PAINEL } }, B('⏳ Pendentes', '/pd'), B('📄 Planilha', '/csv')], [B('🎟️ Bilhete na 99play', '/bi'), B('📊 Placar geral', '/rs 0')]] },
+    text: `🗂️ <b>Seus grupos</b> · ${dm(d)}\n<blockquote>${ks.map(k => `${icon(k)} <b>${esc(k.title)}</b>: ${linha(k)}`).join('\n') || 'Nenhum grupo ainda. Toque em ➕ Novo grupo.'}</blockquote>\n📸 <b>Bet nova:</b> mande aqui o print + o link com o share code; eu pergunto o grupo, ponho o ref dele e devolvo no padrão do grupo.\n📝 <b>Esqueceu uma?</b> Mande só o print e toque em <b>Só planilhar</b>.\n📄 Planilha: <b>${plan ? 'ligada' : 'desligada'}</b>${plan ? '' : ' (as bets saem no padrão, mas não entram na planilha)'}`,
+    kb: { inline_keyboard: [...ks.map(k => [B(`${icon(k)} ${k.title}`, `/cn ${k.id}`)]), [B('➕ Novo grupo', '/ng')],
+      ...(plan ? [[{ text: '📊 Painel', web_app: { url: PAINEL } }, B('⏳ Pendentes', '/pd'), B('📄 Planilha', '/csv')]] : []),
+      [B(plan ? '📄 Planilha: ✅ ligada' : '📄 Planilha: ⛔ desligada', '/pl'), B('📊 Placar geral', '/rs 0')],
+      ...(ks.some(k => !soBets(k)) ? [[B('🎟️ Bilhete na 99play', '/bi')]] : []), ...(adm ? [[B('👥 Acessos', '/acessos')]] : [])] },
   };
 }
 function cfgResumo(k: Canal) {
   const c = k.cfg ?? {};
+  if (c.soBets) return `${c.esporte === 'futebol' ? 'Futebol' : 'NBA'} · grupo só das suas bets (print + link)\nRef BR365: ${esc(c.ref365 ?? '—')} · Ref 99play: ${esc(c.ref99 ?? '—')}`;
   if (c.esporte === 'futebol') return `Futebol · gols mais/menos (jogo e 1º tempo) e ambas marcam, pela sequência dos dois times + ataque × defesa (sem EV)\nAté <b>${c.max ?? 10}</b> simples/dia (odd ${n2(c.oddMin ?? 1.4)}–${n2(c.oddMax ?? 2.3)}), 1 por jogo · 9 ligas + copas da UEFA\nCasa: 99play · legenda: ${c.tpl?.text ? 'padrão do canal' : 'padrão do bot'}`;
   const bingos = (c.bingos ?? [[5, 10], [10, 20], [20, 30], [30, 50], [50, 100]]).map((b: number[]) => `${b[0]}–${b[1]}`).join(', ');
   return `NBA · modo volume (sequência + matchup, sem EV)\nAté <b>${c.max ?? 10}</b> simples/dia (odd ${n2(c.oddMin ?? 1.4)}–${n2(c.oddMax ?? 2.3)}) + bingos ${bingos}\nCasa: 99play · legenda: ${c.tpl?.text ? 'padrão do canal' : 'padrão do bot'}`;
 }
-async function canalTela(id: string) {
-  const k = await canal(id); if (!k) return { text: 'Canal não encontrado.', kb: { inline_keyboard: [[B('⬅️ Canais', '/menu')]] } };
+async function canalTela(id: string, chat: number) {
+  const k = await canal(id, chat); if (!k) return { text: 'Canal não encontrado.', kb: { inline_keyboard: [[B('⬅️ Canais', '/menu')]] } };
   const d = etDate(), xs: any[] = await sb(`channel_posts?canal_id=eq.${k.id}&date=eq.${d}&select=id,kind,status,odd,band,legs,share_code,casa&order=id`) ?? [];
   const st = (p: any) => ({ green: '✅', red: '❌', void: '↩️' } as any)[p.status] ?? (isMan(p) ? '⏳' : p.share_code ? '🎟️' : '⏳');
   const lista = xs.map(p => `${st(p)} ${isMan(p) ? `📸 Bet #${p.id} · ${CASA_NOME[p.casa] ?? p.casa} · ${TIPOS[p.band].nome}${p.odd ? ` @${n2(+p.odd)}` : ''}` : p.kind === 'multipla' ? `🎰 Bingo @${n2(+p.odd)} (${(p.legs ?? []).length} pernas)` : `${esc(p.legs?.[0]?.name)} ${mkTxt(p.legs?.[0])} @${n2(+p.odd)}`}`).join('\n');
   return {
     text: `${icon(k)} <b>${esc(k.title)}</b>\n${cfgResumo(k)}\n\n<b>Hoje (${dm(d)})</b>${xs.length ? `\n<blockquote expandable>${lista}</blockquote>\n<i>⏳ link do jogo · 🎟️ bilhete pronto · ✅/❌ resultado</i>` : ': nada entregue ainda.'}`,
-    kb: { inline_keyboard: [[B('📦 Rodada de hoje', `/rd ${k.id}`)], [B('🔁 Reenviar tudo de hoje', `/rd ${k.id} tudo`), B('📊 Resultados', `/rs ${k.id}`)], [B(`🎚️ Odd mínima ${n2(+(k.cfg?.oddMin ?? 1.4))}`, `/om ${k.id}`), B('📝 Padrão da legenda', `/tp ${k.id}`)], [B('⬅️ Canais', '/menu')]] },
+    kb: { inline_keyboard: soBets(k) ? [[B('📊 Resultados', `/rs ${k.id}`), B('📝 Padrões e refs', `/tp ${k.id}`)], [B('⬅️ Grupos', '/menu')]]
+      : [[B('📦 Rodada de hoje', `/rd ${k.id}`)], [B('🔁 Reenviar tudo de hoje', `/rd ${k.id} tudo`), B('📊 Resultados', `/rs ${k.id}`)], [B(`🎚️ Odd mínima ${n2(+(k.cfg?.oddMin ?? 1.4))}`, `/om ${k.id}`), B('📝 Padrão da legenda', `/tp ${k.id}`)], [B('⬅️ Canais', '/menu')]] },
   };
 }
 // ---------- resultados ----------
-async function resultados(id: string) {
-  const ks = await canais(), alvo = id === '0' ? ks : ks.filter(k => String(k.id) === id);
+async function resultados(id: string, chat: number) {
+  const ks = await canais(chat), alvo = id === '0' ? ks : ks.filter(k => String(k.id) === id);
   if (!alvo.length) return { text: 'Canal não encontrado.', kb: { inline_keyboard: [[B('⬅️ Canais', '/menu')]] } };
   const from = etDate(-29);
   const rows: any[] = await sb(`channel_posts?canal_id=in.(${alvo.map(k => k.id).join(',')})&band=in.${BAND_SET}&date=gte.${from}&status=in.(green,red,void)&select=canal_id,date,kind,band,status,profit,stake&order=date`) ?? [];
@@ -105,32 +116,44 @@ async function resultados(id: string) {
   return { text: `📊 <b>Resultados</b> (simples 1u · bingo acima de @5 = 0,1u · super odd = bônus, fora do total)\n${txt}`, kb: { inline_keyboard: [[{ text: '📊 Painel', web_app: { url: PAINEL } }, B('📄 Planilha', '/csv')], [B('⬅️ ' + (id === '0' ? 'Canais' : 'Canal'), id === '0' ? '/menu' : `/cn ${id}`)]] } };
 }
 // ---------- padrão da legenda (o dono manda um post no padrão do canal) ----------
-async function tplTela(id: string, op?: string, chat?: number) {
-  const k = await canal(id); if (!k) return { text: 'Canal não encontrado.' };
+// 10/12, pedido do dono: dois padrões por casa, individual (cfg.tplBet[casa]) e bingo (cfg.tplBetB[casa]); ficam salvos até trocar.
+// tok = '365' | '99' (individual) ou '365b' | '99b' (bingo)
+const tokCasa = (tok: string) => String(tok ?? '').replace(/b$/, ''), tokBingo = (tok: string) => /b$/.test(String(tok ?? ''));
+const tplKey = (tok: string) => tokBingo(tok) ? 'tplBetB' : 'tplBet';
+const tokNome = (tok: string) => `${tokBingo(tok) ? '🎰 bingo' : '🎯 individual'} na ${CASA_NOME[tokCasa(tok)]}`;
+async function tplTela(id: string, op: string | undefined, chat: number) {
+  const k = await canal(id, chat); if (!k) return { text: 'Canal não encontrado.' };
+  if (soBets(k)) {
+    const tb = k.cfg?.tplBet ?? {}, tbb = k.cfg?.tplBetB ?? {}, ok = (x: any) => x?.text ? '✅ salvo' : '—';
+    return { text: `📝 <b>Padrões de ${esc(k.title)}</b>\n<blockquote>${['365', '99'].map(c => `<b>${CASA_NOME[c]}</b> · 🎯 individual ${ok(tb[c])} · 🎰 bingo ${ok(tbb[c])} · ref ${esc(k.cfg?.[c === '365' ? 'ref365' : 'ref99'] ?? '—')}`).join('\n')}</blockquote>\n<i>Bet com odd acima de 5 (ou marcada 🎰) usa o padrão de bingo; as outras, o individual.</i>`,
+      kb: { inline_keyboard: [[B('🎯 Individual BR365', `/tb ${k.id} 365`), B('🎰 Bingo BR365', `/tb ${k.id} 365b`)], [B('🎯 Individual 99play', `/tb ${k.id} 99`), B('🎰 Bingo 99play', `/tb ${k.id} 99b`)],
+        [B('🔑 Ref BR365', `/rf ${k.id} 365`), B('🔑 Ref 99play', `/rf ${k.id} 99`)], [B('⬅️ Grupo', `/cn ${k.id}`)]] } };
+  }
   if (op === 'reset') { await sb(`canais?id=eq.${k.id}`, { method: 'PATCH', body: JSON.stringify({ cfg: { ...k.cfg, tpl: null } }) }); return { text: `↩️ ${esc(k.title)} voltou para a legenda padrão do bot.`, kb: { inline_keyboard: [[B('⬅️ Canal', `/cn ${k.id}`)]] } }; }
   if (op === 'novo') { await putCfg(`TIP_PEND_${chat}`, `tpl ${k.id}`);
     return { text: `📝 Mande agora <b>um post no padrão de ${esc(k.title)}</b> (foto com legenda ou só o texto; pode encaminhar do canal). Mantenha os emojis, a citação da sequência e o link.\nEu troco em cada entrada: a sequência (ou <code>{SEQUENCIA}</code>), <code>{ODD}</code>, <code>{JOGADOR}</code>, <code>{UNIDADE}</code> e todo link vira o link do jogo/bilhete.`, kb: { inline_keyboard: [[B('✖️ Cancelar', `/tp ${k.id}`)]] } }; }
-  const t = k.cfg?.tpl, tb = k.cfg?.tplBet ?? {};
-  const bet = (c: string) => `${CASA_NOME[c]}: ${tb[c]?.text ? 'salvo' : '— (o bot pede na 1ª bet)'} · ref ${esc(k.cfg?.[c === '365' ? 'ref365' : 'ref99'] ?? '—')}`;
+  const t = k.cfg?.tpl, tb = k.cfg?.tplBet ?? {}, tbb = k.cfg?.tplBetB ?? {};
+  const bet = (c: string) => `${CASA_NOME[c]}: 🎯 individual ${tb[c]?.text ? '✅ salvo' : '—'} · 🎰 bingo ${tbb[c]?.text ? '✅ salvo' : '—'} · ref ${esc(k.cfg?.[c === '365' ? 'ref365' : 'ref99'] ?? '—')}`;
   return { text: `📝 <b>Padrões de ${esc(k.title)}</b>\n\n<b>Rodada do bot</b>: ${t?.text ? 'padrão do canal' : 'padrão do bot (🏀 NBA 🏀 / 💰 1 unidade / sequência / link)'}${t?.text ? `\n<blockquote expandable>${esc(t.text)}</blockquote>` : ''}\n\n<b>📸 Suas bets (print + share code)</b>\n<blockquote>${bet('365')}\n${bet('99')}</blockquote>`,
     kb: { inline_keyboard: [[B('📝 Novo padrão da rodada', `/tp ${k.id} novo`)], ...(t?.text ? [[B('↩️ Rodada no padrão do bot', `/tp ${k.id} reset`)]] : []),
-      [B('📸 Padrão bet BR365', `/tb ${k.id} 365`), B('📸 Padrão bet 99play', `/tb ${k.id} 99`)], [B('🔑 Ref BR365', `/rf ${k.id} 365`), B('🔑 Ref 99play', `/rf ${k.id} 99`)], [B('⬅️ Canal', `/cn ${k.id}`)]] } };
+      [B('🎯 Individual BR365', `/tb ${k.id} 365`), B('🎰 Bingo BR365', `/tb ${k.id} 365b`)], [B('🎯 Individual 99play', `/tb ${k.id} 99`), B('🎰 Bingo 99play', `/tb ${k.id} 99b`)],
+      [B('🔑 Ref BR365', `/rf ${k.id} 365`), B('🔑 Ref 99play', `/rf ${k.id} 99`)], [B('⬅️ Canal', `/cn ${k.id}`)]] } };
 }
-async function tplBetTela(id: string, casa: string, op: string | undefined, chat: number) {
-  const k = await canal(id); if (!k || !CASA_NOME[casa]) return { text: 'Canal não encontrado.' };
-  const t = k.cfg?.tplBet?.[casa], back = [B('⬅️ Padrões', `/tp ${k.id}`)];
-  if (op === 'novo') { await putCfg(`TIP_PEND_${chat}`, `tplb ${k.id} ${casa}`); return { text: `📸 Cole (ou encaminhe) agora a mensagem no padrão das bets de <b>${esc(k.title)}</b> na <b>${CASA_NOME[casa]}</b>. Todo link dela vira o link trackeado da bet.`, kb: { inline_keyboard: [[B('✖️ Cancelar', `/tb ${k.id} ${casa}`)]] } }; }
-  if (op === 'reset') { const tb = { ...(k.cfg?.tplBet ?? {}) }; delete tb[casa]; await sb(`canais?id=eq.${k.id}`, { method: 'PATCH', body: JSON.stringify({ cfg: { ...k.cfg, tplBet: tb } }) }); return { text: `↩️ Padrão das bets na ${CASA_NOME[casa]} apagado. Na próxima bet eu peço de novo.`, kb: { inline_keyboard: [back] } }; }
-  return { text: `📸 <b>Bets de ${esc(k.title)} na ${CASA_NOME[casa]}</b>: ${t?.text ? `\n<blockquote expandable>${esc(t.text)}</blockquote>` : 'sem padrão ainda.'}`,
-    kb: { inline_keyboard: [[B('📝 Enviar novo padrão', `/tb ${k.id} ${casa} novo`)], ...(t?.text ? [[B('🗑️ Apagar padrão', `/tb ${k.id} ${casa} reset`)]] : []), back] } };
+async function tplBetTela(id: string, tok: string, op: string | undefined, chat: number) {
+  const k = await canal(id, chat), casa = tokCasa(tok), key = tplKey(tok); if (!k || !CASA_NOME[casa]) return { text: 'Canal não encontrado.' };
+  const t = k.cfg?.[key]?.[casa], back = [B('⬅️ Padrões', `/tp ${k.id}`)];
+  if (op === 'novo') { await putCfg(`TIP_PEND_${chat}`, `tplb ${k.id} ${tok}`); return { text: `📸 Cole (ou encaminhe) agora a mensagem no padrão <b>${tokNome(tok)}</b> de <b>${esc(k.title)}</b>. Todo link dela vira o link trackeado da bet. Fica salvo até você trocar.`, kb: { inline_keyboard: [[B('✖️ Cancelar', `/tb ${k.id} ${tok}`)]] } }; }
+  if (op === 'reset') { const tb = { ...(k.cfg?.[key] ?? {}) }; delete tb[casa]; await sb(`canais?id=eq.${k.id}`, { method: 'PATCH', body: JSON.stringify({ cfg: { ...k.cfg, [key]: tb } }) }); return { text: `↩️ Padrão ${tokNome(tok)} apagado. Na próxima bet desse tipo eu peço de novo.`, kb: { inline_keyboard: [back] } }; }
+  return { text: `📸 <b>Padrão ${tokNome(tok)}</b> · ${esc(k.title)}: ${t?.text ? `\n<blockquote expandable>${esc(t.text)}</blockquote>` : 'sem padrão ainda.'}`,
+    kb: { inline_keyboard: [[B(t?.text ? '📝 Trocar o padrão' : '📝 Enviar o padrão', `/tb ${k.id} ${tok} novo`)], ...(t?.text ? [[B('🗑️ Apagar padrão', `/tb ${k.id} ${tok} reset`)]] : []), back] } };
 }
 async function refTela(id: string, casa: string, chat: number) {
-  const k = await canal(id); if (!k || !CASA_NOME[casa]) return { text: 'Canal não encontrado.' };
+  const k = await canal(id, chat); if (!k || !CASA_NOME[casa]) return { text: 'Canal não encontrado.' };
   await putCfg(`TIP_PEND_${chat}`, `ref ${k.id} ${casa}`);
   return { text: `🔑 Ref de <b>${esc(k.title)}</b> na <b>${CASA_NOME[casa]}</b>: ${esc(k.cfg?.[casa === '365' ? 'ref365' : 'ref99'] ?? '—')}\nCole o link de afiliado do canal (ou só o ref) para trocar.`, kb: { inline_keyboard: [[B('✖️ Cancelar', `/tp ${k.id}`)]] } };
 }
 async function salvaTpl(chat: number, msg: any, pend: string) {
-  const id = pend.split(' ')[1], k = await canal(id); await putCfg(`TIP_PEND_${chat}`, null);
+  const id = pend.split(' ')[1], k = await canal(id, chat); await putCfg(`TIP_PEND_${chat}`, null);
   if (!k) return { text: 'Canal não encontrado.' };
   const text = msg.caption ?? msg.text ?? '', ents = msg.caption_entities ?? msg.entities ?? [];
   if (!text.trim()) return { text: 'Não veio texto. Toque em 📝 Enviar novo padrão e mande o post de novo.', kb: { inline_keyboard: [[B('⬅️ Canal', `/cn ${k.id}`)]] } };
@@ -140,18 +163,18 @@ async function salvaTpl(chat: number, msg: any, pend: string) {
 // ---------- odd mínima das simples (06/12, pedido do dono: "quero trabalhar com odd mínima de 1.55") ----------
 // Vale para as simples do canal (a pauta da coleta e a rodada já filtram); as pernas dos bingos seguem com o piso delas.
 const OM_OPC = [1.4, 1.5, 1.55, 1.6, 1.65, 1.7, 1.8, 2];
-async function oddTela(id: string, val?: string, chat?: number, todos = false) {
-  const k = await canal(id); if (!k) return { text: 'Canal não encontrado.' };
+async function oddTela(id: string, val: string | undefined, chat: number, todos = false) {
+  const k = await canal(id, chat); if (!k || soBets(k)) return { text: 'Canal não encontrado.' };
   const back = [B('⬅️ Canal', `/cn ${k.id}`)];
   if (val === 'outro') { await putCfg(`TIP_PEND_${chat}`, `om ${k.id}`);
     return { text: `✏️ Mande a odd mínima de <b>${esc(k.title)}</b> (ex.: <code>1,57</code>).`, kb: { inline_keyboard: [[B('✖️ Cancelar', `/om ${k.id}`)]] } }; }
   if (val) {
     const v = Math.round(parseFloat(val.replace(',', '.')) * 100) / 100;
-    const alvo = todos ? await canais() : [k];
+    const alvo = todos ? (await canais(chat)).filter(c => !soBets(c)) : [k];
     const max = Math.min(...alvo.map(c => +(c.cfg?.oddMax ?? 2.3)));
     if (!(v >= 1.1 && v < max)) return { text: `⚠️ Odd mínima inválida: use um valor entre 1,10 e ${n2(max - .01)} (a máxima é ${n2(max)}).`, kb: { inline_keyboard: [[B('🎚️ Escolher de novo', `/om ${k.id}`)], back] } };
     for (const c of alvo) await sb(`canais?id=eq.${c.id}`, { method: 'PATCH', body: JSON.stringify({ cfg: { ...c.cfg, oddMin: v } }) });
-    const outros = (await canais()).filter(c => c.id !== k.id && +(c.cfg?.oddMin ?? 1.4) !== v);
+    const outros = (await canais(chat)).filter(c => !soBets(c) && c.id !== k.id && +(c.cfg?.oddMin ?? 1.4) !== v);
     return { text: `✅ Odd mínima <b>${n2(v)}</b> em ${todos ? 'todos os canais' : `<b>${esc(k.title)}</b>`}. A rodada já filtra; a pauta nova (até 1 h) já sai assim.\n<i>Vale para as simples. As pernas dos bingos seguem com o piso delas.</i>`,
       kb: { inline_keyboard: [...(!todos && outros.length ? [[B(`📌 Usar ${n2(v)} em todos os canais`, `/om ${k.id} ${v} todos`)]] : []), back] } };
   }
@@ -168,7 +191,7 @@ async function bilheteTela() {
 }
 // ---------- rodada (a função canal manda os cards; aqui só dispara e avisa) ----------
 async function pedeRodada(id: string, chat: number, tudo: boolean) {
-  const k = await canal(id); if (!k) return { text: 'Canal não encontrado.' };
+  const k = await canal(id, chat); if (!k || soBets(k)) return { text: 'Canal não encontrado.' };
   const lock = `TIP_RD_${k.id}`, last = +(await cfgV(lock, '0'));
   if (Date.now() - last < 90_000) return { text: `⏳ A rodada de ${esc(k.title)} já está chegando. Espere uns segundos.` };
   await putCfg(lock, String(Date.now()));
@@ -202,15 +225,25 @@ async function betEntrada(chat: number, msg: any) {
   if (sh) s.sh = sh; else if (old?.sh && !old.ph) s.sh = old.sh;
   s.odd = odd ?? (!img || !sh ? old?.odd : null) ?? null;
   await putBet(chat, s);
-  if (!s.sh) return { text: '📸 Print recebido. Agora mande o <b>link com o share code</b> (BR365 ou 99play).', kb: { inline_keyboard: [[B('✖️ Cancelar', '/bt x')]] } };
+  const plan = await planOn(chat);
+  if (!s.sh) return { text: `📸 Print recebido. Agora mande o <b>link com o share code</b> (BR365 ou 99play).${plan ? '\n📝 Bet antiga ou sem link? Toque em <b>Só planilhar</b>: entra na planilha sem post.' : ''}`,
+    kb: { inline_keyboard: [...(plan ? [[B('📝 Só planilhar (sem link)', '/bt sopl')]] : []), [B('✖️ Cancelar', '/bt x')]] } };
   if (!s.ph) return { text: `🔗 Link da ${CASA_NOME[s.sh.casa]} recebido (código <code>${esc(s.sh.code)}</code>). Agora mande o <b>print da bet</b>.`, kb: { inline_keyboard: [[B('➡️ Sem print', '/bt semprint')], [B('✖️ Cancelar', '/bt x')]] } };
-  return escolheCanal(s);
+  return escolheCanal(s, chat);
 }
-async function escolheCanal(s: any) {
-  const ks = await canais();
-  const tipo = s.sup ? '⭐ Super odd (bônus, 1u)' : s.odd ? `${TIPOS[tipoDe(s.odd)].nome} · ${n1(TIPOS[tipoDe(s.odd)].u)}u` : 'tipo pela odd do print (até 5 = simples 1u; acima = bingo 0,1u)';
-  return { text: `🎯 <b>Para qual canal vai essa bet?</b>\n<blockquote>${s.ph ? '📸 print' : '— sem print'} · ${CASA_NOME[s.sh.casa]} · código <code>${esc(s.sh.code)}</code>${s.odd ? ` · @${n2(s.odd)}` : ''}\n${tipo}</blockquote>`,
-    kb: { inline_keyboard: [...ks.map(k => [B(`${icon(k)} ${k.title}`, `/bt ${k.id}`)]), [B(s.sup ? '✅ É super odd' : '⭐ É super odd', '/bt super')], [B('✖️ Cancelar', '/bt x')]] } };
+// banda da bet: super (bônus) > marcada como bingo > pela odd (acima de 5 = bingo) > simples
+const bandaDe = (s: any) => s.sup ? 'super' : s.bg ? 'manb' : s.odd ? tipoDe(s.odd) : 'man';
+const DIAS = ['hoje', 'ontem', 'anteontem'];
+async function escolheCanal(s: any, chat: number) {
+  const ks = await canais(chat), band = bandaDe(s), T = TIPOS[band];
+  const tipo = s.sup ? '⭐ Super odd (bônus, 1u)' : s.bg || s.odd ? `${T.nome} · ${n1(T.u)}u${s.bg && !s.odd ? ' (marcado)' : ''}` : 'tipo pela odd do print (até 5 = simples 1u; acima = bingo 0,1u)';
+  if (!ks.length) return { text: '🗂️ Você ainda não tem grupo. Crie um e mande a bet de novo.', kb: { inline_keyboard: [[B('➕ Novo grupo', '/ng')], [B('✖️ Cancelar', '/bt x')]] } };
+  const cab = s.so ? `📝 <b>Só planilhar</b> (sem post e sem link)\n<blockquote>📸 print · ${CASA_NOME[s.casa ?? '99']} · dia: <b>${DIAS[s.dd ?? 0]}</b> (${dm(etDate(-(s.dd ?? 0)))})${s.odd ? ` · @${n2(s.odd)}` : ''}\n${tipo}</blockquote>\nDe qual grupo é?`
+    : `🎯 <b>Para qual grupo vai essa bet?</b>\n<blockquote>${s.ph ? '📸 print' : '— sem print'} · ${CASA_NOME[s.sh.casa]} · código <code>${esc(s.sh.code)}</code>${s.odd ? ` · @${n2(s.odd)}` : ''}\n${tipo}</blockquote>`;
+  return { text: cab,
+    kb: { inline_keyboard: [...ks.map(k => [B(`${icon(k)} ${k.title}`, `/bt ${k.id}`)]),
+      ...(s.so ? [[B(`📅 Dia: ${DIAS[s.dd ?? 0]}`, '/bt dia'), B(`🏠 ${CASA_NOME[s.casa ?? '99']}`, '/bt casa')]] : []),
+      [B(s.bg ? '✅ É bingo' : '🎰 É bingo', '/bt bingo'), B(s.sup ? '✅ É super odd' : '⭐ É super odd', '/bt super')], [B('✖️ Cancelar', '/bt x')]] } };
 }
 async function capEnvia(method: string, body: any, chave: 'caption' | 'text') {
   const ek = chave === 'caption' ? 'caption_entities' : 'entities';
@@ -223,33 +256,61 @@ async function betCanal(chat: number, arg: string, extra?: string) {
   const s = await betSt(chat);
   if (arg === 'x') { await putBet(chat, null); await putCfg(`TIP_PEND_${chat}`, null); return { text: '✖️ Bet descartada.' }; }
   if (!s) return { text: 'Não achei a bet. Mande o print e o link de novo.' };
-  if (arg === 'super') { s.sup = !s.sup; await putBet(chat, s); return escolheCanal(s); }
-  if (arg === 'semprint') { if (!s.sh) return { text: 'Falta o link com o share code.' }; s.semPrint = true; await putBet(chat, s); return escolheCanal(s); }
-  const k = await canal(arg); if (!k) return { text: 'Canal não encontrado.' };
+  if (arg === 'super') { s.sup = !s.sup; if (s.sup) s.bg = false; await putBet(chat, s); return escolheCanal(s, chat); }
+  if (arg === 'bingo') { s.bg = !s.bg; if (s.bg) s.sup = false; await putBet(chat, s); return escolheCanal(s, chat); }
+  if (arg === 'semprint') { if (!s.sh) return { text: 'Falta o link com o share code.' }; s.semPrint = true; await putBet(chat, s); return escolheCanal(s, chat); }
+  if (arg === 'sopl') { if (!s.ph) return { text: 'Mande o print da bet primeiro.' }; if (!(await planOn(chat))) return { text: '📄 Sua planilha está desligada. Ligue no menu (📄 Planilha) para planilhar bets.' };
+    s.so = true; s.casa ??= '99'; s.dd ??= 0; await putBet(chat, s); return escolheCanal(s, chat); }
+  if (arg === 'dia') { s.dd = ((s.dd ?? 0) + 1) % DIAS.length; await putBet(chat, s); return escolheCanal(s, chat); }
+  if (arg === 'casa') { s.casa = s.casa === '365' ? '99' : '365'; await putBet(chat, s); return escolheCanal(s, chat); }
+  const k = await canal(arg, chat); if (!k) return { text: 'Grupo não encontrado.' };
+  if (s.so) return planilhaSo(chat, k, s);
   if (!s.sh || (!s.ph && !s.semPrint)) return { text: 'Falta o print ou o link. Mande os dois.' };
   if (extra === 'sp') s.semTpl = true;
+  if (extra === 'si') s.usaInd = true;
   return (await postaBet(chat, k, s)) ?? { text: `✅ Bet enviada para <b>${esc(k.title)}</b> (logo abaixo).` };
+}
+// 📝 Só planilhar (10/12, pedido do dono: "as vezes posso esquecer de fazer uma pelo bot e quero enviar ela dps"):
+// só o print, sem link e sem post; entra na planilha no dia escolhido e vai para a leitura (odd e gabarito automático)
+async function planilhaSo(chat: number, k: Canal, s: any) {
+  const band = bandaDe(s), T = TIPOS[band], date = etDate(-(s.dd ?? 0));
+  const [row] = await sb('channel_posts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({
+    canal_id: k.id, date, kind: T.kind, band, odd: s.odd ?? null, stake: T.u, status: 'postada', legs: [], link: null,
+    share_code: null, casa: s.casa ?? '99', owner_chat: chat, pkey: `man-${chat}-${s.src}`, posted_at: new Date().toISOString(),
+    cap: JSON.stringify({ t: '', so: 1, esporte: k.cfg?.esporte === 'futebol' ? 'Futebol' : 'NBA' }),
+    fids: { ph: s.ph, pt: s.pt ?? null, src: s.src, tm: !!(s.sup || s.bg) } }) });
+  await putBet(chat, null); await putCfg(`TIP_PEND_${chat}`, null);
+  await putCfg(`TIP_PRINT_${row.id}`, JSON.stringify({ file: s.ph, chat, at: Date.now() }));
+  const c = await ctrlTela(row, k, `📝 Planilhada em <b>${esc(k.title)}</b> (${dm(date)}).`);
+  const m = await TG('sendMessage', { chat_id: chat, text: c.text, parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: c.kb, reply_parameters: { message_id: s.src, allow_sending_without_reply: true } });
+  if (m.ok) await sb(`channel_posts?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ owner_msg_id: m.result.message_id }) });
+  if (!row.odd) await putCfg(`TIP_PEND_${chat}`, `odd ${row.id}`);
+  return { text: `📝 Bet planilhada em <b>${esc(k.title)}</b> (${dm(date)}). O controle está logo abaixo do print.` };
 }
 async function postaBet(chat: number, k: Canal, s: any, nota = '') {
   const casa = s.sh.casa, cn = CASA_NOME[casa], refK = casa === '365' ? 'ref365' : 'ref99', ref = k.cfg?.[refK];
   if (!ref) { await putBet(chat, s); await putCfg(`TIP_PEND_${chat}`, `ref ${k.id} ${casa}`);
-    return { text: `🔑 <b>${esc(k.title)}</b> ainda não tem o link de afiliado da <b>${cn}</b>.\nCole aqui o link de afiliado do canal na ${cn} (ou só o ref, ex.: <code>vn8z3</code>).`, kb: { inline_keyboard: [[B('✖️ Cancelar', '/bt x')]] } }; }
-  const tpl = k.cfg?.tplBet?.[casa];
-  if (!tpl?.text && !s.semTpl) { await putBet(chat, s); await putCfg(`TIP_PEND_${chat}`, `tplb ${k.id} ${casa}`);
-    return { text: `📝 Falta o <b>padrão da bet de ${esc(k.title)} na ${cn}</b>.\nCole (ou encaminhe) agora uma mensagem no padrão do grupo, com o link. Eu salvo e uso em todas as próximas: todo link do padrão vira o link trackeado.`, kb: { inline_keyboard: [[B('➡️ Mandar só com o link desta vez', `/bt ${k.id} sp`)], [B('✖️ Cancelar', '/bt x')]] } }; }
+    return { text: `🔑 <b>${esc(k.title)}</b> ainda não tem o link de afiliado da <b>${cn}</b>.\nCole aqui o link de afiliado do grupo na ${cn} (ou só o ref, ex.: <code>vn8z3</code>).`, kb: { inline_keyboard: [[B('✖️ Cancelar', '/bt x')]] } }; }
+  // 10/12: bingo usa o padrão de bingo; individual (e super odd), o individual
+  const band = bandaDe(s), T = TIPOS[band], bingo = band === 'manb', tok = casa + (bingo ? 'b' : '');
+  const tplInd = k.cfg?.tplBet?.[casa], tpl = bingo && !s.usaInd ? k.cfg?.tplBetB?.[casa] : tplInd;
+  if (!tpl?.text && !s.semTpl) { await putBet(chat, s); await putCfg(`TIP_PEND_${chat}`, `tplb ${k.id} ${tok}`);
+    return { text: `📝 Falta o <b>padrão ${tokNome(tok)}</b> de ${esc(k.title)}.\nCole (ou encaminhe) agora uma mensagem nesse padrão, com o link. Eu salvo e uso em todas as próximas desse tipo: todo link do padrão vira o link trackeado.`,
+      kb: { inline_keyboard: [...(bingo && tplInd?.text ? [[B('🎯 Usar o padrão individual desta vez', `/bt ${k.id} si`)]] : []), [B('➡️ Mandar só com o link desta vez', `/bt ${k.id} sp`)], [B('✖️ Cancelar', '/bt x')]] } }; }
   const url = trackLink(s.sh, ref, await cfgV('DOM_99', 'https://99play.icu'));
   const cap = tplApply(tpl?.text ? tpl : { text: '' }, { url, linkText: '➡️ ABRA AQUI A BET PRONTA', rawUrls: true, odd: s.odd ? n2(s.odd) : undefined });
-  const band = s.sup ? 'super' : s.odd ? tipoDe(s.odd) : 'man', T = TIPOS[band];
   const sent = s.ph
     ? await capEnvia(s.pt === 'doc' ? 'sendDocument' : 'sendPhoto', { chat_id: chat, [s.pt === 'doc' ? 'document' : 'photo']: s.ph, caption: cap.text, caption_entities: cap.entities }, 'caption')
     : await capEnvia('sendMessage', { chat_id: chat, text: cap.text, entities: cap.entities, link_preview_options: { is_disabled: true } }, 'text');
   if (!sent.ok) return { text: `⚠️ O Telegram não aceitou o post (${esc(sent.description)}). Tente de novo.` };
+  await putBet(chat, null); await putCfg(`TIP_PEND_${chat}`, null);
+  // 10/12: planilha desligada (escolha de cada pessoa): o post sai no padrão, mas nada é gravado
+  if (!(await planOn(chat))) return { text: `${nota ? nota + '\n' : ''}✅ Bet pronta acima (${esc(k.title)}). 📄 Planilha desligada: não planilhei.`, kb: { inline_keyboard: [[B('📄 Ligar a planilha', '/pl')]] } };
   const [row] = await sb('channel_posts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({
     canal_id: k.id, date: etDate(), kind: T.kind, band, odd: s.odd ?? null, stake: T.u, status: 'postada', legs: [], link: url,
-    share_code: (s.sh.rv ? 'R:' : '') + s.sh.code, casa, owner_chat: chat, pkey: `man-${s.src}`, posted_at: new Date().toISOString(),
+    share_code: (s.sh.rv ? 'R:' : '') + s.sh.code, casa, owner_chat: chat, pkey: `man-${chat}-${s.src}`, posted_at: new Date().toISOString(),
     cap: JSON.stringify({ t: cap.text, esporte: k.cfg?.esporte === 'futebol' ? 'Futebol' : 'NBA', ...(s.ph ? {} : { gab: 'sem print' }) }),
-    fids: { ph: s.ph ?? null, pt: s.pt ?? null, out: sent.result?.message_id, src: s.src, ref, tm: !!s.sup } }) });
-  await putBet(chat, null); await putCfg(`TIP_PEND_${chat}`, null);
+    fids: { ph: s.ph ?? null, pt: s.pt ?? null, out: sent.result?.message_id, src: s.src, ref, tm: !!(s.sup || s.bg) } }) });
   // o print sempre vai para a leitura: odd (se faltar) e as pernas da bet para o gabarito automático
   if (s.ph) await putCfg(`TIP_PRINT_${row.id}`, JSON.stringify({ file: s.ph, chat, at: Date.now() }));
   const c = await ctrlTela(row, k, nota);
@@ -272,25 +333,26 @@ function gabTxt(p: any) {
 }
 const stTxt = (p: any) => p.status === 'green' ? `✅ <b>Green</b> ${uu(+p.profit || 0)}` : p.status === 'red' ? `❌ <b>Red</b> ${uu(+p.profit || 0)}` : p.status === 'void' ? '↩️ Anulada (0u)' : '⏳ Pendente';
 async function ctrlTela(p: any, k?: Canal, nota = '') {
-  k ??= await canal(p.canal_id); const T = TIPOS[p.band] ?? TIPOS.man, aberto = p.status === 'postada';
+  k ??= ((await sb(`canais?id=eq.${+p.canal_id}&select=id,title,owner,cfg`)) ?? [])[0]; const T = TIPOS[p.band] ?? TIPOS.man, aberto = p.status === 'postada', so = !!capJ(p).so;
   const odd = p.odd ? `<b>@${n2(+p.odd)}</b>` : p.fids?.ph ? '⏳ lendo a odd no print (alguns minutos)… ou mande a odd aqui (ex.: <code>1,74</code>)' : 'mande a odd aqui (ex.: <code>1,74</code>)';
   const gab = gabTxt(p), auto = (p.legs ?? []).length || (capJ(p).esporte === 'Futebol' && capJ(p).ocr);
   return {
-    text: `${nota ? nota + '\n' : ''}📸 <b>${esc(k?.title ?? 'Canal')}</b> · ${CASA_NOME[p.casa] ?? p.casa} · #${p.id}\n<blockquote>${T.nome} · ${n1(T.u)}u${p.band === 'super' ? ' (bônus)' : ''}\nOdd: ${odd}\n🔗 <a href="${esc(p.link)}">link trackeado</a> (ref ${esc(p.fids?.ref ?? '—')})\n${stTxt(p)}${gab ? '\n' + gab : ''}</blockquote>${aberto ? `\n☝️ Encaminhe ou copie o post acima para o grupo. ${auto ? 'O resultado entra sozinho depois do jogo (ou marque aqui).' : 'Quando sair o resultado, marque aqui.'}` : ''}`,
+    text: `${nota ? nota + '\n' : ''}📸 <b>${esc(k?.title ?? 'Canal')}</b> · ${CASA_NOME[p.casa] ?? p.casa} · #${p.id}\n<blockquote>${T.nome} · ${n1(T.u)}u${p.band === 'super' ? ' (bônus)' : ''}\nOdd: ${odd}\n${so || !p.link ? `📝 só planilha (${dm(p.date)}, sem post)` : `🔗 <a href="${esc(p.link)}">link trackeado</a> (ref ${esc(p.fids?.ref ?? '—')})`}\n${stTxt(p)}${gab ? '\n' + gab : ''}</blockquote>${aberto ? `\n${so ? '' : '☝️ Encaminhe ou copie o post acima para o grupo. '}${auto ? 'O resultado entra sozinho depois do jogo (ou marque aqui).' : 'Quando sair o resultado, marque aqui.'}` : ''}`,
     kb: { inline_keyboard: [
       aberto ? [B('✅ Green', `/bs ${p.id} g`), B('❌ Red', `/bs ${p.id} r`), B('↩️ Anulada', `/bs ${p.id} v`)] : [B('🔓 Reabrir', `/bs ${p.id} p`)],
       [B('✏️ Odd', `/bo ${p.id}`), B(`🔁 ${T.nome}`, `/bk ${p.id}`), B('🗑️', `/bd ${p.id}`)],
       [{ text: '📊 Painel', web_app: { url: PAINEL } }, B('⏳ Pendentes', '/pd')]] },
   };
 }
-const betRow = async (id: string | number) => ((await sb(`channel_posts?id=eq.${+id}&band=in.${BAND_SET}&select=*`)) ?? [])[0];
+// com chat: só a bet de quem pediu (cada pessoa mexe só nas suas)
+const betRow = async (id: string | number, chat?: number) => ((await sb(`channel_posts?id=eq.${+id}&band=in.${BAND_SET}${chat != null ? `&owner_chat=eq.${+chat}` : ''}&select=*`)) ?? [])[0];
 async function redesenhaCtrl(p: any, nota = '') {
   if (!p.owner_chat || !p.owner_msg_id) return;
   const c = await ctrlTela(p, undefined, nota);
   await TG('editMessageText', { chat_id: p.owner_chat, message_id: p.owner_msg_id, text: c.text, parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: c.kb });
 }
-async function setStatus(id: string, op: string) {
-  const p = await betRow(id); if (!p) return null;
+async function setStatus(id: string, op: string, chat?: number) {
+  const p = await betRow(id, chat); if (!p) return null;
   const status = ({ g: 'green', r: 'red', v: 'void', p: 'postada' } as any)[op]; if (!status) return p;
   const profit = status === 'postada' ? null : p.odd || status !== 'green' ? lucro(status, +p.odd, +p.stake) : null;
   if (status === 'green' && !p.odd) return { ...p, _semOdd: true };
@@ -305,17 +367,17 @@ async function setOdd(p: any, odd: number) {
   return q;
 }
 async function betCmd(cmd: string, a: string, b: string, chat: number) {
-  if (cmd === '/pd') return pendentes(a);
-  const p = await betRow(a); if (!p) return { text: 'Bet não encontrada (apagada?).' };
+  if (cmd === '/pd') return pendentes(chat, a);
+  const p = await betRow(a, chat); if (!p) return { text: 'Bet não encontrada (apagada?).' };
   if (cmd === '/bs') {
-    const q = await setStatus(a, b); if (!q) return { text: 'Bet não encontrada.' };
+    const q = await setStatus(a, b, chat); if (!q) return { text: 'Bet não encontrada.' };
     if (q._semOdd) { await putCfg(`TIP_PEND_${chat}`, `odd ${p.id} ${b}`); return { text: `✏️ Para dar o green da #${p.id} preciso da odd. Mande a odd (ex.: <code>1,74</code>).` }; }
     return ctrlTela(q);
   }
   if (cmd === '/bq') { // marcado na lista de pendentes: atualiza a mensagem de controle e volta para a lista
-    const q = await setStatus(a, b); if (!q) return pendentes();
+    const q = await setStatus(a, b, chat); if (!q) return pendentes(chat);
     if (q._semOdd) { await putCfg(`TIP_PEND_${chat}`, `odd ${p.id} ${b}`); return { text: `✏️ Para dar o green da #${p.id} preciso da odd. Mande a odd (ex.: <code>1,74</code>).` }; }
-    await redesenhaCtrl(q); return pendentes();
+    await redesenhaCtrl(q); return pendentes(chat);
   }
   if (cmd === '/bo') { await putCfg(`TIP_PEND_${chat}`, `odd ${p.id}`); return { text: `✏️ Mande a odd da bet #${p.id} (ex.: <code>1,74</code>).`, kb: { inline_keyboard: [[B('⬅️ Voltar', `/bv ${p.id}`)]] } }; }
   if (cmd === '/bk') {
@@ -332,8 +394,8 @@ async function betCmd(cmd: string, a: string, b: string, chat: number) {
   return ctrlTela(p); // /bv
 }
 // lista das bets em aberto (as mensagens de controle somem no meio do chat)
-async function pendentes(cid?: string) {
-  const ks = await canais(), ids = cid && cid !== '0' ? [cid] : ks.map(k => String(k.id));
+async function pendentes(chat: number, cid?: string) {
+  const ks = await canais(chat), ids = cid && cid !== '0' ? [cid] : ks.map(k => String(k.id));
   const xs: any[] = ids.length ? await sb(`channel_posts?canal_id=in.(${ids.join(',')})&band=in.${BAND_SET}&status=eq.postada&select=id,canal_id,date,band,odd,casa&order=id&limit=15`) ?? [] : [];
   const nome = (id: number) => ks.find(k => k.id === id)?.title ?? '?';
   return { text: xs.length ? `⏳ <b>Bets em aberto</b> (${xs.length})\n<blockquote>${xs.map(p => `#${p.id} · ${dm(p.date)} · ${esc(nome(p.canal_id))} · ${CASA_NOME[p.casa] ?? p.casa} · ${TIPOS[p.band]?.nome}${p.odd ? ` @${n2(+p.odd)}` : ' (sem odd)'}`).join('\n')}</blockquote>\nMarque o resultado:` : '✅ Nenhuma bet em aberto.',
@@ -341,7 +403,7 @@ async function pendentes(cid?: string) {
 }
 // planilha em CSV (abre no Excel/Sheets)
 async function planilhaCsv(chat: number) {
-  const ks = await canais(), xs: any[] = await sb(`channel_posts?canal_id=in.(${ks.map(k => k.id).join(',') || 0})&band=in.${BAND_SET}&select=id,canal_id,date,band,odd,stake,status,profit,casa,link&order=date,id`) ?? [];
+  const ks = await canais(chat), xs: any[] = await sb(`channel_posts?canal_id=in.(${ks.map(k => k.id).join(',') || 0})&band=in.${BAND_SET}&select=id,canal_id,date,band,odd,stake,status,profit,casa,link&order=date,id`) ?? [];
   const st = (s: string) => ({ green: 'green', red: 'red', void: 'anulada', postada: 'pendente' } as any)[s] ?? s, nb = (x: any) => x == null ? '' : String(x).replace('.', ',');
   const lines = [['id', 'data', 'canal', 'casa', 'tipo', 'odd', 'unidades', 'resultado', 'lucro (u)', 'link'].join(';'),
     ...xs.map(p => [p.id, p.date.split('-').reverse().join('/'), ks.find(k => k.id === p.canal_id)?.title ?? '', CASA_NOME[p.casa] ?? p.casa, TIPOS[p.band]?.nome ?? p.band, nb(p.odd), nb(p.stake), st(p.status), nb(p.profit), p.link ?? ''].map(v => `"${String(v).replace(/"/g, '""')}"`).join(';'))];
@@ -357,26 +419,29 @@ async function betPend(chat: number, msg: any, pend: string, text: string) {
     const m = /^\s*@?(\d{1,4}[.,]\d{1,2}|\d{1,3})\s*$/.exec(text); if (!m || imgOf(msg)) { await putCfg(`TIP_PEND_${chat}`, null); return undefined; }
     const odd = +m[1].replace(',', '.'); if (!(odd >= 1.01)) return { text: 'Odd inválida. Mande algo como 1,74.' };
     await putCfg(`TIP_PEND_${chat}`, null);
-    const p = await betRow(id); if (!p) return { text: 'Bet não encontrada.' };
-    let q = await setOdd(p, odd); if (x && /^[grv]$/.test(x)) q = await setStatus(id, x);
+    const p = await betRow(id, chat); if (!p) return { text: 'Bet não encontrada.' };
+    let q = await setOdd(p, odd); if (x && /^[grv]$/.test(x)) q = await setStatus(id, x, chat);
     await redesenhaCtrl(q);
     return { text: `✅ Odd @${n2(odd)} na bet #${p.id} (${TIPOS[q.band].nome} · ${n1(TIPOS[q.band].u)}u).` };
   }
-  const k = await canal(id), s = await betSt(chat);
+  const k = await canal(id, chat), s = await betSt(chat);
   if (!k) { await putCfg(`TIP_PEND_${chat}`, null); return { text: 'Canal não encontrado.' }; }
   if (op === 'ref') {
     if (imgOf(msg) || parseShare(urlsOf(msg))) { await putCfg(`TIP_PEND_${chat}`, null); return undefined; } // é uma bet nova, não o ref
     const ref = refDoLink(urlsOf(msg)); if (!ref) return { text: 'Não achei o ref. Cole o link de afiliado (com <code>ref=</code>) ou só o código.', kb: { inline_keyboard: [[B('✖️ Cancelar', '/bt x')]] } };
     await sb(`canais?id=eq.${k.id}`, { method: 'PATCH', body: JSON.stringify({ cfg: { ...k.cfg, [x === '365' ? 'ref365' : 'ref99']: ref } }) });
     await putCfg(`TIP_PEND_${chat}`, null);
-    const k2 = (await canal(id))!; return s?.sh ? postaBet(chat, k2, s, `🔑 Ref <b>${esc(ref)}</b> salvo para ${esc(k.title)} na ${CASA_NOME[x]}.`) : { text: `🔑 Ref ${esc(ref)} salvo para ${esc(k.title)} na ${CASA_NOME[x]}.` };
+    const k2 = (await canal(id, chat))!; return s?.sh ? postaBet(chat, k2, s, `🔑 Ref <b>${esc(ref)}</b> salvo para ${esc(k.title)} na ${CASA_NOME[x]}.`) : { text: `🔑 Ref ${esc(ref)} salvo para ${esc(k.title)} na ${CASA_NOME[x]}.`, kb: { inline_keyboard: [[B('⬅️ Padrões', `/tp ${k.id}`)]] } };
   }
-  if (op === 'tplb') {
-    const text0 = msg.caption ?? msg.text ?? '', ents = msg.caption_entities ?? msg.entities ?? [];
+  if (op === 'tplb') { // x = '365' | '99' (individual) ou '365b' | '99b' (bingo)
+    const text0 = msg.caption ?? msg.text ?? '', ents = msg.caption_entities ?? msg.entities ?? [], key = tplKey(x), casa = tokCasa(x);
     if (!text0.trim()) return { text: 'Não veio texto. Cole a mensagem do padrão (texto com o link).' };
-    await sb(`canais?id=eq.${k.id}`, { method: 'PATCH', body: JSON.stringify({ cfg: { ...k.cfg, tplBet: { ...(k.cfg?.tplBet ?? {}), [x]: { text: text0, entities: ents } } } }) });
+    await sb(`canais?id=eq.${k.id}`, { method: 'PATCH', body: JSON.stringify({ cfg: { ...k.cfg, [key]: { ...(k.cfg?.[key] ?? {}), [casa]: { text: text0, entities: ents } } } }) });
     await putCfg(`TIP_PEND_${chat}`, null);
-    const k2 = (await canal(id))!; return s?.sh ? postaBet(chat, k2, s, `📝 Padrão de ${esc(k.title)} na ${CASA_NOME[x]} salvo.`) : { text: `📝 Padrão de ${esc(k.title)} na ${CASA_NOME[x]} salvo.`, kb: { inline_keyboard: [[B('⬅️ Canal', `/cn ${k.id}`)]] } };
+    const k2 = (await canal(id, chat))!, outro = tokBingo(x) ? casa : casa + 'b', falta = !k2.cfg?.[tplKey(outro)]?.[casa]?.text;
+    const nota = `📝 Padrão ${tokNome(x)} de ${esc(k.title)} salvo (fica até você trocar).`;
+    return s?.sh ? postaBet(chat, k2, s, nota) : { text: nota + (falta ? `\nQuer salvar também o padrão ${tokNome(outro)}?` : ''),
+      kb: { inline_keyboard: [...(falta ? [[B(`📝 Salvar o ${tokBingo(outro) ? '🎰 de bingo' : '🎯 individual'}`, `/tb ${k.id} ${outro} novo`)]] : []), [B('⬅️ Padrões', `/tp ${k.id}`)]] } };
   }
   return undefined;
 }
@@ -422,7 +487,7 @@ async function corrigidas(ids: number[]) {
   if (!ids.length) return { ok: true, n: 0 };
   const xs: any[] = await sb(`channel_posts?id=in.(${ids.map(Number).join(',')})&band=in.${BAND_SET}&select=*`) ?? [];
   for (const p of xs) { const c = capJ(p); if (!c.auto) { c.auto = true; await sb(`channel_posts?id=eq.${p.id}`, { method: 'PATCH', body: JSON.stringify({ cap: JSON.stringify(c) }) }); p.cap = JSON.stringify(c); } await redesenhaCtrl(p); }
-  const ks = await canais(), porChat = new Map<number, any[]>();
+  const ks: Canal[] = xs.length ? await sb(`canais?id=in.(${[...new Set(xs.map(p => +p.canal_id))].join(',')})&select=id,title,owner,cfg`) ?? [] : [], porChat = new Map<number, any[]>();
   for (const p of xs) if (p.owner_chat) porChat.set(p.owner_chat, [...(porChat.get(p.owner_chat) ?? []), p]);
   const ic = (s: string) => ({ green: '✅', red: '❌', void: '↩️' } as any)[s] ?? '⏳';
   for (const [chat, ps] of porChat) await TG('sendMessage', { chat_id: chat, parse_mode: 'HTML', disable_notification: true,
@@ -446,10 +511,64 @@ async function initUser(init: string) {
   if (!ok || Date.now() / 1000 - +(p.get('auth_date') ?? 0) > 86400) return null;
   try { return String(JSON.parse(p.get('user') ?? '{}').id ?? ''); } catch { return null; }
 }
-async function painelDados() {
-  const ks = await canais();
+async function painelDados(uid: string) {
+  const ks = await canais(uid);
   const bets: any[] = ks.length ? await sb(`channel_posts?canal_id=in.(${ks.map(k => k.id).join(',')})&band=in.${BAND_SET}&select=id,canal_id,date,band,odd,stake,status,profit,casa,link,posted_at&order=date,id`) ?? [] : [];
   return { at: new Date().toISOString(), hoje: etDate(), canais: ks.map(k => ({ id: k.id, title: k.title, esporte: k.cfg?.esporte ?? 'nba' })), bets };
+}
+
+// ---------- grupos novos (10/12): cada pessoa cria os grupos das bets dela (só print + link; a função canal ignora: on = false) ----------
+async function novoGrupo(chat: number, esporte?: string) {
+  if (!esporte) return { text: '➕ <b>Novo grupo</b>\nDe qual esporte?', kb: { inline_keyboard: [[B('🏀 NBA', '/ng nba'), B('⚽ Futebol', '/ng fut')], [B('✖️ Cancelar', '/menu')]] } };
+  await putCfg(`TIP_PEND_${chat}`, `ng ${esporte === 'fut' ? 'futebol' : 'nba'}`);
+  return { text: `✏️ Mande o <b>nome do grupo</b> (ex.: <code>Odds Altas VIP</code>).`, kb: { inline_keyboard: [[B('✖️ Cancelar', '/menu')]] } };
+}
+async function criaGrupo(chat: number, esporte: string, nome: string) {
+  await putCfg(`TIP_PEND_${chat}`, null);
+  const title = nome.replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (!title || title.startsWith('/')) return { text: 'Nome inválido. Toque em ➕ Novo grupo e mande só o nome.' };
+  // chat_id é obrigatório e único na tabela: um número negativo falso (o bot nunca posta nele)
+  const [k] = await sb('canais', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({
+    title, owner: chat, ativo: true, chat_id: -(9_100_000_000_000 + Math.floor(Math.random() * 1e9)),
+    cfg: { entrega: 'bot', soBets: true, on: false, esporte, multis: [] } }) });
+  return { text: `✅ Grupo <b>${esc(title)}</b> criado. Na 1ª bet eu peço o ref e o padrão (individual e bingo) de cada casa, ou configure já:`,
+    kb: { inline_keyboard: [[B('📝 Padrões e refs', `/tp ${k.id}`)], [B('⬅️ Grupos', '/menu')]] } };
+}
+// ---------- acessos (10/12, pedido do dono: liberar dois amigos) ----------
+// quem não está liberado e escreve no privado vira pedido (TIP_PEDIDO_<id>); o dono (1º de ALLOWED_CHATS) libera ou recusa
+async function pedidoAcesso(msg: any) {
+  const u = msg.from ?? {}, id = String(msg.chat.id), key = `TIP_PEDIDO_${id}`;
+  let old: any = null; try { old = JSON.parse(await cfgV(key, 'null')); } catch { /* */ }
+  if (old?.neg && Date.now() - old.neg < 30 * 864e5) return TG('sendMessage', { chat_id: id, text: '🔒 Bot privado.' });
+  if (old?.at && Date.now() - old.at < 6 * 36e5) return TG('sendMessage', { chat_id: id, text: '⏳ Seu pedido de acesso já foi enviado ao dono. Você recebe uma mensagem aqui quando for liberado.' });
+  const nome = [u.first_name, u.last_name].filter(Boolean).join(' ') || 'sem nome';
+  await putCfg(key, JSON.stringify({ at: Date.now(), nome, user: u.username ?? null }));
+  await TG('sendMessage', { chat_id: await admin(), parse_mode: 'HTML', text: `🔔 <b>Pedido de acesso ao bot do tipster</b>\n<blockquote>${esc(nome)}${u.username ? ` (@${esc(u.username)})` : ''}\nid <code>${id}</code></blockquote>`,
+    reply_markup: { inline_keyboard: [[B('✅ Liberar', `/lib ${id}`), B('🚫 Recusar', `/neg ${id}`)]] } });
+  return TG('sendMessage', { chat_id: id, text: '🔒 Bot privado. Pedi acesso ao dono; você recebe uma mensagem aqui quando for liberado.' });
+}
+async function acessos(chat: number, cmd: string, id?: string) {
+  if (String(chat) !== await admin()) return { text: 'Só o dono mexe nos acessos.' };
+  const lista = await allowed(), key = `TIP_PEDIDO_${id}`;
+  let info: any = null; try { info = JSON.parse(await cfgV(key, 'null')); } catch { /* */ }
+  if (cmd === '/lib' && id && /^\d+$/.test(id)) {
+    if (!lista.includes(id)) await putCfg('TIP_ALLOWED', [...lista, id].join(','));
+    await putCfg(`TIP_NOME_${id}`, info?.nome ? `${info.nome}${info.user ? ' @' + info.user : ''}` : id); await putCfg(key, null);
+    await TG('sendMessage', { chat_id: id, parse_mode: 'HTML', text: `✅ <b>Acesso liberado!</b>\n1. Toque em /menu → ➕ <b>Novo grupo</b> (o nome do seu grupo).\n2. Mande o print da bet + o link com o share code: eu ponho o seu ref e devolvo no padrão do grupo.\n3. 📄 A planilha das bets é sua (painel, pendentes, CSV); ligue ou desligue no menu.` });
+  }
+  if (cmd === '/neg' && id) { await putCfg(key, JSON.stringify({ ...(info ?? {}), neg: Date.now() })); await TG('sendMessage', { chat_id: id, text: '🔒 Acesso não liberado.' }); }
+  if (cmd === '/rmac' && id && id !== await admin()) { await putCfg('TIP_ALLOWED', lista.filter(x => x !== id).join(',')); await putCfg(`TIP_PEND_${id}`, null); }
+  const atual = await allowed(), outros = atual.filter(x => x !== String(chat)), all = await cfgAll();
+  const nomeDe = (x: string) => all[`TIP_NOME_${x}`] ?? x;
+  const pend = Object.entries(all).filter(([k, v]) => k.startsWith('TIP_PEDIDO_') && !/"neg"/.test(v)).map(([k, v]) => { try { return { id: k.slice(11), ...JSON.parse(v) }; } catch { return null; } }).filter(Boolean) as any[];
+  const msgs: Record<string, string> = { '/lib': `✅ ${esc(nomeDe(id ?? ''))} liberado.`, '/neg': '🚫 Pedido recusado (sem aviso por 30 dias).', '/rmac': `🚫 ${esc(nomeDe(id ?? ''))} sem acesso.` };
+  return { text: `${msgs[cmd] ? msgs[cmd] + '\n\n' : ''}👥 <b>Acessos</b>\n<blockquote>Você (dono)${outros.length ? '\n' + outros.map(x => `• ${esc(nomeDe(x))} · <code>${x}</code>`).join('\n') : '\nNinguém mais liberado.'}</blockquote>${pend.length ? `\n🔔 Pedidos: ${pend.map(p => esc(p.nome)).join(', ')}` : ''}\n<i>Quem não está liberado e manda mensagem ao bot vira pedido aqui (com ✅ Liberar / 🚫 Recusar). Cada pessoa só vê os grupos e a planilha dela.</i>`,
+    kb: { inline_keyboard: [...outros.map(x => [B(`🚫 Tirar ${nomeDe(x)}`.slice(0, 40), `/rmac ${x}`)]), ...pend.map(p => [B(`✅ ${p.nome}`.slice(0, 30), `/lib ${p.id}`), B('🚫', `/neg ${p.id}`)]), [B('⬅️ Grupos', '/menu')]] } };
+}
+async function planilhaToggle(chat: number) {
+  const on = await planOn(chat); await putCfg(`TIP_PLAN_${chat}`, on ? '0' : '1');
+  const m = await menu(chat);
+  return { ...m, text: `${on ? '⛔ Planilha <b>desligada</b>: suas bets saem no padrão do grupo, mas não entram na planilha (nem no painel e no gabarito).' : '✅ Planilha <b>ligada</b>: toda bet volta a entrar na planilha.'}\n\n${m.text}` };
 }
 
 async function route(text: string, chat: number, msg?: any) {
@@ -459,14 +578,18 @@ async function route(text: string, chat: number, msg?: any) {
   const pend = msg && !text.startsWith('/') ? await cfgV(`TIP_PEND_${chat}`) : '';
   if (pend.startsWith('tpl ')) return salvaTpl(chat, msg, pend);
   if (pend.startsWith('om ')) { await putCfg(`TIP_PEND_${chat}`, null); return oddTela(pend.split(' ')[1], (text.match(/\d+[.,]?\d*/) ?? [''])[0] || 'x', chat); }
+  if (pend.startsWith('ng ') && !imgOf(msg)) return criaGrupo(chat, pend.split(' ')[1], text);
   if (/^(ref|tplb|odd) /.test(pend)) { const r = await betPend(chat, msg, pend, text); if (r !== undefined) return r; }
   if (msg && !text.startsWith('/')) { const r = await betEntrada(chat, msg); if (r) return r; }
   const [cmd, a, b, c] = text.trim().split(/\s+/);
   switch (cmd.replace(/@\w+$/, '')) {
-    case '/cn': return canalTela(a);
+    case '/cn': return canalTela(a, chat);
     case '/rd': return pedeRodada(a, chat, b === 'tudo');
-    case '/rs': return resultados(a ?? '0');
-    case '/resultados': return resultados('0');
+    case '/rs': return resultados(a ?? '0', chat);
+    case '/resultados': return resultados('0', chat);
+    case '/ng': return novoGrupo(chat, a);
+    case '/pl': return planilhaToggle(chat);
+    case '/acessos': case '/lib': case '/neg': case '/rmac': return acessos(chat, cmd, a);
     case '/tp': return tplTela(a, b, chat);
     case '/om': return oddTela(a, b, chat, c === 'todos');
     case '/bi': case '/bilhete': return bilheteTela();
@@ -474,10 +597,10 @@ async function route(text: string, chat: number, msg?: any) {
     case '/tb': return tplBetTela(a, b, c, chat);
     case '/rf': return refTela(a, b, chat);
     case '/bs': case '/bq': case '/bo': case '/bk': case '/bd': case '/bv': case '/pd': return betCmd(cmd, a, b, chat);
-    case '/pendentes': return pendentes();
+    case '/pendentes': return pendentes(chat);
     case '/csv': case '/planilha': return planilhaCsv(chat);
     case '/painel': return { text: '📊 <b>Painel das bets</b>: lucro, ROI, acerto, por canal e por tipo.', kb: { inline_keyboard: [[{ text: '📊 Abrir o painel', web_app: { url: PAINEL } }], [B('📄 Planilha (CSV)', '/csv'), B('⏳ Pendentes', '/pd')]] } };
-    default: return menu();
+    default: return menu(chat);
   }
 }
 
@@ -489,7 +612,7 @@ Deno.serve(guarda('tipster', async (req: Request) => {
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
     const uid = await initUser(req.headers.get('x-tg-init') ?? '');
     if (!uid || !(await allowed()).includes(uid)) return Response.json({ ok: false, erro: 'abra o painel pelo bot' }, { status: 401, headers: CORS });
-    return Response.json({ ok: true, ...(await painelDados()) }, { headers: CORS });
+    return Response.json({ ok: true, ...(await painelDados(uid)) }, { headers: CORS });
   }
   // a função canal avisa as bets que corrigiu sozinha (x-bh-key = TIP_WEBHOOK_SECRET)
   if (url.searchParams.has('ctrl')) {
@@ -525,7 +648,7 @@ Deno.serve(guarda('tipster', async (req: Request) => {
   if (chat == null) return new Response('ok');
   try {
     if (!(await allowed()).includes(String(chat))) {
-      if (msg?.chat?.type === 'private') await TG('sendMessage', { chat_id: chat, text: 'Bot privado.' });
+      if (msg?.chat?.type === 'private') await pedidoAcesso(msg); // 10/12: vira pedido para o dono liberar
       if (cb) await TG('answerCallbackQuery', { callback_query_id: cb.id });
       return new Response('ok');
     }
