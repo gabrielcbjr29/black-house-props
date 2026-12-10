@@ -13,6 +13,7 @@ import { autorizado } from '../_shared/auth.ts';
 import { guarda, registraErro } from '../_shared/guarda.ts';
 import { CACA, cacaDe, fontesDe, justoAt, polyDe, kalDe, movimento } from '../../public/caca.js';
 import { nk, EUA_BOOKS } from '../../public/eua.js';
+import { ARB, arbitragens, divisao } from '../../public/arb.js';
 
 const APP = 'https://gabrielcbjr29.github.io/black-house-props/data/';
 const URL_ = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -51,13 +52,14 @@ function card(x: any) {
   const fontes = x.fontes.map((f: any) => `${f.f === 'EUA' ? '🇺🇸 EUA' : f.f} ${pct(f.p)}${f.n ? ` (${f.n} casas)` : ''}`).join(' · ');
   const c99 = x.o99 ? `\n🇧🇷 99play na mesma linha: <code>@${n2(x.o99)}</code> (EV ${x.ev99 >= 0 ? '+' : ''}${n1(x.ev99 * 100)}%)` : '';
   const maior = `\n📏 <i>Linha maior na sua casa? O under fica ainda mais provável: odd ≥ ${n2(x.om)} já vale. Toque em "Achei outra linha" para a conta certa.</i>`;
-  return `<blockquote>⬇️ ${nome} · ${NOME[x.mk] ?? x.mk} <b>menos de ${n1(x.L)}</b>\n🕘 ${esc(x.game)} · ${hBR(x.tip)}\n${mov}\n${barra(x.p)} chance justa do under <b>${pct(x.p)}</b>\n${odd}${viz}\n🧮 ${fontes}${c99}${maior}</blockquote>`;
+  const mot = x.motivos?.length ? `\n🧭 <b>Motivo provável:</b> ${x.motivos.join(' · ')}` : '';
+  return `<blockquote>⬇️ ${nome} · ${NOME[x.mk] ?? x.mk} <b>menos de ${n1(x.L)}</b>\n🕘 ${esc(x.game)} · ${hBR(x.tip)}\n${mov}${mot}\n${barra(x.p)} chance justa do under <b>${pct(x.p)}</b>\n${odd}${viz}\n🧮 ${fontes}${c99}${maior}</blockquote>`;
 }
 
 async function run(dry = false) {
   const now = Date.now(), out: any = { ok: true, jogos: 0, sinais: 0, novas: 0, avisos: 0, fechamento: 0, liquidadas: 0 };
   const C: Record<string, string> = {};
-  for (const x of await sb("bot_config?select=key,value&key=in.(CACA_ON,CACA_MAX,CACA_CHAT,UNDER_BOT_TOKEN,UNDER_ALLOWED,ALLOWED_CHATS)") ?? []) C[x.key] = x.value;
+  for (const x of await sb("bot_config?select=key,value&key=in.(CACA_ON,CACA_MAX,CACA_CHAT,UNDER_BOT_TOKEN,UNDER_ALLOWED,ALLOWED_CHATS,ARB_ON,ARB_MIN,WEBHOOK_SECRET,UNDER_UNIDADE)") ?? []) C[x.key] = x.value;
   if (C.CACA_ON === '0') return { ok: true, desligado: true };
   const maxDia = +(C.CACA_MAX ?? CACA.maxDia) || CACA.maxDia;
   // jogos de agora até 10 h (a partir de 10 min antes): foto mais nova e a de ~12 h antes do jogo
@@ -115,6 +117,12 @@ async function run(dry = false) {
   const ids = (v?: string) => (v ?? '').split(/[,\s]+/).filter(Boolean);
   const chats = ids(C.CACA_CHAT).length ? ids(C.CACA_CHAT) : ids(C.UNDER_ALLOWED).length ? ids(C.UNDER_ALLOWED) : ids(C.ALLOWED_CHATS).slice(0, 1);
   const quiet = +new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hourCycle: 'h23' }).format(new Date()) < 8;
+  // 🧭 motivo provável do movimento (10/12, ideia do RotoBot): lesões do relatório de hoje (o próprio jogador, colega
+  // que voltou ou saiu desde a 1ª leitura do dia), total e spread do jogo
+  if (novas.length) {
+    const les = await lesoes(now).catch(() => null);
+    for (const s of novas) s.motivos = les ? motivoDe(s, les) : [];
+  }
   for (const s of novas) {
     const row = (await sb('caca_picks?on_conflict=date,k', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify({
       date: s.date, k: s.k, name: s.name, pid: s.pid, team: s.team, game: s.game, tip_utc: s.tip, event_id: s.event_id, mk: s.mk, line: s.L, motivo: s.motivo, piso: s.piso,
@@ -132,7 +140,74 @@ async function run(dry = false) {
     }
   }
   out.liquidadas = await liquidar().catch(e => { registraErro('caca', e); return 'erro'; });
+  if (C.ARB_ON !== '0') out.arb = await arbitragem(now, C, E99, chats, quiet).catch(e => { registraErro('caca', e); return 'erro'; });
   return out;
+}
+
+// ---------- 🧭 motivo do movimento (10/12) ----------
+// Base do dia em bot_config CACA_LES_<data>: o status de cada jogador lesionado na 1ª leitura e cada mudança depois
+// (quem some do relatório = voltou). Renova no máximo a cada 50 min (o slate muda de hora em hora).
+const RUIM = new Set(['out', 'doubtful', 'questionable', 'dúvida', 'fora']);
+async function lesoes(now: number) {
+  const d = etDate(now), k = `CACA_LES_${d}`;
+  let B: any = null; try { B = JSON.parse((await sb(`bot_config?key=eq.${k}&select=value`))?.[0]?.value ?? 'null'); } catch { B = null; }
+  if (B && now - Date.parse(B.at) < 50 * 6e4) return B;
+  const S = await get('slate.json'); if (!S?.injuries) return B;
+  const agora: Record<string, any> = {}; for (const i of S.injuries) agora[i.key] = { s: String(i.status ?? '').toLowerCase(), t: i.team, n: i.name };
+  const novo: any = { at: new Date(now).toISOString(), s: B?.s ?? {}, mud: B?.mud ?? {}, jogos: {} };
+  for (const [key, v] of Object.entries(agora)) { const ant = novo.s[key]; if (!ant) novo.s[key] = v; else if (ant.s !== v.s) novo.mud[key] = { de: ant.s, para: v.s, t: v.t, n: v.n, at: novo.at }; }
+  for (const [key, v] of Object.entries(novo.s) as any) if (!agora[key] && RUIM.has(v.s) && novo.mud[key]?.para !== 'ok') novo.mud[key] = { de: v.s, para: 'ok', t: v.t, n: v.n, at: novo.at };
+  novo.agora = agora;
+  for (const g of S.games ?? []) for (const t of [g.home, g.away]) novo.jogos[t] = { total: g.total, oTotal: g.openTotal, spread: g.spread, oSpread: g.openSpread, casa: t === g.home };
+  await setCfg(k, JSON.stringify(novo)).catch(() => null);
+  return novo;
+}
+function motivoDe(s: any, L: any): string[] {
+  const m: string[] = [], nome = nk(s.name), eu = Object.entries(L.agora ?? {}).find(([key]) => nk(key) === nome)?.[1] as any;
+  if (eu && ['questionable', 'doubtful', 'dúvida'].includes(eu.s)) m.push(`ele está como <b>${eu.s === 'doubtful' ? 'provável fora' : 'dúvida'}</b> no relatório (minutos em risco)`);
+  for (const v of Object.values(L.mud ?? {}) as any[]) {
+    if (v.t !== s.team || nk(v.n) === nome) continue;
+    if (v.para === 'ok' || v.para === 'probable' || v.para === 'available') m.push(`<b>${esc(v.n)}</b> voltou (era ${v.de === 'out' ? 'fora' : 'dúvida'}): divide minutos e bola`);
+    else if (v.para === 'out' && v.de !== 'out') m.push(`<b>${esc(v.n)}</b> foi cortado hoje (costuma puxar o over: o movimento vai contra, desconfie)`);
+  }
+  const j = s.team ? L.jogos?.[s.team] : null;
+  if (j?.total != null && j?.oTotal != null && j.oTotal - j.total >= 2) m.push(`total do jogo caiu de ${n1(j.oTotal)} para ${n1(j.total)} (ritmo menor)`);
+  if (j?.spread != null && Math.abs(j.spread) >= 10) m.push(`jogo desequilibrado (spread ${n1(Math.abs(j.spread))}): risco de descanso no fim`);
+  if (!m.length) m.push('sem notícia pública: parece dinheiro (casas sharp mexeram primeiro)');
+  return m.slice(0, 3);
+}
+
+// ---------- ⚖️ arbitragem 99play × Golazo (10/12) ----------
+// Golazo AO VIVO (função `golazo`, x-bh-key = WEBHOOK_SECRET) × última leitura da 99play (ev99.json, só leitura de até
+// 75 min). Grava em arb_picks (1 aviso por linha e lado por dia; depois só segue a melhor margem e até quando existiu),
+// lista do momento em bot_config ARB_LISTA para o /arb do bot do Under. ARB_ON=0 desliga; ARB_MIN muda o corte (0,02).
+async function arbitragem(now: number, C: Record<string, string>, E99: any, chats: string[], quiet: boolean) {
+  if (!E99?.l?.length || !C.WEBHOOK_SECRET) return { ok: false, motivo: 'sem 99play ou chave' };
+  const r = await fetch(`${URL_}/functions/v1/golazo?props=1`, { headers: { 'x-bh-key': C.WEBHOOK_SECRET } }).then(r => r.ok ? r.json() : null).catch(() => null);
+  if (!r?.lines?.length) return { ok: false, motivo: 'Golazo sem resposta' };
+  const A = arbitragens(E99.l, r.lines, { now, C: { ...ARB, min: +(C.ARB_MIN ?? ARB.min) || ARB.min } });
+  await setCfg('ARB_LISTA', JSON.stringify({ at: new Date(now).toISOString(), lido99: E99.gen, golazo: r.gen, l: A.slice(0, 30) })).catch(() => null);
+  const un = +(C.UNDER_UNIDADE ?? 100) || 100, at = new Date(now).toISOString(); let novas = 0, avisos = 0;
+  for (const a of A) {
+    const date = etDate(a.tip), base = { date, k: a.k, line: a.line, lado99: a.lado99 };
+    const row = (await sb('arb_picks?on_conflict=date,k,line,lado99', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify({
+      ...base, name: a.name, mk: a.mk, odd99: a.odd99, odd_g: a.oddG, liq_g: a.liq, margem: a.margem, margem_max: a.margem, visto_ate: at,
+      game: `${a.team} × ${a.opp}`, tip_utc: a.tip, lido99_at: a.lido }) }))?.[0];
+    if (!row) { // já avisada: só acompanha
+      await sb(`arb_picks?date=eq.${date}&k=eq.${encodeURIComponent(a.k)}&line=eq.${a.line}&lado99=eq.${a.lado99}`, { method: 'PATCH', body: JSON.stringify({ visto_ate: at, updated_at: at }) }).catch(() => null);
+      continue;
+    }
+    novas++;
+    if (!C.UNDER_BOT_TOKEN) continue;
+    const d = divisao(un, a.odd99, a.oddG), lado = a.lado99 === 'u' ? 'menos de' : 'mais de', ladoG = a.lado99 === 'u' ? 'mais de' : 'menos de';
+    const texto = `⚖️ <b>ARBITRAGEM · 99play × Golazo</b>\n\n<blockquote><b>${esc(a.name)}</b> (${a.team}) · ${NOME[a.mk] ?? a.mk} · linha <b>${n1(a.line)}</b>\n🕘 ${a.team} × ${a.opp} · ${hBR(a.tip)}\n\n1️⃣ <b>99play</b>: ${lado} ${n1(a.line)} <code>@${n2(a.odd99)}</code> → aposte <b>R$ ${n2(d.s99)}</b>\n2️⃣ <b>Golazo</b>: ${ladoG} ${n1(a.line)} <code>@${n2(a.oddG)}</code> → aposte <b>R$ ${n2(d.sg)}</b> <i>(+1% de comissão; R$ ${Math.round(a.liq)} disponíveis nessa odd)</i>\n\n💰 Retorno garantido <b>R$ ${n2(d.ret)}</b> · custo R$ ${n2(d.custo)} · lucro <b>R$ ${n2(d.lucro)} (${n1(a.margem * 100)}%)</b></blockquote>\n<i>99play lida às ${hBR(a.lido)}: confira as duas odds antes. Faça primeiro a 99play (é a que mais muda ou limita) e logo depois a Golazo. Jogador que não joga anula nas duas.</i>`;
+    for (const chat of chats) {
+      const t = await fetch(`https://api.telegram.org/bot${C.UNDER_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: chat, parse_mode: 'HTML', disable_notification: quiet, text: texto,
+        reply_markup: { inline_keyboard: [[{ text: '✅ Fiz as duas', callback_data: `ab:${row.id}` }, { text: '⚖️ Arbitragens agora', callback_data: '/arb' }]] } }) }).catch(() => null);
+      if (t?.ok) avisos++;
+    }
+  }
+  return { ok: true, achadas: A.length, novas, avisos };
 }
 
 // 06/12 (pedido do dono: "às vezes acho a linha maior que o sinal"): preço justo AO VIVO de um jogador×mercado em

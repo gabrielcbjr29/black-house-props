@@ -61,7 +61,7 @@ const hora = (utc: string) => new Date(Date.parse(utc) - 3 * 36e5).toISOString()
 const chunk = <T,>(a: T[], n: number): T[][] => { const o: T[][] = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o; };
 const NOME: Record<string, string> = { PTS: 'Pontos', REB: 'Rebotes', AST: 'Assistências', '3PM': 'Bolas de 3', PRA: 'Pts+Reb+Ast', PR: 'Pts+Reb', PA: 'Pts+Ast', RA: 'Reb+Ast', FTA: 'Lances livres tentados', '3PA': 'Tentativas de 3', '2PA': 'Tentativas de 2' };
 const BTN = (t: string, d: string) => ({ text: t, callback_data: d });
-const MENU = { inline_keyboard: [[BTN('📋 Hoje', '/hoje'), BTN('🏹 Tentativas', '/tentativas'), BTN('📅 Amanhã', '/amanha')], [BTN('🛒 Caça-odd', '/caca'), BTN('🔍 Avaliar entrada', '/avaliar')], [BTN('💼 Minha banca', '/banca'), BTN('✅ Gabarito', '/gabarito'), BTN('📊 Placar', '/placar')], [BTN('📈 Sequência', '/seq'), BTN('ℹ️ Como funciona', '/como')]] };
+const MENU = { inline_keyboard: [[BTN('📋 Hoje', '/hoje'), BTN('🏹 Tentativas', '/tentativas'), BTN('📅 Amanhã', '/amanha')], [BTN('🛒 Caça-odd', '/caca'), BTN('⚖️ Arbitragem', '/arb'), BTN('🔍 Avaliar entrada', '/avaliar')], [BTN('💼 Minha banca', '/banca'), BTN('✅ Gabarito', '/gabarito'), BTN('📊 Placar', '/placar')], [BTN('📈 Sequência', '/seq'), BTN('ℹ️ Como funciona', '/como')]] };
 const VOLTA = [BTN('📋 Hoje', '/hoje'), BTN('🏠 Menu', '/menu')];
 type Out = { text: string; kb?: unknown };
 
@@ -351,7 +351,7 @@ async function seq(args: string[]): Promise<Out> {
 }
 
 const AV_USO = `<b>🔍 AVALIAR UMA ENTRADA</b>\n\nMande o <b>print</b> do bilhete (foto) ou digite:\n<code>hart rebotes menos 8,5 @1,87</code>\n<code>brunson pontos mais 26,5 1,90 betano</code>\n\nEu acho o preço justo na mesma linha (casas dos EUA, senão Kalshi; nas tentativas, o peso), calculo o EV na sua odd e mostro a sequência, o matchup e as melhores casas.`;
-const COMO = `<b>ℹ️ COMO O BLACK HOUSE UNDER DECIDE</b>\n\n<b>Só duas coisas mandam entrar:</b>\n1. <b>Preço</b> · o under da 99play paga 7% ou mais acima da chance justa na mesma linha (média sem margem de FanDuel, DraftKings, Pinnacle e Novig; sem elas, a Kalshi), com odd de 1,60 ou mais, até 2h30 antes do jogo.\n🏹 <b>Tentativas</b> (lances livres tentados, tentativas de 3 e de 2) · sem casa sharp, a chance sai da 99play sem margem ajustada pelo <b>peso</b>: sequência, contra o adversário, defesa, colega fora e minutos. Mesma régua de EV 7%; as de peso 7,5+ vão para o papel.\n2. <b>Notícia</b> · titular volta ou sai e a linha ainda não ajustou. <i>Em teste nos dados; ainda não gera entrada.</i>\n\n<b>Só explicam ou barram:</b> sequência, minutos e matchup. Barram a entrada: odd abaixo de 1,60, under em 3/10 ou menos, minutos subindo, jogador em dúvida, EV acima de 30% (linha suspeita).\n\n🟢 <b>Entrar</b> · stake pelo Kelly ¼ (banca 100u, teto 2u)\n🟡 <b>Na mira</b> · EV bom, mas ainda cedo para a Kalshi\n⚪ <b>Papel</b> · gravo e meço, não entro\n\n<b>Gabarito:</b> toda entrada e todo papel ficam gravados na odd do momento, o fechamento é acompanhado até o jogo (CLV) e a correção sai sozinha pelo boxscore.\n\n<b>🛒 Caça-odd</b> (/caca): unders pelo preço justo de fora (casas dos EUA, Kalshi e Polymarket), sem depender da 99play. O aviso chega quando o mercado dos EUA anda para o under (linha caiu ou chance subiu 3+ pt): é quando a casa brasileira costuma ficar para trás. Leve a <b>odd mínima</b> (EV 0) e mire na <b>odd alvo</b> (EV 5%) nas suas casas; apostou, toque em Apostei e mande a odd e a casa (<code>1,85 bet365</code>).\n\n<i>Tudo em teste, sem dinheiro. Quem confirma aposta é sempre você.</i>`;
+const COMO = `<b>ℹ️ COMO O BLACK HOUSE UNDER DECIDE</b>\n\n<b>Só duas coisas mandam entrar:</b>\n1. <b>Preço</b> · o under da 99play paga 7% ou mais acima da chance justa na mesma linha (média sem margem de FanDuel, DraftKings, Pinnacle e Novig; sem elas, a Kalshi), com odd de 1,60 ou mais, até 2h30 antes do jogo.\n🏹 <b>Tentativas</b> (lances livres tentados, tentativas de 3 e de 2) · sem casa sharp, a chance sai da 99play sem margem ajustada pelo <b>peso</b>: sequência, contra o adversário, defesa, colega fora e minutos. Mesma régua de EV 7%; as de peso 7,5+ vão para o papel.\n2. <b>Notícia</b> · titular volta ou sai e a linha ainda não ajustou. <i>Em teste nos dados; ainda não gera entrada.</i>\n\n<b>Só explicam ou barram:</b> sequência, minutos e matchup. Barram a entrada: odd abaixo de 1,60, under em 3/10 ou menos, minutos subindo, jogador em dúvida, EV acima de 30% (linha suspeita).\n\n🟢 <b>Entrar</b> · stake pelo Kelly ¼ (banca 100u, teto 2u)\n🟡 <b>Na mira</b> · EV bom, mas ainda cedo para a Kalshi\n⚪ <b>Papel</b> · gravo e meço, não entro\n\n<b>Gabarito:</b> toda entrada e todo papel ficam gravados na odd do momento, o fechamento é acompanhado até o jogo (CLV) e a correção sai sozinha pelo boxscore.\n\n<b>🛒 Caça-odd</b> (/caca): unders pelo preço justo de fora (casas dos EUA, Kalshi e Polymarket), sem depender da 99play. O aviso chega quando o mercado dos EUA anda para o under (linha caiu ou chance subiu 3+ pt): é quando a casa brasileira costuma ficar para trás. Leve a <b>odd mínima</b> (EV 0) e mire na <b>odd alvo</b> (EV 5%) nas suas casas; apostou, toque em Apostei e mande a odd e a casa (<code>1,85 bet365</code>).\n\n<b>⚖️ Arbitragem</b> (/arb): a mesma linha com lados opostos na 99play e na Golazo pagando mais do que custa (já com o 1% da Golazo). O aviso traz quanto apostar em cada casa; faça a 99play primeiro. Jogador que não joga anula nas duas.\n\n<i>Tudo em teste, sem dinheiro. Quem confirma aposta é sempre você.</i>`;
 const MENU_TXT = `<b>🔻 BLACK HOUSE UNDER</b>\nBot de teste, só under. Odd da 99play contra o preço justo das casas dos EUA (FanDuel, DraftKings, Pinnacle, Novig) e da Kalshi, com sequência e minutos de contexto.\n\n/hoje · entradas e papel do dia\n/amanha · jogos das próximas 48 h com mercado aberto\n/tentativas · quentes pro under nos lances livres e tentativas\n/seq nome mercado linha · sequência do under\n📸 <b>mande um print</b> (ou /avaliar) · digo se a entrada tem valor\n/banca · suas apostas, lucro em R$ e calendário do mês\n/unidade 150 · muda o valor da unidade (padrão R$ 100)\n/saude · coleta, fontes, créditos da API e erros\n/gabarito · resultado de ontem, entrada por entrada\n/placar · acumulado com ROI e CLV\n/como · as regras\n\n🔔 <b>Avisos:</b> toda entrada nova (EV 7%+) chega na hora; os 🔥 quentes das tentativas chegam a cada coleta, mesmo sem EV; o gabarito chega quando os jogos do dia acabam.`;
 
 // ---------- 💼 BANCA (05/12, pedido do dono): "Apostei" marca a aposta feita (1u padrão, unidade R$ 100), painel e calendário ----------
@@ -406,6 +406,31 @@ async function ajustarOdd(chat: number, text: string): Promise<Out | null> {
   const un = await unidade();
   return { text: `✏️ Odd ajustada: <b>${esc(row.name)}</b> · menos de ${n1(+row.open_line)} ${NOME[row.mk] ?? row.mk} <code>@${n2(odd)}</code> na <b>${esc(casa)}</b> · ${n1(row.ctx.bet.u)}u = ${brl(row.ctx.bet.u * un)}`, kb: { inline_keyboard: [[BTN('↩️ Desfazer', `ud:${row.id}`), BTN('💼 Banca', '/banca')]] } };
 }
+// ---------- ⚖️ arbitragem 99play × Golazo (10/12): avisos vêm da função `caca`; aqui o /arb e o "Fiz as duas" ----------
+async function arb(): Promise<Out> {
+  let L: any = null; try { L = JSON.parse((await sb('bot_config?key=eq.ARB_LISTA&select=value'))?.[0]?.value ?? 'null'); } catch { L = null; }
+  const un = await unidade(), desde = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  const H: any[] = await sb(`arb_picks?date=gte.${desde}&select=id,date,name,mk,line,lado99,odd99,odd_g,margem,margem_max,bet&order=alerted_at.desc&limit=200`).catch(() => []) ?? [];
+  const feitas = H.filter(x => x.bet), lucro = feitas.reduce((t, x) => t + (+x.bet.lucro || 0), 0);
+  let t = `<b>⚖️ ARBITRAGEM · 99play × Golazo</b>\n<i>mesma linha, lados opostos, lucro garantido já com o 1% da Golazo</i>\n`;
+  if (L?.at) t += `<i>checado às ${hora(L.at)} · 99play lida às ${hora(L.lido99)}</i>\n`;
+  const A = (L?.l ?? []).filter((a: any) => Date.parse(a.tip) > Date.now());
+  t += A.length ? `\n<b>Agora</b>\n<blockquote>` + A.slice(0, 10).map((a: any) => `⚖️ <b>${esc(a.name)}</b> ${NOME[a.mk] ?? a.mk} ${n1(a.line)} · 99 ${a.lado99 === 'u' ? 'menos' : 'mais'} @${n2(a.odd99)} + Golazo ${a.lado99 === 'u' ? 'mais' : 'menos'} @${n2(a.oddG)} · <b>+${n1(a.margem * 100)}%</b>`).join('\n') + '</blockquote>'
+    : '\nNenhuma arbitragem de 2%+ agora. O aviso chega sozinho quando aparecer.';
+  t += `\n<b>Últimos 30 dias</b>: ${H.length} avisadas · ${feitas.length} feitas · lucro <b>${brl(lucro)}</b>${H.length ? ` · margem média ${n1(H.reduce((a, x) => a + +x.margem, 0) / H.length * 100)}%` : ''}`;
+  t += `\n<i>Divisão no aviso para ${brl(un)} na 99play. Confira as duas odds antes; faça a 99play primeiro.</i>`;
+  return { text: t.slice(0, 4090), kb: { inline_keyboard: [[BTN('🔄 Atualizar', '/arb'), BTN('🏠 Menu', '/menu')]] } };
+}
+async function arbFeita(id: string): Promise<Out> {
+  const r = (await sb(`arb_picks?id=eq.${+id}&select=id,name,mk,line,lado99,odd99,odd_g,bet`))?.[0];
+  if (!r) return { text: 'Não achei essa arbitragem.', kb: { inline_keyboard: [VOLTA] } };
+  const un = await unidade(), ret = un * +r.odd99, sg = ret / +r.odd_g, custo = un + sg * 1.01, lucro = Math.round((ret - custo) * 100) / 100;
+  const bet = r.bet ? null : { s99: un, sg: Math.round(sg * 100) / 100, odd99: +r.odd99, odd_g: +r.odd_g, lucro, at: new Date().toISOString() };
+  await sb(`arb_picks?id=eq.${r.id}`, { method: 'PATCH', body: JSON.stringify({ bet, updated_at: new Date().toISOString() }) });
+  return { text: bet ? `✅ Registrei a arbitragem de <b>${esc(r.name)}</b> ${n1(+r.line)}: ${brl(un)} na 99play + ${brl(bet.sg)} na Golazo · lucro garantido <b>${brl(lucro)}</b>.` : `↩️ Registro da arbitragem de <b>${esc(r.name)}</b> desfeito.`,
+    kb: { inline_keyboard: [[BTN(bet ? '↩️ Desfazer' : '✅ Fiz as duas', `ab:${r.id}`), BTN('⚖️ Arbitragens', '/arb')]] } };
+}
+
 // ---------- 🛒 Caça-odd (06/12): avisos vêm da função `caca`; aqui o /caca, o Apostei e a odd/casa ----------
 async function caca(): Promise<Out> {
   let L: any = null; try { L = JSON.parse((await sb('bot_config?key=eq.CACA_LISTA&select=value'))?.[0]?.value ?? 'null'); } catch { L = null; }
@@ -766,6 +791,7 @@ async function route(text: string, chat = 0): Promise<Out> {
   if (text.startsWith('ap:')) return apostar(chat, text.slice(3));
   if (text.startsWith('ud:')) return desfazer(text.slice(3));
   if (text.startsWith('ac:')) return apostarCaca(chat, text.slice(3));
+  if (text.startsWith('ab:')) return arbFeita(text.slice(3));
   if (text.startsWith('cl:')) return outraLinha(chat, text.slice(3));
   if (text.startsWith('al:')) return apostarLinha(chat, text.slice(3));
   if (text.startsWith('cd:')) return desfazerCaca(text.slice(3));
@@ -784,6 +810,7 @@ async function route(text: string, chat = 0): Promise<Out> {
   if (cmd === '/unidade') { const v = parseFloat((args[0] ?? '').replace(',', '.')); if (!(v > 0)) return { text: `Unidade atual: <b>${brl(await unidade())}</b>. Para mudar: <code>/unidade 150</code>.`, kb: { inline_keyboard: [VOLTA] } }; await setCfg('UNDER_UNIDADE', String(v)); return { text: `✅ Unidade agora é <b>${brl(v)}</b>.`, kb: { inline_keyboard: [[BTN('💼 Banca', '/banca')], VOLTA] } }; }
   if (cmd === '/tentativas') return tentativas();
   if (cmd === '/caca' || cmd === '/caça') return caca();
+  if (cmd === '/arb' || cmd === '/arbitragem') return arb();
   if (cmd === '/amanha' || cmd === '/amanhã') return amanha();
   if (cmd === '/seq') return seq(args);
   if (cmd === '/gabarito') { const d = args[0]?.match(/^(\d{1,2})\/(\d{1,2})$/); const g = await gabaritoTxt(d ? `${new Date().getFullYear()}-${d[2].padStart(2, '0')}-${d[1].padStart(2, '0')}` : undefined); return { text: g.text, kb: { inline_keyboard: [[BTN('📊 Placar', '/placar'), BTN('📋 Hoje', '/hoje')], [BTN('🏠 Menu', '/menu')]] } }; }
@@ -816,7 +843,7 @@ Deno.serve(guarda('under-bot', async req => {
     if (autorizado(req, url, 'setup', c.secret)) {
       const fn = 'https://brtexfomhlvltdsuezsi.supabase.co/functions/v1/under-bot';
       const a = await TG('setWebhook', { url: fn, secret_token: c.secret, allowed_updates: ['message', 'callback_query'], drop_pending_updates: true });
-      const b = await TG('setMyCommands', { commands: [{ command: 'hoje', description: 'Entradas e papel do dia' }, { command: 'amanha', description: 'Jogos das próximas 48 h com mercado aberto' }, { command: 'tentativas', description: 'Quentes pro under nas tentativas' }, { command: 'seq', description: 'Sequência do under: nome mercado linha' }, { command: 'caca', description: 'Caça-odd: under pelo preço justo, odd mínima para as suas casas' }, { command: 'avaliar', description: 'Diz se uma entrada tem valor (ou mande o print)' }, { command: 'saude', description: 'Saúde do sistema: coleta, fontes, créditos, erros' }, { command: 'banca', description: 'Minhas apostas, lucro em R$ e calendário' }, { command: 'gabarito', description: 'Resultado das entradas, uma a uma' }, { command: 'placar', description: 'Acumulado com ROI e CLV' }, { command: 'como', description: 'Como o bot decide' }] });
+      const b = await TG('setMyCommands', { commands: [{ command: 'hoje', description: 'Entradas e papel do dia' }, { command: 'amanha', description: 'Jogos das próximas 48 h com mercado aberto' }, { command: 'tentativas', description: 'Quentes pro under nas tentativas' }, { command: 'seq', description: 'Sequência do under: nome mercado linha' }, { command: 'caca', description: 'Caça-odd: under pelo preço justo, odd mínima para as suas casas' }, { command: 'arb', description: 'Arbitragem 99play × Golazo: lucro garantido' }, { command: 'avaliar', description: 'Diz se uma entrada tem valor (ou mande o print)' }, { command: 'saude', description: 'Saúde do sistema: coleta, fontes, créditos, erros' }, { command: 'banca', description: 'Minhas apostas, lucro em R$ e calendário' }, { command: 'gabarito', description: 'Resultado das entradas, uma a uma' }, { command: 'placar', description: 'Acumulado com ROI e CLV' }, { command: 'como', description: 'Como o bot decide' }] });
       const me = await TG('getMe', {});
       return Response.json({ webhook: a.ok, comandos: b.ok, bot: me.result?.username ?? null, erro: a.ok ? null : a.description });
     }

@@ -10,7 +10,7 @@ on:
   push:
     branches: [main]
     # 06/12: também os módulos de public/ que as funções importam (o import é preso ao hash do commit)
-    paths: ['bot/**', 'public/gabarito.js', 'public/eua.js', 'public/zonas.js', 'public/clv.js', 'public/futebol.js', 'public/caca.js']
+    paths: ['bot/**', 'public/gabarito.js', 'public/eua.js', 'public/zonas.js', 'public/clv.js', 'public/futebol.js', 'public/caca.js', 'public/arb.js']
   workflow_dispatch:
     inputs:
       funcoes:
