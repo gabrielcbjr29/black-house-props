@@ -154,8 +154,8 @@ function render() {
   h += `<div class="card"><h2>⭐ Super odds · bônus</h2><div class="bonus"><span>${Sp.n ? `${Sp.g} green · ${Sp.r} red${Sp.pend ? ` · ${Sp.pend} em aberto` : ''}` : 'nenhuma no período'}</span><b class="${cls(Sp.lucro)}">${Sp.n ? uu(Sp.lucro) : ''}</b></div><div class="sub">Fora do lucro e do ROI acima.</div></div>`;
   if (S.canal === 'all' && D.canais.length > 1) h += `<div class="card"><h2>Por canal</h2><table><tr><th>Canal</th><th>Bets</th><th>G–R</th><th class="hide-s">Acerto</th><th>Lucro</th><th>ROI</th></tr>
     ${D.canais.map(k => ({ k, x: stats(base.filter(p => p.canal_id === k.id)) })).filter(o => o.x.n).map(o => linhaTipo(esc(o.k.title), o.x)).join('')}</table></div>`;
-  const casas = ['365', '99'].map(c => ({ c, x: stats(base.filter(p => p.casa === c)) })).filter(o => o.x.n);
-  if (casas.length > 1) h += `<div class="card"><h2>Por casa</h2><table><tr><th>Casa</th><th>Bets</th><th>G–R</th><th class="hide-s">Acerto</th><th>Lucro</th><th>ROI</th></tr>${casas.map(o => linhaTipo(CASA[o.c], o.x)).join('')}</table></div>`;
+  const casas = [...new Set(base.map(p => p.casa))].map(c => ({ c, x: stats(base.filter(p => p.casa === c)) })).filter(o => o.x.n);
+  if (casas.length > 1) h += `<div class="card"><h2>Por casa</h2><table><tr><th>Casa</th><th>Bets</th><th>G–R</th><th class="hide-s">Acerto</th><th>Lucro</th><th>ROI</th></tr>${casas.map(o => linhaTipo(CASA[o.c] ?? esc(o.c), o.x)).join('')}</table></div>`;
   const dias = [...new Set(base.map(p => p.date))].sort().reverse().slice(0, 14);
   h += `<div class="card"><h2>Dia a dia</h2><table><tr><th>Dia</th><th>Bets</th><th>G–R</th><th>Lucro</th></tr>${dias.map(d => { const x = stats(base.filter(p => p.date === d)); return `<tr><td>${dm(d)}</td><td>${x.n}</td><td>${x.g}–${x.r}${x.pend ? ` <span class="dim">+${x.pend}⏳</span>` : ''}</td><td class="${cls(x.lucro)}">${uu(x.lucro)}</td></tr>`; }).join('')}</table></div>`;
   const ST = { green: '✅', red: '❌', void: '↩️', postada: '⏳' };
@@ -171,7 +171,7 @@ async function load() {
   try {
     const r = await fetch(API, { headers: { 'X-Tg-Init': init } }), j = await r.json();
     if (!j.ok) throw new Error(j.erro || r.status);
-    S.D = j; document.getElementById('upd').textContent = 'atualizado ' + new Date(j.at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    S.D = j; Object.assign(CASA, Object.fromEntries(Object.entries(j.casas ?? {}).map(([k, v]) => [k, esc(v)]))); document.getElementById('upd').textContent = 'atualizado ' + new Date(j.at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     render();
   } catch (e) { document.getElementById('app').innerHTML = `<div class="card msg">Não consegui carregar (${esc(e.message)}).<br><button class="chip" onclick="load()">Tentar de novo</button></div>`; }
 }

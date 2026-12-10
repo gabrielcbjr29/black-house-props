@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseShare, trackLink, refDoLink, oddDoPrint, oddDaLegenda, tipoDe, lucro } from '../public/tipbet.js';
+import { parseShare, trackLink, refDoLink, oddDoPrint, oddDaLegenda, tipoDe, lucro, slugCasa, domCasa, parseShareX, trackGen, affTemParam, refCurto } from '../public/tipbet.js';
 
 test('link: casa e código; link trackeado com o ref do canal', () => {
   const a = parseShare('olha https://br365.io/sports?shareCode=6TNC77ZKMRK&ref=xxxx');
@@ -39,4 +39,23 @@ test('gabarito automático: pernas só valem se batem com a odd', async () => {
 test('tipo e lucro: bingo acima de 5 (0,1u), simples 1u', () => {
   assert.equal(tipoDe(1.74), 'man'); assert.equal(tipoDe(5), 'man'); assert.equal(tipoDe(7.4), 'manb');
   assert.equal(lucro('green', 1.74, 1), 0.74); assert.equal(lucro('red', 7.4, 0.1), -0.1); assert.equal(lucro('green', 12, 0.1), 1.1); assert.equal(lucro('void', 2, 1), 0);
+});
+
+test('casas extras: cadastro, link da bet pelo domínio e afiliado do grupo', () => {
+  assert.equal(slugCasa('Betano'), 'betano'); assert.equal(slugCasa('Esportes da Sorte!'), 'esportesdasorte');
+  assert.equal(slugCasa('365'), null); assert.equal(slugCasa('99'), null); assert.equal(slugCasa('  '), null);
+  assert.equal(domCasa('https://www.betano.bet.br/sport/x'), 'betano.bet.br'); assert.equal(domCasa('superbet.com'), 'superbet.com'); assert.equal(domCasa('Betano'), null);
+  const casas = [{ id: 'betano', nome: 'Betano', dom: 'betano.bet.br' }, { id: 'superbet', nome: 'Superbet', dom: 'superbet.com' }];
+  // as fixas continuam primeiro
+  assert.equal(parseShareX('https://br365.io/sports?shareCode=6TNC77ZK', casas).casa, '365');
+  const a = parseShareX('bet: https://www.betano.com/bookingcode/?bookingcode=AB12CD).', casas);
+  assert.deepEqual([a.casa, a.code, a.gen], ['betano', 'AB12CD', true]);
+  const b = parseShareX('https://superbet.com/aposta/xyz', casas); assert.deepEqual([b.casa, b.code], ['superbet', null]);
+  assert.equal(parseShareX('https://outra.com/x?code=ABC1', casas), null);
+  // parâmetros do link de afiliado vão para o link da bet; o código da bet fica
+  assert.equal(trackGen(a, 'https://www.betano.com/?btag=XYZ9&lang=pt'), 'https://www.betano.com/bookingcode/?bookingcode=AB12CD&btag=XYZ9');
+  assert.equal(trackGen({ url: 'https://x.com/b?code=SHARE&ref=velho' }, 'https://x.com/?code=AFF&ref=novo'), 'https://x.com/b?code=SHARE&ref=novo');
+  assert.equal(trackGen(b, 'meuref'), 'https://superbet.com/aposta/xyz?ref=meuref');
+  assert.equal(affTemParam('https://bit.ly/abc'), false); assert.equal(affTemParam('https://betano.com/?btag=1'), true); assert.equal(affTemParam('abc12'), true);
+  assert.equal(refCurto('https://betano.com/?lang=pt&btag=XYZ9'), 'btag=XYZ9'); assert.equal(refCurto('abc12'), 'abc12');
 });

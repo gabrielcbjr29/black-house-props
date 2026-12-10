@@ -25,6 +25,60 @@ export function trackLink(sh, ref, dom99 = 'https://99play.icu', dom365 = 'https
   if (ref) { p.set('ref', ref); if (sh.casa === '99') p.set('utm_source', ref); }
   return `https://${host}/sports?${p}`;
 }
+// ---------- casas extras (10/12, pedido do dono: "adicionar uma nova casa e um novo link de afiliado caso eu precise rodar outras") ----------
+// Cada pessoa cadastra nome + site; o link da bet é reconhecido pelo domínio e recebe os parâmetros do link de afiliado do grupo.
+export const CASAS_BASE = { '365': 'BR365', '99': '99play' };
+/* id curto da casa (vai nos botões): só letras e números, sem acento; não pode ser só número nem repetir as fixas */
+export function slugCasa(nome) {
+  const s = String(nome ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16);
+  return s && !/^\d+$/.test(s) && !CASAS_BASE[s] ? s : null;
+}
+/* domínio de um site ou link colado ('https://www.betano.bet.br/x' → 'betano.bet.br') */
+export function domCasa(text) {
+  const m = /(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?=[/:?#\s]|$)/i.exec(String(text ?? '').trim());
+  return m ? m[1].toLowerCase().replace(/^www\./, '') : null;
+}
+const GENERICO = new Set(['www', 'm', 'mobile', 'sport', 'sports', 'br', 'app', 'esporte', 'esportes', 'bet', 'go', 'link', 'com', 'net']);
+/* nome-base do domínio (troca de TLD não quebra: betano.com e betano.bet.br) */
+export const baseDom = dom => String(dom ?? '').split('.').find(p => p.length >= 3 && !GENERICO.has(p)) ?? null;
+export function casaDoHost(host, casas) {
+  const h = String(host ?? '').toLowerCase().replace(/^www\./, ''), labels = h.split('.');
+  return (casas ?? []).find(c => c.dom && (h === c.dom || h.endsWith('.' + c.dom) || (baseDom(c.dom) && labels.includes(baseDom(c.dom))))) ?? null;
+}
+/* link da bet: primeiro as casas fixas (share code); depois as casas da pessoa, pelo domínio (código é opcional) */
+export function parseShareX(text, casas = []) {
+  const b = parseShare(text); if (b) return b;
+  for (const raw of String(text ?? '').match(/https?:\/\/[^\s<>"]+/gi) ?? []) {
+    let u; try { u = new URL(raw.replace(/[).,;]+$/, '')); } catch { continue; }
+    const c = casaDoHost(u.hostname, casas); if (!c) continue;
+    const code = ['shareCode', 'sharecode', 'bookingCode', 'bookingcode', 'betslip', 'code', 'reservationCode'].map(k => u.searchParams.get(k)).find(v => v && /^[A-Za-z0-9_-]{3,40}$/.test(v)) ?? null;
+    return { casa: c.id, code, host: u.hostname.toLowerCase(), url: u.toString(), gen: true };
+  }
+  return null;
+}
+const NAO_COPIA = /^(open|register|lang|locale|redirect|redirect_?url|url|return_?url|next|page|path|sharecode|reservationcode|bookingcode|betslip)$/i;
+const REF_LIKE = /^(ref|refcode|ref_?id|btag|aff|affid|aff_?id|affiliate|affiliate_?id|pid|clickid|cid|promo|promocode|invite|utm_[a-z]+)$/i;
+/* link trackeado das casas extras: o link da bet com os parâmetros do link de afiliado do grupo
+   (só o código, sem link: vira ref=<código>). Parâmetro que já está no link da bet só é trocado se for de afiliado. */
+export function trackGen(sh, aff) {
+  const u = new URL(sh.url), a = String(aff ?? '').trim();
+  if (!a) return u.toString();
+  if (!/^https?:\/\//i.test(a)) { u.searchParams.set('ref', a); return u.toString(); }
+  let au; try { au = new URL(a); } catch { return u.toString(); }
+  for (const [k, v] of au.searchParams) { if (NAO_COPIA.test(k) || (u.searchParams.has(k) && !REF_LIKE.test(k))) continue; u.searchParams.set(k, v); }
+  return u.toString();
+}
+/* o link de afiliado tem algum parâmetro para levar ao link da bet? (link encurtado não tem) */
+export function affTemParam(a) {
+  const t = String(a ?? '').trim(); if (!t) return false; if (!/^https?:\/\//i.test(t)) return true;
+  try { return [...new URL(t).searchParams.keys()].some(k => !NAO_COPIA.test(k)); } catch { return false; }
+}
+/* ref para mostrar (link longo vira "param=valor") */
+export function refCurto(a) {
+  const t = String(a ?? '').trim(); if (!/^https?:\/\//i.test(t)) return t || null;
+  try { const u = new URL(t), ks = [...u.searchParams].filter(([k]) => !NAO_COPIA.test(k)); const r = ks.find(([k]) => REF_LIKE.test(k)) ?? ks[0];
+    return r ? `${r[0]}=${r[1]}` : u.hostname; } catch { return t.slice(0, 40); }
+}
 /* ref de afiliado num link colado pelo dono (ex.: https://link.partnerzz.app/99?open=register&ref=sxzd6) */
 export function refDoLink(text) {
   const m = /[?&]ref=([A-Za-z0-9_-]{3,30})/.exec(String(text ?? '')); if (m) return m[1];
