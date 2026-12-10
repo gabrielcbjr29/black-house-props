@@ -93,7 +93,7 @@ async function canalTela(id: string, chat: number) {
   const lista = xs.map(p => `${st(p)} ${isMan(p) ? `📸 Bet #${p.id} · ${CASA_NOME[p.casa] ?? p.casa} · ${TIPOS[p.band].nome}${p.odd ? ` @${n2(+p.odd)}` : ''}` : p.kind === 'multipla' ? `🎰 Bingo @${n2(+p.odd)} (${(p.legs ?? []).length} pernas)` : `${esc(p.legs?.[0]?.name)} ${mkTxt(p.legs?.[0])} @${n2(+p.odd)}`}`).join('\n');
   return {
     text: `${icon(k)} <b>${esc(k.title)}</b>\n${cfgResumo(k)}\n\n<b>Hoje (${dm(d)})</b>${xs.length ? `\n<blockquote expandable>${lista}</blockquote>\n<i>⏳ link do jogo · 🎟️ bilhete pronto · ✅/❌ resultado</i>` : ': nada entregue ainda.'}`,
-    kb: { inline_keyboard: soBets(k) ? [[B('📊 Resultados', `/rs ${k.id}`), B('📝 Padrões e refs', `/tp ${k.id}`)], [B('⬅️ Grupos', '/menu')]]
+    kb: { inline_keyboard: soBets(k) ? [[B('📊 Resultados', `/rs ${k.id}`), B('📝 Padrões e refs', `/tp ${k.id}`)], [B('✏️ Renomear', `/gr ${k.id}`), B('🗑️ Apagar grupo', `/ga ${k.id}`)], [B('⬅️ Grupos', '/menu')]]
       : [[B('📦 Rodada de hoje', `/rd ${k.id}`)], [B('🔁 Reenviar tudo de hoje', `/rd ${k.id} tudo`), B('📊 Resultados', `/rs ${k.id}`)], [B(`🎚️ Odd mínima ${n2(+(k.cfg?.oddMin ?? 1.4))}`, `/om ${k.id}`), B('📝 Padrão da legenda', `/tp ${k.id}`)], [B('⬅️ Canais', '/menu')]] },
   };
 }
@@ -534,6 +534,22 @@ async function criaGrupo(chat: number, esporte: string, nome: string) {
   return { text: `✅ Grupo <b>${esc(title)}</b> criado. Na 1ª bet eu peço o ref e o padrão (individual e bingo) de cada casa, ou configure já:`,
     kb: { inline_keyboard: [[B('📝 Padrões e refs', `/tp ${k.id}`)], [B('⬅️ Grupos', '/menu')]] } };
 }
+// renomear e apagar (só os grupos de bets da própria pessoa; apagar = arquivar: as bets ficam na planilha)
+async function grupoRenomeia(chat: number, id: string, nome?: string) {
+  const k = await canal(id, chat); if (!k || !soBets(k)) { await putCfg(`TIP_PEND_${chat}`, null); return { text: 'Grupo não encontrado.' }; }
+  if (nome == null) { await putCfg(`TIP_PEND_${chat}`, `gr ${k.id}`); return { text: `✏️ Mande o novo nome de <b>${esc(k.title)}</b>.`, kb: { inline_keyboard: [[B('✖️ Cancelar', `/cn ${k.id}`)]] } }; }
+  await putCfg(`TIP_PEND_${chat}`, null);
+  const title = nome.replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (!title || title.startsWith('/')) return { text: 'Nome inválido.', kb: { inline_keyboard: [[B('⬅️ Grupo', `/cn ${k.id}`)]] } };
+  await sb(`canais?id=eq.${k.id}&owner=eq.${+chat}`, { method: 'PATCH', body: JSON.stringify({ title }) });
+  return canalTela(String(k.id), chat);
+}
+async function grupoApaga(chat: number, id: string, ok?: string) {
+  const k = await canal(id, chat); if (!k || !soBets(k)) return { text: 'Grupo não encontrado.' };
+  if (ok !== 's') return { text: `🗑️ Apagar o grupo <b>${esc(k.title)}</b>? Ele some do menu; as bets dele continuam na sua planilha (CSV).`, kb: { inline_keyboard: [[B('🗑️ Sim, apagar', `/ga ${k.id} s`), B('✖️ Não', `/cn ${k.id}`)]] } };
+  await sb(`canais?id=eq.${k.id}&owner=eq.${+chat}`, { method: 'PATCH', body: JSON.stringify({ ativo: false }) });
+  const m = await menu(chat); return { ...m, text: `🗑️ Grupo ${esc(k.title)} apagado.\n\n${m.text}` };
+}
 // ---------- acessos (10/12, pedido do dono: liberar dois amigos) ----------
 // quem não está liberado e escreve no privado vira pedido (TIP_PEDIDO_<id>); o dono (1º de ALLOWED_CHATS) libera ou recusa
 async function pedidoAcesso(msg: any) {
@@ -579,6 +595,7 @@ async function route(text: string, chat: number, msg?: any) {
   if (pend.startsWith('tpl ')) return salvaTpl(chat, msg, pend);
   if (pend.startsWith('om ')) { await putCfg(`TIP_PEND_${chat}`, null); return oddTela(pend.split(' ')[1], (text.match(/\d+[.,]?\d*/) ?? [''])[0] || 'x', chat); }
   if (pend.startsWith('ng ') && !imgOf(msg)) return criaGrupo(chat, pend.split(' ')[1], text);
+  if (pend.startsWith('gr ') && !imgOf(msg)) return grupoRenomeia(chat, pend.split(' ')[1], text);
   if (/^(ref|tplb|odd) /.test(pend)) { const r = await betPend(chat, msg, pend, text); if (r !== undefined) return r; }
   if (msg && !text.startsWith('/')) { const r = await betEntrada(chat, msg); if (r) return r; }
   const [cmd, a, b, c] = text.trim().split(/\s+/);
@@ -592,7 +609,10 @@ async function route(text: string, chat: number, msg?: any) {
     case '/acessos': case '/lib': case '/neg': case '/rmac': return acessos(chat, cmd, a);
     case '/tp': return tplTela(a, b, chat);
     case '/om': return oddTela(a, b, chat, c === 'todos');
-    case '/bi': case '/bilhete': return bilheteTela();
+    // bilhete pronto (script com o token do leitor) e rodada são só do dono (10/12: os amigos só usam os grupos das bets)
+    case '/bi': case '/bilhete': return String(chat) === await admin() ? bilheteTela() : menu(chat);
+    case '/gr': return grupoRenomeia(chat, a);
+    case '/ga': return grupoApaga(chat, a, b);
     case '/bt': return betCanal(chat, a, b);
     case '/tb': return tplBetTela(a, b, c, chat);
     case '/rf': return refTela(a, b, chat);
@@ -634,8 +654,12 @@ Deno.serve(guarda('tipster', async (req: Request) => {
   }
   if (req.method === 'GET') {
     if (secret && autorizado(req, url, 'setup', secret)) {
-      const a = await TG('setWebhook', { url: FN + 'tipster', secret_token: secret, allowed_updates: ['message', 'callback_query'], drop_pending_updates: true });
-      const b = await TG('setMyCommands', { commands: [{ command: 'menu', description: 'Seus canais e a rodada de cada um' }, { command: 'painel', description: 'Painel das bets (lucro, ROI, acerto)' }, { command: 'pendentes', description: 'Bets em aberto para marcar green/red' }, { command: 'planilha', description: 'Planilha das bets (CSV)' }, { command: 'resultados', description: 'Placar dos canais (hoje, 7 e 30 dias)' }, { command: 'bilhete', description: 'Bilhete pronto na 99play (script)' }] });
+      const a = await TG('setWebhook', { url: FN + 'tipster', secret_token: secret, allowed_updates: ['message', 'callback_query'] });
+      // 10/12: os amigos veem só os comandos das bets; bilhete e acessos aparecem só no chat do dono
+      const base = [{ command: 'menu', description: 'Seus grupos' }, { command: 'painel', description: 'Painel das bets (lucro, ROI, acerto)' }, { command: 'pendentes', description: 'Bets em aberto para marcar green/red' }, { command: 'planilha', description: 'Planilha das bets (CSV)' }, { command: 'resultados', description: 'Placar dos grupos (hoje, 7 e 30 dias)' }];
+      const b = await TG('setMyCommands', { commands: base });
+      const adm = await admin();
+      if (adm) await TG('setMyCommands', { scope: { type: 'chat', chat_id: +adm }, commands: [...base, { command: 'bilhete', description: 'Bilhete pronto na 99play (script)' }, { command: 'acessos', description: 'Quem tem acesso ao bot' }] });
       const m = await TG('setChatMenuButton', { menu_button: { type: 'web_app', text: 'Painel', web_app: { url: PAINEL } } });
       const me = await TG('getMe', {});
       return Response.json({ webhook: a.ok, comandos: b.ok, menu: m.ok, bot: me.result?.username ?? null, erro: a.ok ? null : a.description });
