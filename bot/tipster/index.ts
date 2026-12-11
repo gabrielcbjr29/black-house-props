@@ -686,7 +686,7 @@ async function postGrupoTela(id: string, chat: number, op?: string) {
   if (op === 'rm') { const c = { ...k.cfg }; delete c.tgChat; delete c.tgTitle; delete c.tgTipo; delete c.tgOn; await patchCfg(k, c); return postGrupoTela(id, chat); }
   if (op === 'vinc') { await putCfg(`TIP_PEND_${chat}`, `vinc ${k.id}`);
     return { text: `🔗 <b>Ligar ${esc(k.title)} a um grupo ou canal do Telegram</b>\n1. Adicione o bot como <b>administrador</b> do grupo/canal, com permissão de enviar mensagens (no canal: <b>Publicar mensagens</b>).\n2. Assim que eu virar admin, chego aqui perguntando qual grupo seu é.\n\n<b>Já sou admin?</b>\n• Grupo: mande <code>/vincular</code> lá no grupo (eu apago a mensagem).\n• Canal: encaminhe aqui qualquer post do canal.`, kb: { inline_keyboard: [back] } }; }
-  if (k.cfg?.tgChat) return { text: `📡 <b>Postagem no grupo</b> · ${esc(k.title)}\nLigado a: <b>${esc(k.cfg.tgTitle ?? 'grupo')}</b>\nStatus: ${tgOn(k) ? '✅ ligada' : '⏸️ pausada'}\n\nCada bet montada para ${esc(k.title)} ganha o botão <b>📤 Autorizar e postar</b>. Só depois do seu toque eu posto lá, no padrão do grupo.`,
+  if (k.cfg?.tgChat) return { text: `📡 <b>Postagem no grupo</b> · ${esc(k.title)}\nLigado a: <b>${esc(k.cfg.tgTitle ?? 'grupo')}</b>\nStatus: ${tgOn(k) ? '✅ ligada' : '⏸️ pausada'}\n\nCada bet montada para ${esc(k.title)} ganha o botão <b>📤 Autorizar e postar</b>. Só depois do seu toque eu posto lá, no padrão do grupo.${k.cfg.tgTipo === 'channel' ? `\n\n${AVISO_CANAL}` : ''}`,
     kb: { inline_keyboard: [[tgOn(k) ? B('⏸️ Pausar', `/ag ${k.id} off`) : B('▶️ Ligar', `/ag ${k.id} on`), B('🔗 Trocar o grupo', `/ag ${k.id} vinc`)], [B('📝 Padrões das mensagens', `/tp ${k.id}`)], [B('❌ Desligar deste grupo', `/ag ${k.id} rm`)], back] } };
   return { text: `📡 <b>Postagem no grupo</b> · ${esc(k.title)}: <b>não ligada</b>\nLigue a um grupo ou canal do Telegram onde eu sou admin: cada bet chega com o botão <b>📤 Autorizar e postar</b> e eu posto lá só depois do seu toque. Só os grupos que você ligar.`,
     kb: { inline_keyboard: [[B('🔗 Ligar a um grupo/canal', `/ag ${k.id} vinc`)], back] } };
@@ -702,7 +702,7 @@ async function vincula(chat: number, k: Canal, tg: { id: number; title?: string;
   if (bot.result?.status !== 'administrator' || (tg.type === 'channel' && !bot.result?.can_post_messages)) return { text: `⛔ Ainda não sou admin de ${nome} com permissão de ${tg.type === 'channel' ? 'publicar' : 'enviar'} mensagens. Ajuste lá e tente de novo.`, kb: back };
   await patchCfg(k, { ...k.cfg, tgChat: tg.id, tgTitle: (tg.title ?? 'grupo').slice(0, 60), tgTipo: tg.type ?? null, tgOn: true });
   await putCfg(`TIP_VINC_${chat}`, null);
-  return { text: `✅ <b>${esc(k.title)}</b> ligado a <b>${nome}</b>. Na próxima bet desse grupo aparece o botão 📤 Autorizar e postar.`, kb: { inline_keyboard: [[B('📡 Postagem no grupo', `/ag ${k.id}`)], [B('⬅️ Grupos', '/menu')]] } };
+  return { text: `✅ <b>${esc(k.title)}</b> ligado a <b>${nome}</b>. Na próxima bet desse grupo aparece o botão 📤 Autorizar e postar.${tg.type === 'channel' ? `\n\n${AVISO_CANAL}` : ''}`, kb: { inline_keyboard: [[B('📡 Postagem no grupo', `/ag ${k.id}`)], [B('⬅️ Grupos', '/menu')]] } };
 }
 // virei admin (my_chat_member) ou alguém mandou /vincular no grupo: pergunta no privado qual grupo da pessoa é
 async function ofereceVinculo(uid: number, c: any) {
@@ -720,21 +720,29 @@ async function chatMembro(m: any) {
       await TG('sendMessage', { chat_id: k.owner, parse_mode: 'HTML', text: `⚠️ Não sou mais admin de <b>${esc(c.title ?? 'grupo')}</b>: a postagem de ${esc(k.title)} lá parou. Me adicione de novo como admin para voltar.` });
   }
 }
-// 📤 autorizado: copia o post do privado para o grupo ligado
+const AVISO_CANAL = '⚠️ Em <b>canal</b> o Telegram não deixa bot usar emoji personalizado (só no privado, em grupo e supergrupo): lá eles saem como emoji comum. Para sair igual ao privado, use um grupo/supergrupo no lugar do canal.';
+// 📤 autorizado: posta a bet no grupo ligado
 async function postaGrupo(chat: number, cid: string, mid: string, rid?: string) {
   const k = await canal(cid, chat); if (!k?.cfg?.tgChat) return { text: 'Esse grupo não tem postagem ligada.', kb: { inline_keyboard: [[B('📡 Postagem no grupo', `/ag ${cid}`)]] } };
   if (!tgOn(k)) return { text: '⏸️ A postagem está pausada nesse grupo.', kb: { inline_keyboard: [[B('📡 Postagem no grupo', `/ag ${k.id}`)]] } };
   const p = rid ? await betRow(rid, chat) : null, flag = `TIP_PP_${chat}_${mid}`;
   if (p?.fids?.grp || (!p && await cfgV(flag))) return { text: `✅ Essa bet já foi postada em ${esc(k.cfg.tgTitle)}.` };
   const out = +(p?.fids?.out ?? mid); if (!out) return { text: 'Não achei o post dessa bet. Toque em 🔁 Refazer o post e autorize de novo.' };
-  let r = await TG('copyMessage', { chat_id: k.cfg.tgChat, from_chat_id: chat, message_id: out });
+  // 11/12: emoji personalizado só vale em mensagem ENVIADA pelo bot (dono com Premium; privado, grupo e supergrupo, canal fora):
+  // com a bet gravada o post sai direto, no padrão do grupo; sem ela (planilha desligada), cópia do privado como antes
+  const cap = p?.link ? capDaBet(p, k) : null;
+  const envia = (dest: number | string) => !cap ? TG('copyMessage', { chat_id: dest, from_chat_id: chat, message_id: out })
+    : p.fids?.ph ? capEnvia(p.fids.pt === 'doc' ? 'sendDocument' : 'sendPhoto', { chat_id: dest, [p.fids.pt === 'doc' ? 'document' : 'photo']: p.fids.ph, caption: cap.text, caption_entities: cap.entities }, 'caption')
+    : capEnvia('sendMessage', { chat_id: dest, text: cap.text, entities: cap.entities, link_preview_options: { is_disabled: true } }, 'text');
+  let r = await envia(k.cfg.tgChat);
   if (!r.ok && r.parameters?.migrate_to_chat_id) { // o grupo virou supergrupo: o id muda
-    await patchCfg(k, { ...k.cfg, tgChat: r.parameters.migrate_to_chat_id }); r = await TG('copyMessage', { chat_id: r.parameters.migrate_to_chat_id, from_chat_id: chat, message_id: out }); }
+    await patchCfg(k, { ...k.cfg, tgChat: r.parameters.migrate_to_chat_id }); r = await envia(r.parameters.migrate_to_chat_id); }
   if (!r.ok) return { text: `⚠️ Não consegui postar em <b>${esc(k.cfg.tgTitle)}</b>: ${esc(r.description ?? 'erro')}.\nConfira se sou admin com permissão de enviar mensagens.`, kb: { inline_keyboard: [[B('🔁 Tentar de novo', `/pp ${k.id} ${mid}${rid ? ' ' + rid : ''}`)], [B('📡 Postagem no grupo', `/ag ${k.id}`)]] } };
   const grp = { chat: k.cfg.tgChat, msg: r.result?.message_id, at: new Date().toISOString() };
   if (p) { const [q] = await sb(`channel_posts?id=eq.${p.id}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ fids: { ...p.fids, grp } }) }); await redesenhaCtrl(q); }
   else await putCfg(flag, grp.at);
-  return { text: `📤 Postado em <b>${esc(k.cfg.tgTitle)}</b>.` };
+  const semEmoji = k.cfg.tgTipo === 'channel' && cap?.entities?.some((e: any) => e.type === 'custom_emoji');
+  return { text: `📤 Postado em <b>${esc(k.cfg.tgTitle)}</b>.${semEmoji ? `\n${AVISO_CANAL}` : ''}` };
 }
 // ---------- acessos (10/12, pedido do dono: liberar dois amigos) ----------
 // quem não está liberado e escreve no privado vira pedido (TIP_PEDIDO_<id>); o dono (1º de ALLOWED_CHATS) libera ou recusa
