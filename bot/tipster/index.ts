@@ -93,8 +93,8 @@ async function canalTela(id: string, chat: number) {
   const lista = xs.map(p => `${st(p)} ${isMan(p) ? `📸 Bet #${p.id} · ${casaNome(p.casa)} · ${TIPOS[p.band].nome}${p.odd ? ` @${n2(+p.odd)}` : ''}` : p.kind === 'multipla' ? `🎰 Bingo @${n2(+p.odd)} (${(p.legs ?? []).length} pernas)` : `${esc(p.legs?.[0]?.name)} ${mkTxt(p.legs?.[0])} @${n2(+p.odd)}`}`).join('\n');
   return {
     text: `${icon(k)} <b>${esc(k.title)}</b>\n${cfgResumo(k)}\n\n<b>Hoje (${dm(d)})</b>${xs.length ? `\n<blockquote expandable>${lista}</blockquote>\n<i>⏳ link do jogo · 🎟️ bilhete pronto · ✅/❌ resultado</i>` : ': nada entregue ainda.'}`,
-    kb: { inline_keyboard: soBets(k) ? [[B('📊 Resultados', `/rs ${k.id}`), B('📝 Padrões e refs', `/tp ${k.id}`)], [B(`📡 Postagem no grupo${tgOn(k) ? ' ✅' : ''}`, `/ag ${k.id}`)], [B('✏️ Renomear', `/gr ${k.id}`), B('🗑️ Apagar grupo', `/ga ${k.id}`)], [B('⬅️ Grupos', '/menu')]]
-      : [[B('📦 Rodada de hoje', `/rd ${k.id}`)], [B('🔁 Reenviar tudo de hoje', `/rd ${k.id} tudo`), B('📊 Resultados', `/rs ${k.id}`)], [B(`🎚️ Odd mínima ${n2(+(k.cfg?.oddMin ?? 1.4))}`, `/om ${k.id}`), B('📝 Padrão da legenda', `/tp ${k.id}`)], [B(`📡 Postagem no grupo${tgOn(k) ? ' ✅' : ''}`, `/ag ${k.id}`)], [B('⬅️ Canais', '/menu')]] },
+    kb: { inline_keyboard: soBets(k) ? [[B('📊 Resultados', `/rs ${k.id}`), B('📝 Padrões e refs', `/tp ${k.id}`)], ...(grupoOk(chat) ? [[B(`📡 Postagem no grupo${tgOn(k) ? ' ✅' : ''}`, `/ag ${k.id}`)]] : []), [B('✏️ Renomear', `/gr ${k.id}`), B('🗑️ Apagar grupo', `/ga ${k.id}`)], [B('⬅️ Grupos', '/menu')]]
+      : [[B('📦 Rodada de hoje', `/rd ${k.id}`)], [B('🔁 Reenviar tudo de hoje', `/rd ${k.id} tudo`), B('📊 Resultados', `/rs ${k.id}`)], [B(`🎚️ Odd mínima ${n2(+(k.cfg?.oddMin ?? 1.4))}`, `/om ${k.id}`), B('📝 Padrão da legenda', `/tp ${k.id}`)], ...(grupoOk(chat) ? [[B(`📡 Postagem no grupo${tgOn(k) ? ' ✅' : ''}`, `/ag ${k.id}`)]] : []), [B('⬅️ Canais', '/menu')]] },
   };
 }
 // ---------- resultados ----------
@@ -650,7 +650,12 @@ async function refazPost(chat: number, rid: string) {
 // Cada bet montada ganha "📤 Autorizar e postar": só com o toque o bot copia o post (print + legenda no padrão) para lá.
 let BOT_ID: number | null = null;
 const botId = async () => BOT_ID ??= (await TG('getMe', {})).result?.id ?? null;
-function tgOn(k?: Canal) { return !!(k?.cfg?.tgChat && k?.cfg?.tgOn !== false); }
+// 11/12 (pedido do dono): a postagem no grupo só vale para quem está em TIP_GRUPO_OK (ids por vírgula; padrão = só o dono).
+// Carregada no começo de cada requisição (grupoLib); quem não está não vê o 📡, nem o 📤, e o bot não oferece vínculo.
+let GRUPO_OK = new Set<string>();
+const grupoLib = async () => (GRUPO_OK = new Set((await cfgV('TIP_GRUPO_OK', await admin())).split(',').map(s => s.trim()).filter(Boolean)));
+const grupoOk = (chat: number | string) => GRUPO_OK.has(String(chat));
+function tgOn(k?: Canal) { return !!(k?.cfg?.tgChat && k?.cfg?.tgOn !== false && grupoOk(k.owner)); }
 const patchCfg = (k: Canal, cfg: any) => sb(`canais?id=eq.${k.id}`, { method: 'PATCH', body: JSON.stringify({ cfg }) });
 async function postGrupoTela(id: string, chat: number, op?: string) {
   const k = await canal(id, chat); if (!k) return { text: 'Grupo não encontrado.' };
@@ -687,7 +692,7 @@ async function ofereceVinculo(uid: number, c: any) {
 async function chatMembro(m: any) {
   const st = m.new_chat_member?.status, uid = m.from?.id, c = m.chat;
   if (!c || c.type === 'private') return;
-  if (st === 'administrator') { if (uid && (await allowed()).includes(String(uid))) await ofereceVinculo(uid, c); return; }
+  if (st === 'administrator') { if (uid && grupoOk(uid)) await ofereceVinculo(uid, c); return; }
   if (['left', 'kicked', 'member', 'restricted'].includes(st)) { // perdi o admin: avisa quem tinha ligado
     for (const k of (await sb(`canais?cfg->>tgChat=eq.${+c.id}&ativo=eq.true&select=id,title,owner,cfg`)) ?? [])
       await TG('sendMessage', { chat_id: k.owner, parse_mode: 'HTML', text: `⚠️ Não sou mais admin de <b>${esc(c.title ?? 'grupo')}</b>: a postagem de ${esc(k.title)} lá parou. Me adicione de novo como admin para voltar.` });
@@ -781,11 +786,11 @@ async function route(text: string, chat: number, msg?: any) {
     case '/bt': return betCanal(chat, a, b);
     case '/tb': return tplBetTela(a, b, c, chat, d);
     case '/rp': return refazPost(chat, a);
-    case '/ag': return postGrupoTela(a, chat, b);
-    case '/pp': return postaGrupo(chat, a, b, c);
+    case '/ag': return grupoOk(chat) ? postGrupoTela(a, chat, b) : menu(chat);
+    case '/pp': return grupoOk(chat) ? postaGrupo(chat, a, b, c) : menu(chat);
     case '/pa': return padroesTela(chat);
     case '/vincular': return { text: '📡 Para ligar um grupo do Telegram: abra o grupo seu aqui no bot → 📡 Postagem no grupo.', kb: { inline_keyboard: [[B('⬅️ Grupos', '/menu')]] } };
-    case '/vc': { const k = await canal(a, chat); let v: any = null; try { v = JSON.parse(await cfgV(`TIP_VINC_${chat}`, 'null')); } catch { /* sem pedido */ }
+    case '/vc': { if (!grupoOk(chat)) return menu(chat); const k = await canal(a, chat); let v: any = null; try { v = JSON.parse(await cfgV(`TIP_VINC_${chat}`, 'null')); } catch { /* sem pedido */ }
       if (!k || !v?.id) return { text: 'O pedido expirou. Me adicione de novo como admin (ou mande /vincular no grupo).' }; return vincula(chat, k, v); }
     case '/rf': return refTela(a, b, chat);
     case '/ca': case '/casas': return casasTela(chat, a, b, c);
@@ -801,6 +806,7 @@ async function route(text: string, chat: number, msg?: any) {
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'x-tg-init, content-type', 'Access-Control-Allow-Methods': 'GET, OPTIONS' };
 Deno.serve(guarda('tipster', async (req: Request) => {
   const url = new URL(req.url), secret = await cfgV('TIP_WEBHOOK_SECRET');
+  await grupoLib();
   // painel (mini app no Telegram): só com o initData assinado pelo Telegram de um usuário liberado
   if (url.searchParams.has('painel')) {
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
@@ -846,7 +852,7 @@ Deno.serve(guarda('tipster', async (req: Request) => {
   if (up.my_chat_member) { await chatMembro(up.my_chat_member).catch(e => registraErro('tipster', e)); return new Response('ok'); }
   if (up.message && up.message.chat?.type !== 'private') {
     const gm = up.message;
-    if (/^\/vincular(@\w+)?(\s|$)/i.test(gm.text ?? '') && gm.from && (await allowed()).includes(String(gm.from.id))) {
+    if (/^\/vincular(@\w+)?(\s|$)/i.test(gm.text ?? '') && gm.from && grupoOk(gm.from.id)) {
       await ofereceVinculo(gm.from.id, gm.chat).catch(e => registraErro('tipster', e)); await TG('deleteMessage', { chat_id: gm.chat.id, message_id: gm.message_id }); }
     return new Response('ok');
   }
