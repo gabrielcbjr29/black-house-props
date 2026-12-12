@@ -694,8 +694,10 @@ async function postGrupoTela(id: string, chat: number, op?: string) {
 async function vincula(chat: number, k: Canal, tg: { id: number; title?: string; type?: string }) {
   await putCfg(`TIP_PEND_${chat}`, null);
   const back = { inline_keyboard: [[B('📡 Postagem no grupo', `/ag ${k.id}`)]] }, nome = esc(tg.title ?? 'esse chat');
-  // nunca nos canais do próprio sistema (postagem automática do bot de Props e o canal do gabarito, onde não se posta)
-  if (((await sb(`canais?chat_id=eq.${+tg.id}&select=id`)) ?? []).length) return { text: `⛔ ${nome} já é um canal do sistema. Não ligo para não postar duas vezes.`, kb: back };
+  // canal do sistema: nunca o do gabarito (onde não se posta) nem o de outra pessoa; o do próprio dono pode
+  // (11/12, pedido do dono: as bets dele no GREENDOG, junto com as entradas automáticas)
+  const sis: any[] = (await sb(`canais?chat_id=eq.${+tg.id}&select=id,owner,cfg`)) ?? [];
+  if (sis.some(s => s.cfg?.gabarito || String(s.owner) !== String(chat))) return { text: `⛔ ${nome} é um canal do sistema que não recebe post do bot. Não ligo.`, kb: back };
   const eu = await TG('getChatMember', { chat_id: tg.id, user_id: chat });
   if (!['creator', 'administrator'].includes(eu.result?.status)) return { text: `⛔ Você precisa ser admin de ${nome} para ligar.`, kb: back };
   const bot = await TG('getChatMember', { chat_id: tg.id, user_id: await botId() });
