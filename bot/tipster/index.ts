@@ -76,7 +76,7 @@ async function menu(chat: number) {
     kb: { inline_keyboard: [...ks.map(k => [B(`${icon(k)} ${k.title}`, `/cn ${k.id}`)]), [B('➕ Novo grupo', '/ng')], [B('🏠 Casas', '/ca'), B('🔗 Links', '/lk'), B('📝 Padrões', '/pa')],
       ...(plan ? [[{ text: '📊 Painel', web_app: { url: PAINEL } }, B('⏳ Pendentes', '/pd'), B('📄 Planilha', '/csv')]] : []),
       [B(plan ? '📄 Planilha: ✅ ligada' : '📄 Planilha: ⛔ desligada', '/pl'), B('📊 Placar geral', '/rs 0')],
-      ...(ks.some(k => !soBets(k)) ? [[B('🎟️ Bilhete na 99play', '/bi')]] : []), ...(adm ? [[B('👥 Acessos', '/acessos')]] : [])] },
+      ...(ks.some(k => !soBets(k)) ? [[B('🎟️ Bilhete na 99play', '/bi')]] : []), ...(adm ? [[B('👥 Acessos', '/acessos'), B('🕸️ Rede de disparo', '/rw')]] : [])] },
   };
 }
 function cfgResumo(k: Canal) {
@@ -369,7 +369,8 @@ async function postaBet(chat: number, k: Canal, s: any, nota = '') {
   if (!sent.ok) return { text: `⚠️ O Telegram não aceitou o post (${esc(sent.description)}). Tente de novo.` };
   await putBet(chat, null); await putCfg(`TIP_PEND_${chat}`, null);
   // 10/12: planilha desligada (escolha de cada pessoa): o post sai no padrão, mas nada é gravado
-  if (!(await planOn(chat))) return { text: `${nota ? nota + '\n' : ''}✅ Bet pronta acima (${esc(k.title)}). 📄 Planilha desligada: não planilhei.`, kb: { inline_keyboard: [...(tgOn(k) ? [[B(`📤 Autorizar e postar em ${k.cfg.tgTitle}`.slice(0, 60), `/pp ${k.id} ${sent.result?.message_id}`)]] : []), [B('📄 Ligar a planilha', '/pl')]] } };
+  if (!(await planOn(chat))) { const al = grupoOk(chat) ? (await alvos(k)).ks : [];
+    return { text: `${nota ? nota + '\n' : ''}✅ Bet pronta acima (${esc(k.title)}). 📄 Planilha desligada: não planilhei.`, kb: { inline_keyboard: [...(al.length ? [[B((al.length > 1 ? `📤 Autorizar e postar nos ${al.length} grupos` : `📤 Autorizar e postar em ${al[0].cfg.tgTitle}`).slice(0, 60), `/pp ${k.id} ${sent.result?.message_id}`)]] : []), [B('📄 Ligar a planilha', '/pl')]] } }; }
   const [row] = await sb('channel_posts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({
     canal_id: k.id, date: etDate(), kind: T.kind, band, odd: s.odd ?? null, stake: T.u, status: 'postada', legs: [], link: url,
     share_code: s.sh.code ? (s.sh.rv ? 'R:' : '') + s.sh.code : null, casa, owner_chat: chat, pkey: `man-${chat}-${s.src}`, posted_at: new Date().toISOString(),
@@ -400,14 +401,17 @@ async function ctrlTela(p: any, k?: Canal, nota = '') {
   k ??= ((await sb(`canais?id=eq.${+p.canal_id}&select=id,title,owner,cfg`)) ?? [])[0]; const T = TIPOS[p.band] ?? TIPOS.man, aberto = p.status === 'postada', so = !!capJ(p).so;
   const odd = p.odd ? `<b>@${n2(+p.odd)}</b>` : p.fids?.ph ? '⏳ lendo a odd no print (alguns minutos)… ou mande a odd aqui (ex.: <code>1,74</code>)' : 'mande a odd aqui (ex.: <code>1,74</code>)';
   const gab = gabTxt(p), auto = (p.legs ?? []).length || (capJ(p).esporte === 'Futebol' && capJ(p).ocr);
+  // 12/12: numa rede de disparo o 📤 vale para todos os grupos dela; mostra onde já foi e o que falta
+  const gs = grpsDe(p), al = !so && p.link && grupoOk(p.owner_chat) ? (await alvos(k)).ks : [], falta = al.filter(x => !gs.some(g => mesmo(g.canal, x.id)));
+  const ondeFoi = gs.map(g => esc(g.title ?? k?.cfg?.tgTitle ?? 'grupo')).join(', ');
   return {
-    text: `${nota ? nota + '\n' : ''}📸 <b>${esc(k?.title ?? 'Canal')}</b> · ${casaNome(p.casa)} · #${p.id}\n<blockquote>${T.nome} · ${n1(T.u)}u${p.band === 'super' ? ' (bônus)' : ''}\nOdd: ${odd}\n${so || !p.link ? `📝 só planilha (${dm(p.date)}, sem post)` : `🔗 <a href="${esc(p.link)}">link trackeado</a> (ref ${esc(refCurto(p.fids?.ref) ?? '—')})${p.fids?.grp ? `\n📤 postado em ${esc(k?.cfg?.tgTitle ?? 'grupo')} às ${new Date(p.fids.grp.at).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })}` : ''}`}\n${stTxt(p)}${gab ? '\n' + gab : ''}</blockquote>${aberto ? `\n${so ? '' : '☝️ ' + (tgOn(k) && !p.fids?.grp ? 'Toque em 📤 para eu postar no grupo, ou encaminhe o post acima. ' : p.fids?.grp ? '' : 'Encaminhe ou copie o post acima para o grupo. ')}${auto ? 'O resultado entra sozinho depois do jogo (ou marque aqui).' : 'Quando sair o resultado, marque aqui.'}` : ''}`,
+    text: `${nota ? nota + '\n' : ''}📸 <b>${esc(k?.title ?? 'Canal')}</b> · ${casaNome(p.casa)} · #${p.id}\n<blockquote>${T.nome} · ${n1(T.u)}u${p.band === 'super' ? ' (bônus)' : ''}\nOdd: ${odd}\n${so || !p.link ? `📝 só planilha (${dm(p.date)}, sem post)` : `🔗 <a href="${esc(p.link)}">link trackeado</a> (ref ${esc(refCurto(p.fids?.ref) ?? '—')})${gs.length ? `\n📤 postado em ${ondeFoi} às ${hhmm(gs[0].at)}` : ''}`}\n${stTxt(p)}${gab ? '\n' + gab : ''}</blockquote>${aberto ? `\n${so ? '' : '☝️ ' + (falta.length ? `Toque em 📤 para eu postar ${al.length > 1 ? `nos ${falta.length} grupos` : 'no grupo'}, ou encaminhe o post acima. ` : gs.length ? '' : 'Encaminhe ou copie o post acima para o grupo. ')}${auto ? 'O resultado entra sozinho depois do jogo (ou marque aqui).' : 'Quando sair o resultado, marque aqui.'}` : ''}`,
     kb: { inline_keyboard: [
       aberto ? [B('✅ Green', `/bs ${p.id} g`), B('❌ Red', `/bs ${p.id} r`), B('↩️ Anulada', `/bs ${p.id} v`)] : [B('🔓 Reabrir', `/bs ${p.id} p`)],
       [B('✏️ Odd', `/bo ${p.id}`), B(`🔁 ${T.nome}`, `/bk ${p.id}`), B('🗑️', `/bd ${p.id}`)],
       ...(so || !p.link ? [] : [[B('📝 Trocar o padrão', `/tb ${p.canal_id} ${tokDe(p.casa, p.band === 'manb')} ${p.id}`), B('🔁 Refazer o post', `/rp ${p.id}`)]]),
-      ...(aberto && !so && p.link && tgOn(k) && !p.fids?.grp ? [[B(`📤 Autorizar e postar em ${k!.cfg.tgTitle}`.slice(0, 60), `/pp ${k!.id} ${p.fids?.out ?? 0} ${p.id}`)]] : []),
-      ...(!so && p.link && p.fids?.grp?.msg && grupoOk(p.owner_chat) ? [[B(`✏️ Corrigir o post em ${k?.cfg?.tgTitle ?? 'grupo'}`.slice(0, 60), `/cg ${p.id}`)]] : []),
+      ...(aberto && falta.length ? [[B((al.length > 1 ? `📤 Autorizar e postar nos ${falta.length} grupos` : `📤 Autorizar e postar em ${falta[0].cfg.tgTitle}`).slice(0, 60), `/pp ${k!.id} ${p.fids?.out ?? 0} ${p.id}`)]] : []),
+      ...(!so && p.link && gs.some(g => g.msg) && grupoOk(p.owner_chat) ? [[B((gs.length > 1 ? `✏️ Corrigir os posts nos ${gs.length} grupos` : `✏️ Corrigir o post em ${gs[0].title ?? k?.cfg?.tgTitle ?? 'grupo'}`).slice(0, 60), `/cg ${p.id}`)]] : []),
       [{ text: '📊 Painel', web_app: { url: PAINEL } }, B('⏳ Pendentes', '/pd')]] },
   };
 }
@@ -512,7 +516,9 @@ async function betPend(chat: number, msg: any, pend: string, text: string) {
     await sb(`canais?id=eq.${k.id}`, { method: 'PATCH', body: JSON.stringify({ cfg: { ...k.cfg, [key]: { ...(k.cfg?.[key] ?? {}), [casa]: { text: text0, entities: ents } } } }) });
     await putCfg(`TIP_PEND_${chat}`, null);
     const k2 = (await canal(id, chat))!, outro = tokDe(casa, !tokBingo(x)), falta = !k2.cfg?.[tplKey(outro)]?.[casa]?.text;
-    const nota = `📝 Padrão ${tokNome(x)} de ${esc(k.title)} salvo (fica até você trocar).`;
+    // 12/12: padrão salvo no ⭐ de uma rede de disparo → copiado para os outros grupos da rede
+    const rede = await redeDe(k.id), n = rede && mesmo(rede.base, k.id) ? await copiaPadroes(rede) : 0;
+    const nota = `📝 Padrão ${tokNome(x)} de ${esc(k.title)} salvo (fica até você trocar).${n ? ` Copiado para os ${n} outros grupos da rede ${esc(rede!.nome)}.` : ''}`;
     // 11/12: veio de uma bet (📝 Trocar o padrão na mensagem de controle) → oferece refazer aquele post no padrão novo
     if (rid) return { text: `${nota}\nRefazer a bet #${rid} no padrão novo?`, kb: { inline_keyboard: [[B(`🔁 Refazer a bet #${rid}`, `/rp ${rid}`)], [B('⬅️ Padrões', `/tp ${k.id}`)]] } };
     return s?.sh ? postaBet(chat, k2, s, nota) : { text: nota + (falta ? `\nQuer salvar também o padrão ${tokNome(outro)}?` : ''),
@@ -641,30 +647,36 @@ function capDaBet(p: any, k: Canal) {
 // ✏️ corrige no grupo do Telegram o post que já foi (11/12, pedido do dono: "caso eu envie um padrão de escrita errado"):
 // edita a mesma mensagem lá (não apaga nem posta de novo), com o padrão atual. Só com o toque do dono da bet.
 async function corrigeGrupo(chat: number, rid: string) {
-  const p = await betRow(rid, chat); if (!p?.fids?.grp?.msg || !p.link) return { text: 'Essa bet não foi postada em grupo.' };
+  const p = await betRow(rid, chat), gs = grpsDe(p).filter(g => g.msg); if (!gs.length || !p.link) return { text: 'Essa bet não foi postada em grupo.' };
   const k = await canal(p.canal_id, chat); if (!k) return { text: 'Grupo não encontrado.' };
-  const cap = capDaBet(p, k), alvo = { chat_id: p.fids.grp.chat, message_id: p.fids.grp.msg };
-  const r = p.fids.ph ? await capEnvia('editMessageCaption', { ...alvo, caption: cap.text, caption_entities: cap.entities }, 'caption')
-    : await capEnvia('editMessageText', { ...alvo, text: cap.text, entities: cap.entities, link_preview_options: { is_disabled: true } }, 'text');
-  const nome = esc(k.cfg?.tgTitle ?? 'grupo');
-  if (!r.ok && /not modified/i.test(r.description ?? '')) return { text: `✅ O post em <b>${nome}</b> já está no padrão atual. Se o padrão está errado, toque em 📝 Trocar o padrão primeiro.`, kb: { inline_keyboard: [[B('📝 Trocar o padrão', `/tb ${k.id} ${tokDe(p.casa, p.band === 'manb')} ${p.id}`)]] } };
-  if (!r.ok) return { text: `⚠️ Não consegui corrigir em <b>${nome}</b>: ${esc(r.description ?? 'erro')}.\nSe a mensagem foi apagada lá, ela não volta; confira também se ainda sou admin.`, kb: { inline_keyboard: [[B('🔁 Tentar de novo', `/cg ${p.id}`)]] } };
-  const [q] = await sb(`channel_posts?id=eq.${p.id}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ cap: JSON.stringify({ ...capJ(p), t: cap.text }), fids: { ...p.fids, grp: { ...p.fids.grp, ed: new Date().toISOString() } } }) });
-  await redesenhaCtrl(q);
-  return { text: `✏️ Post da bet #${p.id} corrigido em <b>${nome}</b>, no padrão atual.` };
+  const { base } = await alvos(k), cap = capRede(p, k, base), ed = new Date().toISOString(), tb = [B('📝 Trocar o padrão', `/tb ${(base && temTpl(base, p) && mesmo(base.owner, chat) ? base : k).id} ${tokDe(p.casa, p.band === 'manb')} ${p.id}`)];
+  const feitos: string[] = [], iguais: string[] = [], erros: string[] = [];
+  for (const g of gs) {
+    const nome = `<b>${esc(g.title ?? k.cfg?.tgTitle ?? 'grupo')}</b>`, alvo = { chat_id: g.chat, message_id: g.msg };
+    const r = p.fids.ph ? await capEnvia('editMessageCaption', { ...alvo, caption: cap.text, caption_entities: cap.entities }, 'caption')
+      : await capEnvia('editMessageText', { ...alvo, text: cap.text, entities: cap.entities, link_preview_options: { is_disabled: true } }, 'text');
+    if (r.ok) { feitos.push(nome); g.ed = ed; } else if (/not modified/i.test(r.description ?? '')) iguais.push(nome); else erros.push(`${nome}: ${esc(r.description ?? 'erro')}`);
+  }
+  if (!feitos.length && !erros.length) return { text: `✅ O post em ${iguais.join(', ')} já está no padrão atual. Se o padrão está errado, toque em 📝 Trocar o padrão primeiro.`, kb: { inline_keyboard: [tb] } };
+  if (feitos.length) { const grps = p.fids.grps ? p.fids.grps.map((g: any) => gs.find(x => mesmo(x.canal, g.canal)) ?? g) : undefined;
+    const [q] = await sb(`channel_posts?id=eq.${p.id}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ cap: JSON.stringify({ ...capJ(p), t: cap.text }), fids: { ...p.fids, ...(grps ? { grps } : {}), grp: { ...p.fids.grp, ed } } }) });
+    await redesenhaCtrl(q); }
+  return { text: `${feitos.length ? `✏️ Post da bet #${p.id} corrigido em ${feitos.join(', ')}, no padrão atual.` : ''}${iguais.length ? `\nJá estava certo em ${iguais.join(', ')}.` : ''}${erros.length ? `\n⚠️ Não consegui corrigir em:\n${erros.join('\n')}\nSe a mensagem foi apagada lá, ela não volta; confira também se ainda sou admin.` : ''}`.trim(),
+    ...(erros.length ? { kb: { inline_keyboard: [[B('🔁 Tentar de novo', `/cg ${p.id}`)]] } } : {}) };
 }
 async function refazPost(chat: number, rid: string) {
   const p = await betRow(rid, chat); if (!p || !p.link) return { text: 'Bet não encontrada (ou é só planilha, sem post).' };
   const k = await canal(p.canal_id, chat); if (!k) return { text: 'Grupo não encontrado.' };
-  const cap = capDaBet(p, k);
+  const cap = capRede(p, k, (await alvos(k)).base);
   const sent = p.fids?.ph
     ? await capEnvia(p.fids.pt === 'doc' ? 'sendDocument' : 'sendPhoto', { chat_id: chat, [p.fids.pt === 'doc' ? 'document' : 'photo']: p.fids.ph, caption: cap.text, caption_entities: cap.entities }, 'caption')
     : await capEnvia('sendMessage', { chat_id: chat, text: cap.text, entities: cap.entities, link_preview_options: { is_disabled: true } }, 'text');
   if (!sent.ok) return { text: `⚠️ O Telegram não aceitou o post (${esc(sent.description)}).` };
   const [q] = await sb(`channel_posts?id=eq.${p.id}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ cap: JSON.stringify({ ...capJ(p), t: cap.text }), fids: { ...p.fids, out: sent.result?.message_id } }) });
   await redesenhaCtrl(q);
-  if (p.fids?.grp?.msg && grupoOk(chat)) return { text: `🔁 Bet #${p.id} refeita acima, no padrão atual de ${esc(k.title)}.\nEla já está postada em <b>${esc(k.cfg?.tgTitle ?? 'grupo')}</b>. Corrigir lá também? (edito a mesma mensagem, sem postar de novo)`,
-    kb: { inline_keyboard: [[B(`✏️ Corrigir em ${k.cfg?.tgTitle ?? 'grupo'}`.slice(0, 60), `/cg ${p.id}`)]] } };
+  const gs = grpsDe(p).filter(g => g.msg), onde = gs.length > 1 ? `${gs.length} grupos` : (gs[0]?.title ?? k.cfg?.tgTitle ?? 'grupo');
+  if (gs.length && grupoOk(chat)) return { text: `🔁 Bet #${p.id} refeita acima, no padrão atual.\nEla já está postada em <b>${esc(onde)}</b>. Corrigir lá também? (edito a mesma mensagem, sem postar de novo)`,
+    kb: { inline_keyboard: [[B(`✏️ Corrigir em ${onde}`.slice(0, 60), `/cg ${p.id}`)]] } };
   return { text: `🔁 Bet #${p.id} refeita acima, no padrão atual de ${esc(k.title)}.` };
 }
 // ---------- 📡 postagem direto no grupo (11/12, pedido do dono) ----------
@@ -679,6 +691,68 @@ const grupoLib = async () => (GRUPO_OK = new Set((await cfgV('TIP_GRUPO_OK', awa
 const grupoOk = (chat: number | string) => GRUPO_OK.has(String(chat));
 function tgOn(k?: Canal) { return !!(k?.cfg?.tgChat && k?.cfg?.tgOn !== false && grupoOk(k.owner)); }
 const patchCfg = (k: Canal, cfg: any) => sb(`canais?id=eq.${k.id}`, { method: 'PATCH', body: JSON.stringify({ cfg }) });
+// ---------- 🕸️ Rede de disparo (12/12, pedido do dono: "toda vez que autorizarmos uma tip o bot vai disparar nos 3") ----------
+// bot_config.TIP_REDES = [{id, nome, base, grupos}]: o 📤 de uma bet de QUALQUER grupo da rede posta a MESMA mensagem em todos
+// os grupos dela com postagem ligada. O texto sai no padrão do ⭐ (base) para a casa da bet, senão no do grupo da bet; os
+// padrões do ⭐ são copiados para os outros (ao entrar, ao salvar no ⭐ e no 🔄). Só o dono (admin) monta as redes.
+type Rede = { id: string; nome: string; base: number; grupos: number[] };
+const redes = async (): Promise<Rede[]> => { try { const x = JSON.parse(await cfgV('TIP_REDES', '[]')); return Array.isArray(x) ? x : []; } catch { return []; } };
+const salvaRedes = (xs: Rede[]) => putCfg('TIP_REDES', JSON.stringify(xs));
+const mesmo = (a: unknown, b: unknown) => String(a) === String(b);
+const redeDe = async (id: number | string) => (await redes()).find(r => r.grupos.some(g => mesmo(g, id)));
+const canalId = async (id: number | string): Promise<Canal | undefined> => ((await sb(`canais?id=eq.${+id}&ativo=eq.true&select=id,title,owner,cfg`)) ?? [])[0];
+// grupos que recebem o 📤 de uma bet de k: a rede inteira (só os com postagem ligada), senão só o próprio k
+async function alvos(k?: Canal): Promise<{ ks: Canal[]; rede?: Rede; base?: Canal }> {
+  if (!k) return { ks: [] };
+  const r = await redeDe(k.id); if (!r) return { ks: tgOn(k) ? [k] : [] };
+  const all = (await Promise.all(r.grupos.map(g => mesmo(g, k.id) ? k : canalId(g)))).filter(Boolean) as Canal[];
+  return { ks: all.filter(tgOn), rede: r, base: all.find(x => mesmo(x.id, r.base)) };
+}
+const temTpl = (c: Canal | undefined, p: any) => !!(c?.cfg?.tplBet?.[p.casa]?.text || (p.band === 'manb' && c?.cfg?.tplBetB?.[p.casa]?.text));
+const capRede = (p: any, k: Canal, base?: Canal) => capDaBet(p, base && temTpl(base, p) ? base : k);
+// onde a bet já foi postada: fids.grps (lista, desde 12/12) ou o fids.grp antigo (um grupo só)
+const grpsDe = (p: any): any[] => p?.fids?.grps ?? (p?.fids?.grp ? [{ canal: p.canal_id, ...p.fids.grp }] : []);
+const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+async function copiaPadroes(r: Rede) {
+  const base = await canalId(r.base); if (!base) return 0;
+  let n = 0;
+  for (const g of r.grupos) { if (mesmo(g, base.id)) continue; const m = await canalId(g); if (!m) continue;
+    await patchCfg(m, { ...m.cfg, tplBet: { ...(m.cfg?.tplBet ?? {}), ...(base.cfg?.tplBet ?? {}) }, tplBetB: { ...(m.cfg?.tplBetB ?? {}), ...(base.cfg?.tplBetB ?? {}) } }); n++; }
+  return n;
+}
+const gruposBets = async (): Promise<Canal[]> => ((await sb('canais?ativo=eq.true&select=id,title,owner,cfg&order=id')) ?? []).filter((k: any) => k.cfg?.entrega === 'bot' && k.cfg?.soBets);
+async function redeTela(chat: number, a?: string, b?: string, c?: string) {
+  if (!mesmo(chat, await admin())) return menu(chat);
+  const xs = await redes(), back = [B('⬅️ Redes', '/rw')];
+  const dono = async (k: Canal) => mesmo(k.owner, chat) ? '' : ` (de ${esc(await cfgV(`TIP_NOME_${k.owner}`, String(k.owner)))})`;
+  if (!a) return { text: `🕸️ <b>Redes de disparo</b>\nNuma rede, um toque no <b>📤 Autorizar e postar</b> de uma bet de qualquer grupo dela posta a <b>mesma mensagem</b> em todos os grupos da rede, no padrão do ⭐.\n<blockquote>${xs.map(r => `🕸️ <b>${esc(r.nome)}</b>: ${r.grupos.length} grupos`).join('\n') || 'Nenhuma rede ainda.'}</blockquote>`,
+    kb: { inline_keyboard: [...xs.map(r => [B(`🕸️ ${r.nome}`, `/rw ${r.id}`)]), [B('➕ Nova rede', '/rw n')], [B('⬅️ Grupos', '/menu')]] } };
+  const livres = async () => { const usados = new Set(xs.flatMap(r => r.grupos.map(String))); return (await gruposBets()).filter(k => !usados.has(String(k.id))); };
+  if (a === 'n') {
+    if (!b) { const ls = await livres(); return { text: '🕸️ <b>Nova rede</b>\nEscolha o grupo <b>⭐ principal</b>: o padrão dele vale para todos os grupos da rede.', kb: { inline_keyboard: [...await Promise.all(ls.map(async k => [B(`${icon(k)} ${k.title}${await dono(k)}`.slice(0, 60), `/rw n ${k.id}`)])), back] } }; }
+    const k = (await livres()).find(x => mesmo(x.id, b)); if (!k) return redeTela(chat);
+    const r = { id: Date.now().toString(36), nome: k.title.slice(0, 40), base: k.id, grupos: [k.id] }; await salvaRedes([...xs, r]); return redeTela(chat, r.id, 'a');
+  }
+  const r = xs.find(x => x.id === a); if (!r) return redeTela(chat);
+  if (b === 'a') {
+    if (!c) { const ls = await livres(); return { text: `➕ <b>Adicionar à rede ${esc(r.nome)}</b>\nOs padrões do ⭐ são copiados para o grupo que entrar.${ls.length ? '' : '\n<i>Todos os grupos já estão numa rede.</i>'}`, kb: { inline_keyboard: [...await Promise.all(ls.map(async k => [B(`${icon(k)} ${k.title}${await dono(k)}`.slice(0, 60), `/rw ${r.id} a ${k.id}`)])), [B('✅ Pronto', `/rw ${r.id}`)]] } }; }
+    if ((await livres()).some(k => mesmo(k.id, c))) { r.grupos.push(+c); await salvaRedes(xs); await copiaPadroes(r); }
+    return redeTela(chat, r.id, 'a');
+  }
+  if (b === 'r' && c) { r.grupos = r.grupos.filter(g => !mesmo(g, c)); if (mesmo(r.base, c)) r.base = r.grupos[0];
+    await salvaRedes(r.grupos.length ? xs : xs.filter(x => x.id !== r.id)); return r.grupos.length ? redeTela(chat, r.id) : redeTela(chat); }
+  if (b === 'b' && c && r.grupos.some(g => mesmo(g, c))) { r.base = +c; await salvaRedes(xs); }
+  let nota = '';
+  if (b === 's') nota = `🔄 Padrões do ⭐ copiados para ${await copiaPadroes(r)} grupo(s).\n`;
+  if (b === 'x') { if (c !== 's') return { text: `🗑️ Apagar a rede <b>${esc(r.nome)}</b>? Os grupos e os padrões ficam; só o disparo em conjunto para.`, kb: { inline_keyboard: [[B('🗑️ Sim, apagar', `/rw ${r.id} x s`), B('✖️ Não', `/rw ${r.id}`)]] } };
+    await salvaRedes(xs.filter(x => x.id !== r.id)); return redeTela(chat); }
+  const ks = (await Promise.all(r.grupos.map(canalId))).filter(Boolean) as Canal[];
+  const casasTpl = (k: Canal) => Object.keys(k.cfg?.tplBet ?? {}).filter(x => k.cfg.tplBet[x]?.text).map(casaNome).join(', ');
+  const linhas = await Promise.all(ks.map(async k => `${mesmo(k.id, r.base) ? '⭐ ' : ''}<b>${esc(k.title)}</b>${await dono(k)} · ${k.cfg?.tgChat ? `📡 ${esc(k.cfg.tgTitle ?? 'grupo')} ${tgOn(k) ? '✅' : '⏸️'}` : '⚠️ sem grupo do Telegram ligado (fica de fora)'}${mesmo(k.id, r.base) ? `\n   padrão: ${casasTpl(k) || '<b>nenhum salvo ainda</b> (vale o do grupo da bet)'}` : ''}`));
+  return { text: `${nota}🕸️ <b>Rede ${esc(r.nome)}</b>\n<blockquote>${linhas.join('\n')}</blockquote>\nUm toque no 📤 de uma bet de qualquer um desses grupos posta a mesma mensagem nos que têm 📡 ✅. Toque no nome para virar ⭐ (o padrão dele vale para todos).`,
+    kb: { inline_keyboard: [...ks.map(k => [B(`${mesmo(k.id, r.base) ? '⭐' : '☆'} ${k.title}`.slice(0, 40), `/rw ${r.id} b ${k.id}`), B('➖ Tirar', `/rw ${r.id} r ${k.id}`)]),
+      [B('➕ Adicionar grupo', `/rw ${r.id} a`), B('🔄 Copiar padrões do ⭐', `/rw ${r.id} s`)], [B('🗑️ Apagar rede', `/rw ${r.id} x`), ...back]] } };
+}
 async function postGrupoTela(id: string, chat: number, op?: string) {
   const k = await canal(id, chat); if (!k) return { text: 'Grupo não encontrado.' };
   const back = [B('⬅️ Grupo', `/cn ${k.id}`)];
@@ -725,26 +799,38 @@ async function chatMembro(m: any) {
 const AVISO_CANAL = '⚠️ Em <b>canal</b> o Telegram não deixa bot usar emoji personalizado (só no privado, em grupo e supergrupo): lá eles saem como emoji comum. Para sair igual ao privado, use um grupo/supergrupo no lugar do canal.';
 // 📤 autorizado: posta a bet no grupo ligado
 async function postaGrupo(chat: number, cid: string, mid: string, rid?: string) {
-  const k = await canal(cid, chat); if (!k?.cfg?.tgChat) return { text: 'Esse grupo não tem postagem ligada.', kb: { inline_keyboard: [[B('📡 Postagem no grupo', `/ag ${cid}`)]] } };
-  if (!tgOn(k)) return { text: '⏸️ A postagem está pausada nesse grupo.', kb: { inline_keyboard: [[B('📡 Postagem no grupo', `/ag ${k.id}`)]] } };
+  const k = await canal(cid, chat); if (!k) return { text: 'Grupo não encontrado.' };
+  const { ks, base } = await alvos(k);
+  if (!ks.length) return { text: k.cfg?.tgChat ? '⏸️ A postagem está pausada nesse grupo.' : 'Esse grupo não tem postagem ligada.', kb: { inline_keyboard: [[B('📡 Postagem no grupo', `/ag ${k.id}`)]] } };
   const p = rid ? await betRow(rid, chat) : null, flag = `TIP_PP_${chat}_${mid}`;
-  if (p?.fids?.grp || (!p && await cfgV(flag))) return { text: `✅ Essa bet já foi postada em ${esc(k.cfg.tgTitle)}.` };
+  let feitos: any[] = p ? grpsDe(p) : [];
+  if (!p) { const v = await cfgV(flag); if (v) { try { const x = JSON.parse(v); feitos = Array.isArray(x) ? x : [{ canal: k.id }]; } catch { feitos = [{ canal: k.id }]; } } }
+  const falta = ks.filter(x => !feitos.some(g => mesmo(g.canal, x.id)));
+  if (!falta.length) return { text: `✅ Essa bet já foi postada em ${ks.map(x => `<b>${esc(x.cfg.tgTitle)}</b>`).join(', ')}.` };
   const out = +(p?.fids?.out ?? mid); if (!out) return { text: 'Não achei o post dessa bet. Toque em 🔁 Refazer o post e autorize de novo.' };
   // 11/12: emoji personalizado só vale em mensagem ENVIADA pelo bot (dono com Premium; privado, grupo e supergrupo, canal fora):
-  // com a bet gravada o post sai direto, no padrão do grupo; sem ela (planilha desligada), cópia do privado como antes
-  const cap = p?.link ? capDaBet(p, k) : null;
+  // com a bet gravada o post sai direto; sem ela (planilha desligada), cópia do privado como antes.
+  // 12/12: numa rede, a MESMA mensagem (padrão do ⭐) vai para todos os grupos dela
+  const cap = p?.link ? capRede(p, k, base) : null;
   const envia = (dest: number | string) => !cap ? TG('copyMessage', { chat_id: dest, from_chat_id: chat, message_id: out })
     : p.fids?.ph ? capEnvia(p.fids.pt === 'doc' ? 'sendDocument' : 'sendPhoto', { chat_id: dest, [p.fids.pt === 'doc' ? 'document' : 'photo']: p.fids.ph, caption: cap.text, caption_entities: cap.entities }, 'caption')
     : capEnvia('sendMessage', { chat_id: dest, text: cap.text, entities: cap.entities, link_preview_options: { is_disabled: true } }, 'text');
-  let r = await envia(k.cfg.tgChat);
-  if (!r.ok && r.parameters?.migrate_to_chat_id) { // o grupo virou supergrupo: o id muda
-    await patchCfg(k, { ...k.cfg, tgChat: r.parameters.migrate_to_chat_id }); r = await envia(r.parameters.migrate_to_chat_id); }
-  if (!r.ok) return { text: `⚠️ Não consegui postar em <b>${esc(k.cfg.tgTitle)}</b>: ${esc(r.description ?? 'erro')}.\nConfira se sou admin com permissão de enviar mensagens.`, kb: { inline_keyboard: [[B('🔁 Tentar de novo', `/pp ${k.id} ${mid}${rid ? ' ' + rid : ''}`)], [B('📡 Postagem no grupo', `/ag ${k.id}`)]] } };
-  const grp = { chat: k.cfg.tgChat, msg: r.result?.message_id, at: new Date().toISOString() };
-  if (p) { const [q] = await sb(`channel_posts?id=eq.${p.id}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ fids: { ...p.fids, grp } }) }); await redesenhaCtrl(q); }
-  else await putCfg(flag, grp.at);
-  const semEmoji = k.cfg.tgTipo === 'channel' && cap?.entities?.some((e: any) => e.type === 'custom_emoji');
-  return { text: `📤 Postado em <b>${esc(k.cfg.tgTitle)}</b>.${semEmoji ? `\n${AVISO_CANAL}` : ''}` };
+  const ok: any[] = [], erros: string[] = [];
+  for (const x of falta) {
+    let r = await envia(x.cfg.tgChat);
+    if (!r.ok && r.parameters?.migrate_to_chat_id) { // o grupo virou supergrupo: o id muda
+      x.cfg = { ...x.cfg, tgChat: r.parameters.migrate_to_chat_id }; await patchCfg(x, x.cfg); r = await envia(x.cfg.tgChat); }
+    if (r.ok) ok.push({ canal: x.id, title: x.cfg.tgTitle, tipo: x.cfg.tgTipo ?? null, chat: x.cfg.tgChat, msg: r.result?.message_id, at: new Date().toISOString() });
+    else erros.push(`<b>${esc(x.cfg.tgTitle)}</b>: ${esc(r.description ?? 'erro')}`);
+  }
+  const grps = [...feitos, ...ok];
+  if (ok.length) {
+    if (p) { const [q] = await sb(`channel_posts?id=eq.${p.id}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ fids: { ...p.fids, grps, grp: grps.find(g => mesmo(g.canal, k.id)) ?? grps[0] } }) }); await redesenhaCtrl(q); }
+    else await putCfg(flag, JSON.stringify(grps));
+  }
+  const semEmoji = ok.some(g => g.tipo === 'channel') && cap?.entities?.some((e: any) => e.type === 'custom_emoji');
+  return { text: `${ok.length ? `📤 Postado em ${ok.map(g => `<b>${esc(g.title)}</b>`).join(', ')}.` : ''}${erros.length ? `\n⚠️ Não consegui postar em:\n${erros.join('\n')}\nConfira se sou admin com permissão de enviar mensagens.` : ''}${semEmoji ? `\n${AVISO_CANAL}` : ''}`.trim(),
+    ...(erros.length ? { kb: { inline_keyboard: [[B('🔁 Tentar de novo nos que faltam', `/pp ${k.id} ${mid}${rid ? ' ' + rid : ''}`)]] } } : {}) };
 }
 // ---------- acessos (10/12, pedido do dono: liberar dois amigos) ----------
 // quem não está liberado e escreve no privado vira pedido (TIP_PEDIDO_<id>); o dono (1º de ALLOWED_CHATS) libera ou recusa
@@ -822,6 +908,7 @@ async function route(text: string, chat: number, msg?: any) {
     case '/pp': return grupoOk(chat) ? postaGrupo(chat, a, b, c) : menu(chat);
     case '/cg': return grupoOk(chat) ? corrigeGrupo(chat, a) : menu(chat);
     case '/pa': return padroesTela(chat);
+    case '/rw': case '/rede': return redeTela(chat, a, b, c);
     case '/vincular': return { text: '📡 Para ligar um grupo do Telegram: abra o grupo seu aqui no bot → 📡 Postagem no grupo.', kb: { inline_keyboard: [[B('⬅️ Grupos', '/menu')]] } };
     case '/vc': { if (!grupoOk(chat)) return menu(chat); const k = await canal(a, chat); let v: any = null; try { v = JSON.parse(await cfgV(`TIP_VINC_${chat}`, 'null')); } catch { /* sem pedido */ }
       if (!k || !v?.id) return { text: 'O pedido expirou. Me adicione de novo como admin (ou mande /vincular no grupo).' }; return vincula(chat, k, v); }
