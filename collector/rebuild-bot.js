@@ -79,6 +79,10 @@ writeFileSync(new URL('foco.json', dir), JSON.stringify(focoFile(bot))); // 🎯
 // fábrica de estratégias: entradas do dia de cada estratégia (registradas em papel pela função estrategias)
 try {
   const st = pickStrategies(bot, slate.games);
+  // 14/12 (pedido do dono: "pausa tudo, mantém só as estatísticas, o GREENDOG e o foco"): só o Foco segue sendo gravado.
+  // As outras estratégias ficam no código (religar = tirar este filtro).
+  const ATIVAS = new Set(['foco']);
+  st.strategies = st.strategies.filter(s => ATIVAS.has(s.id)); st.picks = st.picks.filter(p => ATIVAS.has(p.strategy_id));
   // 06/12: preço justo de fora em toda entrada (casas dos EUA na mesma linha, senão Kalshi) para o CLV justo (pz → pz_close)
   // e o score de confiança em sombra. Não muda nenhuma regra nem alerta.
   const KAL = new Map((kalshi?.list ?? []).map(k => [norm(k.name) + '|' + k.mk, k])), r3 = x => Math.round(x * 1000) / 1000;

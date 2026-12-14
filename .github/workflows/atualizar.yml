@@ -87,6 +87,7 @@ jobs:
       # Placar da verdade: guarda o fechamento de cada linha (99play, Kalshi e Modelo BH) e liquida com o boxscore.
       # Só mede: não mexe em método nenhum. Estado em data/auditoria/, resumo em public/data/auditoria.json.
       - name: Placar da verdade (auditoria)
+        if: false # 14/12: pausado a pedido do dono (só estatísticas, GREENDOG e Foco)
         id: auditoria
         continue-on-error: true
         timeout-minutes: 5
@@ -94,6 +95,7 @@ jobs:
       # Radar +EV (21/11): varre a 99play a cada coleta, compra numa carteira de TESTE (Kelly 1/4, nada de verdade),
       # mede o fechamento (CLV) e liquida pelo boxscore. Estado em data/radar/, resumo em public/data/radar.json.
       - name: Radar +EV (carteira de teste)
+        if: false # 14/12: pausado a pedido do dono (só estatísticas, GREENDOG e Foco)
         id: radar
         continue-on-error: true
         timeout-minutes: 5
@@ -101,6 +103,7 @@ jobs:
       # Black House Under (04/12, teste só no bot @ do under): under da 99play × Kalshi na mesma linha, com sequência e
       # minutos de contexto. Grava public/data/under.json, lido pela função under-bot. Sem alertas nesta fase.
       - name: Black House Under (lista do dia)
+        if: false # 14/12: pausado a pedido do dono (só estatísticas, GREENDOG e Foco)
         id: under
         continue-on-error: true
         timeout-minutes: 3
@@ -108,6 +111,7 @@ jobs:
       # Black House +EV (04/12, projeto à parte, teste no papel): linhas da 99play (PTS/REB/AST/3PM) para a função ev-radar,
       # que compara com FanDuel/DraftKings/Pinnacle/Novig de 10 em 10 min. Grava public/data/ev99.json.
       - name: Black House +EV (linhas da 99play)
+        if: false # 14/12: pausado a pedido do dono (só estatísticas, GREENDOG e Foco)
         id: ev
         continue-on-error: true
         timeout-minutes: 2
