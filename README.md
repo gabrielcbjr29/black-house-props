@@ -14,11 +14,11 @@ Toda análise que o sistema posta no Telegram (os posts automáticos dos canais,
 
 **Configurar** (Supabase do projeto → Edge Functions → Secrets, ou `supabase secrets set BH_WEBHOOK_URL=... BH_WEBHOOK_SECRET=...`):
 - `BH_WEBHOOK_URL`: endereço HTTPS do webhook. Vazio = não envia nada e o resto segue normal.
-- `BH_WEBHOOK_SECRET`: chave que vai no cabeçalho `X-BH-Secret` (o seu servidor confere).
+- `BH_WEBHOOK_SECRET`: chave que vai nos cabeçalhos `X-BH-Secret` e `Authorization: Bearer <chave>` (o seu servidor confere qualquer um dos dois).
 
 Sem os secrets, as funções procuram as mesmas chaves na tabela `bot_config`. Os valores reais nunca entram no repositório (ele é público); no computador, use um `.env` (já no `.gitignore`) a partir do `.env.example`.
 
-**Pedido:** `POST` com `Content-Type: application/json` e `X-BH-Secret: <BH_WEBHOOK_SECRET>`. Corpo de cada análise:
+**Pedido:** `POST` com `Content-Type: application/json`, `X-BH-Secret: <BH_WEBHOOK_SECRET>` e `Authorization: Bearer <BH_WEBHOOK_SECRET>` (sem segredo cadastrado, o `Authorization` não vai). Corpo de cada análise:
 
 ```json
 {

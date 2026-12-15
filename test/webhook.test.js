@@ -1,7 +1,7 @@
 // Webhook externo das análises (15/12)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { postWebhook, criarEnvio, isoBR, htmlParaTexto, seqTxt, linhaTxt, WH } from '../bot/_shared/webhook-core.js';
+import { postWebhook, cabecalhos, criarEnvio, isoBR, htmlParaTexto, seqTxt, linhaTxt, WH } from '../bot/_shared/webhook-core.js';
 import { analiseNBA, topNBA, exemploNBA } from '../bot/_shared/webhook-nba.js';
 
 const resp = status => ({ ok: status >= 200 && status < 300, status, text: async () => '' });
@@ -27,8 +27,13 @@ test('postWebhook: cabeçalhos, corpo e sucesso na 1ª', async () => {
   assert.equal(req.init.method, 'POST');
   assert.equal(req.init.headers['Content-Type'], 'application/json');
   assert.equal(req.init.headers['X-BH-Secret'], 's3');
+  assert.equal(req.init.headers.Authorization, 'Bearer s3');
   assert.deepEqual(JSON.parse(req.init.body), { id: 'a' });
   assert.deepEqual(w, []);
+});
+test('cabecalhos: sem segredo não manda Authorization', () => {
+  assert.deepEqual(cabecalhos(''), { 'Content-Type': 'application/json', 'X-BH-Secret': '' });
+  assert.equal(cabecalhos(' abc ').Authorization, 'Bearer abc');
 });
 test('postWebhook: 5xx e erro de rede repetem com 5, 15 e 30 s', async () => {
   const { sleep, w } = semEspera(); let n = 0;

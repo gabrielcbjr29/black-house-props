@@ -20,7 +20,7 @@ const body = process.argv.includes('--top')
 if (process.argv.includes('--mostrar')) { console.log(JSON.stringify(body, null, 2)); process.exit(0); }
 if (!url) { console.log('BH_WEBHOOK_URL vazia: nada foi enviado (é o comportamento normal do sistema).'); process.exit(0); }
 if (!/^https:\/\//i.test(url)) { console.error('BH_WEBHOOK_URL precisa começar com https://'); process.exit(1); }
-if (!secret) console.warn('Aviso: BH_WEBHOOK_SECRET vazia; o cabeçalho X-BH-Secret vai em branco.');
+if (!secret) console.warn('Aviso: BH_WEBHOOK_SECRET vazia; o X-BH-Secret vai em branco e o Authorization não vai.');
 console.log(`Enviando ${body.tipo} ${body.id} para ${new URL(url).host}… (até 4 tentativas: espera de 5, 15 e 30 s)`);
 const r = await postWebhook({ url, secret, body, sleep: ms => { console.log(`  falhou, nova tentativa em ${ms / 1000} s`); return new Promise(ok => setTimeout(ok, ms)); } });
 console.log(r.ok ? `OK · HTTP ${r.status} · ${r.tentativas} tentativa(s)` : `FALHOU · ${r.erro} · ${r.tentativas} tentativa(s)`);

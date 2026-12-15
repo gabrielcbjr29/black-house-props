@@ -4,7 +4,7 @@
 //
 // Regras:
 //  - sem BH_WEBHOOK_URL: não envia nada (e não reclama);
-//  - POST HTTPS com Content-Type: application/json e X-BH-Secret;
+//  - POST HTTPS com Content-Type: application/json, X-BH-Secret e Authorization: Bearer <segredo>;
 //  - nunca atrasa nem quebra a postagem no Telegram: roda em segundo plano (waitUntil), 10 s de timeout por tentativa,
 //    1ª tentativa + 3 novas com espera de 5, 15 e 30 s; falha só vai para o log;
 //  - não duplica: o id enviado com sucesso fica na bot_config (chave "whk:<id>") e não sai de novo.
@@ -38,6 +38,11 @@ export function htmlParaTexto(html) {
 const espera = ms => new Promise(ok => setTimeout(ok, ms));
 const repete = status => status === 408 || status === 425 || status === 429 || status >= 500;
 
+// cabeçalhos de todo POST: Content-Type, X-BH-Secret e (16/12) Authorization: Bearer <segredo>; sem segredo, vai sem o Authorization
+export function cabecalhos(secret) {
+  const s = String(secret ?? '').trim();
+  return { 'Content-Type': 'application/json', 'X-BH-Secret': s, ...(s ? { Authorization: `Bearer ${s}` } : {}) };
+}
 // um POST com as novas tentativas. Devolve { ok, status, tentativas, erro }. Não lança exceção.
 export async function postWebhook({ url, secret, body, fetchFn = fetch, sleep = espera, timeoutMs = WH.timeoutMs, waits = WH.waits }) {
   const corpo = typeof body === 'string' ? body : JSON.stringify(body);
@@ -46,7 +51,7 @@ export async function postWebhook({ url, secret, body, fetchFn = fetch, sleep = 
     if (i) await sleep(waits[i - 1]);
     const ac = new AbortController(), tm = setTimeout(() => ac.abort(), timeoutMs);
     try {
-      const r = await fetchFn(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-BH-Secret': secret ?? '' }, body: corpo, signal: ac.signal });
+      const r = await fetchFn(url, { method: 'POST', headers: cabecalhos(secret), body: corpo, signal: ac.signal });
       await r.text?.().catch(() => '');
       last = { ok: r.ok, status: r.status, tentativas: i + 1, erro: r.ok ? '' : `HTTP ${r.status}` };
       if (r.ok || !repete(r.status)) return last; // 2xx: pronto; 4xx (menos 408/425/429): repetir não adianta
