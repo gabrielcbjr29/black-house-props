@@ -23,6 +23,8 @@ import { updateClosing, postClv, legVerdict } from '../../public/clv.js';
 import { autorizado, safeEq } from '../_shared/auth.ts';
 import { gradeFut, findEvents } from '../../public/futebol.js';
 import { guarda, registraErro } from '../_shared/guarda.ts';
+import { webhook, htmlParaTexto } from '../_shared/webhook.ts';
+import { analiseNBA, topNBA } from '../_shared/webhook-nba.js';
 const APP = 'https://gabrielcbjr29.github.io/black-house-props/data/';
 const MK2STAT: Record<string, string> = { PTS: 'pts', REB: 'reb', AST: 'ast', '3PM': 'tpm', PRA: 'pts+reb+ast', PR: 'pts+reb', PA: 'pts+ast', RA: 'reb+ast', FGM: 'fgm', FGA: 'fga', '2PM': 'twom', '2PA': 'twoa', '3PA': 'tpa', FTM: 'ftm', FTA: 'fta', STL: 'stl', BLK: 'blk', SB: 'stl+blk', TOV: 'tov', PF: 'pf' };
 // duplo/triplo-duplo (gabarito do canal, 21/11): 1 quando pts/reb/ast/roubos/tocos têm 2 (3) categorias com 10+
@@ -199,15 +201,19 @@ function chKb(id: number, c: string, k: Canal) {
 async function post(x: any, kind: 'simples' | 'multipla', date: string, gen: string, k: Canal, to?: string, casa?: string) {
   const chat = to ?? String(k.chat_id), c = casaOf(casa ?? k.cfg.casa), st = stakeOf(x, kind, k);
   const photo = APP + (c === '365' ? (x.img365 ?? img365(x.img)) : x.img) + '?v=' + encodeURIComponent(gen ?? Date.now());
-  let r: any;
+  let r: any, texto = '';
   if (k.cfg.tpl?.text) { // padrão de mensagem do canal (com emojis personalizados)
     const t = await tplCaption(x, kind, null, c, k, st), pre = to ? `[PRÉVIA · ${k.title ?? ''}]\n` : '';
     r = await tgCaption('sendPhoto', { chat_id: chat, photo, caption: pre + t.text, caption_entities: t.entities.map(e => ({ ...e, offset: e.offset + pre.length })) });
+    texto = t.text;
   } else {
     const caption = fill(x.cap, kind, await linkHTML(x, null, c, k), k, st);
     r = await TG('sendPhoto', { chat_id: chat, photo, caption: to ? `[PRÉVIA · ${esc(k.title ?? '')}] ` + caption : caption, parse_mode: 'HTML' });
+    texto = htmlParaTexto(caption);
   }
   if (!r.ok || to) return r;
+  // 15/12: webhook externo (segundo plano; nunca atrasa nem derruba o post). O texto vem do que o Telegram devolveu.
+  try { webhook.fundo(analiseNBA({ x, canalId: k.id, date, texto: r.result?.caption ?? texto })); } catch { /* nunca derruba o post */ }
   const fid = r.result?.photo?.at?.(-1)?.file_id;
   const [row] = await sb('channel_posts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({
     canal_id: k.id, date, kind, legs: minLegs(x), odd: x.odd, band: x.band ?? null, status: 'postada', link: await linkHTML(x, null, c, k), channel_msg_id: r.result.message_id,
@@ -507,6 +513,8 @@ async function run() {
       if (!r.ok && await postFail(k, date, r.description)) break;
       await new Promise(ok => setTimeout(ok, 1200));
     }
+    // 15/12: webhook · ranking do dia do canal (a pauta, da melhor para a pior), uma vez por dia, no 1º post que saiu
+    if (posted.some(p => !p.startsWith('erro'))) try { webhook.fundo(topNBA({ canalId: k.id, canalNome: k.title ?? null, date, itens: pauta.singles ?? [] })); } catch { /* idem */ }
     res[k.title ?? k.id] = { simples_hoje: nS + posted.filter(p => p.startsWith('simples')).length, repetidas: shared, posted, ...(fila ? { fila: { mandou: fila.mandou, esperando: fila.pend, aprovadas: fila.ok.size } } : {}) };
   }
   return { ...out, date, canais: res };

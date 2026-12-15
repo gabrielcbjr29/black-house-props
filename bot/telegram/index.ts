@@ -17,6 +17,8 @@ import { readCaption, parseEntry, oddsOf } from '../../public/gabarito.js';
 // @ts-ignore módulo JS compartilhado
 import { zonaTxt } from '../../public/zonas.js';
 import { guarda, registraErro } from '../_shared/guarda.ts';
+import { testeWebhook, emSegundoPlano } from '../_shared/webhook.ts';
+import { exemploNBA, topNBA } from '../_shared/webhook-nba.js';
 const APP_URL = 'https://gabrielcbjr29.github.io/black-house-props/';
 type Cfg = { token: string; secret: string; allowed: string[]; dataUrl: string; report: string; affRef: string; affRef365: string; dom99: string; dom365: string; at: number };
 let CFG: Cfg | null = null;
@@ -2351,6 +2353,15 @@ async function handle(update: any) {
     await TG('answerCallbackQuery', { callback_query_id: cq.id });
     const [op, alvo] = text.split(':'), o = op === 'lib' ? await liberarAcesso(chatId, alvo) : op === 'neg' ? await recusarAcesso(chatId, alvo) : await acessosTxt(chatId, alvo);
     await TG('sendMessage', { chat_id: chatId, parse_mode: 'HTML', text: o.text, reply_markup: o.kb }); return;
+  }
+  // 15/12: teste do webhook externo (só o dono). Responde na hora e manda o resultado quando terminar (até ~90 s).
+  if (/^\/webhookteste(@\w+)?(\s+top)?$/i.test(text.trim())) {
+    if (!(await isAdmin(chatId))) { await TG('sendMessage', { chat_id: chatId, text: 'Só o dono testa o webhook.' }); return; }
+    const ex = exemploNBA(), top = /top/i.test(text) ? { ...topNBA({ canalId: 0, canalNome: 'Teste', date: ex.gerado_em.slice(0, 10), itens: [] }), id: 'teste-top-' + Date.now(), teste: true, entradas: [ex] } : null;
+    await TG('sendMessage', { chat_id: chatId, parse_mode: 'HTML', text: `🔗 Enviando ${top ? 'um top do dia' : 'uma análise'} de exemplo para o webhook (id <code>${esc((top ?? ex).id)}</code>)…` });
+    emSegundoPlano(testeWebhook(top ?? ex).then(r => TG('sendMessage', { chat_id: chatId, parse_mode: 'HTML',
+      text: r.ok ? `✅ <b>Webhook OK</b> · HTTP ${r.status} · ${r.tentativas} tentativa(s)` : `❌ <b>Webhook falhou</b>: ${esc(r.erro ?? '')}${r.tentativas ? ` · ${r.tentativas} tentativa(s)` : ''}` })).catch(e => console.error('webhookteste', e)));
+    return;
   }
   if (/^\/acessos(@\w+)?$/i.test(text.trim())) { const o = await acessosTxt(chatId); await TG('sendMessage', { chat_id: chatId, parse_mode: 'HTML', text: o.text, reply_markup: o.kb }); return; }
   // todo usuário novo já entra recebendo tudo (tops, modelo por mercado e alertas); ele desliga em /receber.
