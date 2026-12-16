@@ -2,8 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { postWebhook, cabecalhos, criarEnvio, isoBR, htmlParaTexto, seqTxt, linhaTxt, WH } from '../bot/_shared/webhook-core.js';
-import { listasNBA, corpoLista, exemplosNBA, CATEGORIAS_NBA, inicioDe } from '../bot/_shared/webhook-nba.js';
-import { mudouMuito, enviarLista } from '../bot/_shared/webhook-core.js';
+import { listasNBA, partesNBA, exemplosNBA, CATEGORIAS_NBA, inicioDe } from '../bot/_shared/webhook-nba.js';
+import { mudouMuito, enviarLista, partesDaLista, compactar, bytes, PARTES } from '../bot/_shared/webhook-core.js';
 
 const resp = status => ({ ok: status >= 200 && status < 300, status, text: async () => '' });
 const semEspera = () => { const w = []; return { w, sleep: async ms => { w.push(ms); } }; };
@@ -91,38 +91,56 @@ test('criarEnvio.fundo: devolve na hora, entrega ao waitUntil e nunca lança', a
   assert.equal((await p).ok, false);
 });
 
-const CAMPOS_LISTA = ['id', 'esporte', 'jogo', 'liga', 'inicio_jogo', 'mercado', 'jogador', 'linha', 'odd_referencia', 'confianca', 'sequencia', 'estatisticas', 'status'];
-test('exemplosNBA: um corpo por categoria, no formato de lista', () => {
+const CAMPOS_ENTRADA = ['id', 'jogo', 'time', 'adversario', 'inicio_jogo', 'mercado', 'jogador', 'linha', 'odd_referencia', 'casa_odd', 'confianca', 'sequencia', 'status', 'resumo'];
+test('exemplosNBA: partes com lista_id, parte, total_partes, id próprio e < 3 KB; entradas enxutas', () => {
   const ex = exemplosNBA(new Date('2026-12-16T17:00:00Z'));
   assert.deepEqual(ex.map(b => b.categoria), CATEGORIAS_NBA);
-  for (const b of ex) {
-    assert.equal(b.tipo, 'top_do_dia'); assert.equal(b.teste, true); assert.match(b.id, /^teste-/); assert.equal(b.atualizacao, false);
-    assert.ok(b.entradas.length >= 1, b.categoria);
-    for (const e of b.entradas) for (const k of CAMPOS_LISTA) assert.ok(k in e, `${b.categoria}.${k}`);
+  for (const { categoria, partes } of ex) {
+    assert.ok(partes.length >= 2, categoria);
+    partes.forEach((p, i) => {
+      assert.equal(p.tipo, 'top_do_dia'); assert.equal(p.categoria, categoria); assert.equal(p.atualizacao, false); assert.equal(p.teste, true);
+      assert.equal(p.lista_id, partes[0].lista_id); assert.equal(p.parte, i + 1); assert.equal(p.total_partes, partes.length); assert.equal(p.id, `${p.lista_id}-p${i + 1}`);
+      assert.ok(bytes(p) < PARTES.maxBytes, `${categoria} ${bytes(p)}`);
+      assert.ok(p.entradas.length <= (categoria === 'nba_bingos' ? 1 : 3));
+    });
   }
-  const s = ex[0].entradas[0];
-  assert.equal(s.linha, 'Over 24.5'); assert.equal(s.odd_referencia, 1.87); assert.equal(s.jogo, 'NYK x BOS');
-  assert.match(s.sequencia, /^bateu em 8 dos últimos 10/);
-  assert.match(s.estatisticas, /média 27 e mediana 27,5/);
-  assert.match(s.estatisticas, /em casa .* e fora .*hoje em casa/);
-  assert.match(s.estatisticas, /minutos: /);
-  assert.match(s.estatisticas, /NYK: 27º de 30/);
-  assert.match(s.status, /BOS sem Colega Exemplo/);
-  const b = ex[2].entradas[0];
+  const e = ex[0].partes.flatMap(p => p.entradas).find(x => x.jogador === 'Jogador Exemplo');
+  assert.deepEqual(Object.keys(e), CAMPOS_ENTRADA);
+  assert.equal(e.linha, 'Over 24.5'); assert.equal(e.odd_referencia, 1.87); assert.equal(e.jogo, 'NYK x BOS');
+  assert.match(e.sequencia, /^bateu em 8 dos últimos 10/);
+  assert.ok(e.resumo.length <= 250);
+  assert.match(e.resumo, /^Média 27 \/ mediana 27,5 · últ\.10: 8\/10 · casa .* \/ fora .* \(hoje casa\) · 34 min · NYK 4º que mais cede pontos a alas/);
+  assert.match(e.status, /BOS sem Colega Exemplo/);
+  const b = ex[2].partes.flatMap(p => p.entradas).find(x => x.odd_total === 12.4);
   assert.equal(b.odd_total, 12.4); assert.equal(b.pernas.length, 2);
+  assert.deepEqual(Object.keys(b.pernas[0]), CAMPOS_ENTRADA);
   assert.match(b.pernas[1].sequencia, /over em 12 jogos seguidos/);
 });
-test('listasNBA: filtros, ordem, um por jogador, jogo começado e jogador fora ficam de fora', () => {
+test('listasNBA: filtros, ordem, um por jogador, até 10; jogo começado e jogador fora ficam de fora', () => {
   const date = '2026-12-16', tip = '2026-12-17T00:00:00Z', velho = '2026-12-16T10:00:00Z';
   const r = (id, o) => ({ id, n: 'J' + id, t: 'BOS', o: 'NYK', home: true, g: 'g1', m: 'PTS', s: 'o', l: 20.5, d: 1.8, l10: [8, 10], l5: [4, 5], ss: [20, 30], hh: [1, 2], mn: 30, st: 'ok', dv: { r: 15, of: 30 }, ...o });
   const bot = { date, games: [{ id: 'g1', a: 'NYK', h: 'BOS', utc: tip }, { id: 'g2', a: 'X', h: 'Y', utc: velho }], injuries: [], rows: [
     r('a', { l10: [10, 10], l5: [5, 5] }), r('a', { m: 'REB', l: 5.5 }), r('b'), r('c', { st: 'out', l10: [10, 10] }), r('d', { g: 'g2', l10: [10, 10] }),
-    r('e', { l10: [6, 10] }), r('f', { mn: 10, l10: [10, 10] }), r('g', { dv: { r: 30, of: 30 }, l10: [7, 10], l5: [3, 5] })] };
+    r('e', { l10: [6, 10] }), r('f', { mn: 10, l10: [10, 10] }), r('g', { dv: { r: 30, of: 30 }, l10: [7, 10], l5: [3, 5] }),
+    ...Array.from({ length: 12 }, (_, i) => r('z' + i, { l10: [9, 10] }))] };
   const L = listasNBA({ bot, seq: { p: [] }, now: Date.parse('2026-12-16T15:00:00Z') });
-  assert.deepEqual(L.nba_sequencias_jogadores.map(e => e.jogador), ['Ja', 'Jb']);
+  assert.equal(L.nba_sequencias_jogadores.length, 10);
+  assert.equal(L.nba_sequencias_jogadores[0].jogador, 'Ja');
+  assert.ok(!L.nba_sequencias_jogadores.some(e => ['Jc', 'Jd', 'Je', 'Jf'].includes(e.jogador)));
   assert.deepEqual(L.nba_matchups.map(e => e.jogador), ['Jg']);
   assert.deepEqual(L.nba_bingos, []);
   assert.equal(inicioDe(L.nba_matchups), Date.parse(tip));
+});
+test('partesDaLista: 3 por parte; divide mais e encolhe quando passa de 3 KB', () => {
+  const e = i => ({ id: 'e' + i, resumo: 'x'.repeat(240), sequencia: 's'.repeat(150), status: 't'.repeat(150) });
+  const ps = partesDaLista({ cabecalho: { tipo: 'top_do_dia' }, listaId: 'L', entradas: [1, 2, 3, 4, 5].map(e) });
+  assert.deepEqual(ps.map(p => p.entradas.length), [3, 2]);
+  assert.deepEqual(ps.map(p => [p.id, p.parte, p.total_partes, p.total]), [['L-p1', 1, 2, 5], ['L-p2', 2, 2, 5]]);
+  const grande = i => ({ id: 'g' + i, resumo: 'é'.repeat(250), sequencia: 'é'.repeat(160), status: 'é'.repeat(160), pernas: [1, 2, 3, 4].map(j => ({ id: 'p' + j, resumo: 'á'.repeat(250), sequencia: 'á'.repeat(160), status: 'á'.repeat(160) })) });
+  const qs = partesDaLista({ cabecalho: {}, listaId: 'B', entradas: [grande(1), grande(2)], porParte: 1 });
+  assert.equal(qs.length, 2);
+  for (const q of qs) assert.ok(bytes(q) < 3000, String(bytes(q)));
+  assert.ok(compactar({ resumo: 'x'.repeat(250) }, 0).resumo.length <= 180);
 });
 test('mudouMuito: 1/3 fora ou uma das 3 primeiras', () => {
   const a = ['1', '2', '3', '4', '5', '6'];
@@ -131,20 +149,26 @@ test('mudouMuito: 1/3 fora ou uma das 3 primeiras', () => {
   assert.equal(mudouMuito(a, ['1', '2', '3', '4', '8', '9']), true);
   assert.equal(mudouMuito(a, ['1', '9', '3', '4', '5', '6']), true);
 });
-test('enviarLista: 1ª vez envia, depois só reenvia uma vez se mudar muito antes do jogo; sem URL não marca', async () => {
-  const { db, rest } = fakeRest(), corpos = [];
-  const envio = { enviar: async b => { corpos.push(b); return { ok: true }; } };
-  const o = (ids, now) => enviarLista({ envio, rest, base: 'top-x-d', ids, inicio: Date.parse('2026-12-16T23:00:00Z'), now: Date.parse(now), corpo: at => ({ at }) });
+test('enviarLista: partes em ordem com pausa; falha no meio segue; uma atualização; sem URL não marca', async () => {
+  const { db, rest } = fakeRest(), enviados = [], pausas = [];
+  let falhar = 'P1-p2';
+  const envio = { enviar: async b => { enviados.push(b.id); return b.id === falhar ? { ok: false, erro: 'HTTP 500' } : { ok: true }; } };
+  const partes = at => [1, 2, 3].map(n => ({ id: `P${at ? 2 : 1}-p${n}`, parte: n, total_partes: 3, lista_id: `P${at ? 2 : 1}` }));
+  const o = (ids, now) => enviarLista({ envio, rest, base: 'top-x-d', ids, partes, inicio: Date.parse('2026-12-16T23:00:00Z'), now: Date.parse(now),
+    sleep: async ms => { pausas.push(ms); }, log: { error: () => {} } });
   const semUrl = { enviar: async () => ({ ok: true, pulado: 'sem BH_WEBHOOK_URL' }) };
-  await enviarLista({ envio: semUrl, rest, base: 'top-x-d', ids: ['a'], inicio: 0, corpo: () => ({}) });
+  await enviarLista({ envio: semUrl, rest, base: 'top-x-d', ids: ['a'], partes, inicio: 0, sleep: async () => {} });
   assert.equal(db.has('whk:snap:top-x-d'), false);
   assert.equal((await o([], '2026-12-16T17:00:00Z')).pulado, 'lista vazia');
-  assert.equal((await o(['a', 'b', 'c'], '2026-12-16T17:00:00Z')).fase, 'primeira');
+  const r1 = await o(['a', 'b', 'c'], '2026-12-16T17:00:00Z');
+  assert.deepEqual([r1.fase, r1.partes, r1.enviadas, r1.falhas], ['primeira', 3, 2, 1]);
+  assert.deepEqual(enviados, ['P1-p1', 'P1-p2', 'P1-p3']);
+  assert.deepEqual(pausas, [2000, 2000]);
   assert.equal((await o(['a', 'b', 'c'], '2026-12-16T17:15:00Z')).pulado, 'sem mudança grande');
   assert.equal((await o(['x', 'b', 'c'], '2026-12-16T22:50:00Z')).pulado, 'primeiro jogo perto ou começou');
   assert.equal((await o(['x', 'b', 'c'], '2026-12-16T20:00:00Z')).fase, 'atualizacao');
   assert.equal((await o(['y', 'z', 'c'], '2026-12-16T20:15:00Z')).pulado, 'já enviada e atualizada hoje');
-  assert.deepEqual(corpos, [{ at: false }, { at: true }]);
+  assert.deepEqual(enviados.slice(3), ['P2-p1', 'P2-p2', 'P2-p3']);
 });
 
 // PostgREST de mentira (só o que o armazém usa) para conferir a trava de repetição

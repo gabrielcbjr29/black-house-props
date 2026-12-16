@@ -10,48 +10,47 @@ Segredos da função: `TELEGRAM_BOT_TOKEN` (do @BotFather), `WEBHOOK_SECRET` (se
 
 ## Webhook externo das análises
 
-O webhook recebe **só as listas do dia** (desde 16/12; a análise por post não vai mais). O Telegram não muda. A função `canal` (roda de 15 em 15 min) monta as listas a partir das **14h de Brasília** (`bot_config.WHK_NBA_HORA`) e manda **uma vez por dia por categoria**. Se até 15 min antes do 1º jogo da lista 1/3 ou mais das entradas saírem (lesão, linha que sumiu) ou sair uma das 3 primeiras, reenvia **uma vez** com `"atualizacao": true`. Tudo em segundo plano, com 10 s por tentativa, a 1ª e mais 3 com espera de 5, 15 e 30 s; falha só vai para o log. Cada lista sai uma vez só (o id fica na `bot_config` como `whk:<id>`, e a foto do que foi enviado como `whk:snap:<id>`, por 45 dias). Lista vazia não é enviada.
+O webhook recebe **só as listas do dia** (desde 16/12). O Telegram não muda. A função `canal` (roda de 15 em 15 min) monta as listas a partir das **14h de Brasília** (`bot_config.WHK_NBA_HORA`) e manda **uma vez por dia por categoria**. Se até 15 min antes do 1º jogo da lista 1/3 ou mais das entradas saírem (lesão, linha que sumiu) ou sair uma das 3 primeiras, reenvia **uma vez** com `"atualizacao": true`. Lista vazia não é enviada.
 
-**Configurar:** `BH_WEBHOOK_URL` (HTTPS; vazio = nada é enviado) e `BH_WEBHOOK_SECRET`, como secrets das funções no Supabase ou, sem eles, na tabela `bot_config` (é onde estão hoje). Os valores reais nunca entram no repositório; no computador, use um `.env` a partir do `.env.example`.
+**Em partes** (desde 16/12, o destino cortava corpo grande): cada lista sai em vários POSTs, **até 3 entradas por POST (bingos: 1 por POST)**, cada um **abaixo de 3 KB** (se passar, divide mais e, em último caso, encurta os textos). As partes saem em ordem, com **2 s entre uma e outra**; parte que falha depois das tentativas vai para o log e as outras seguem. Cada parte tem a trava contra repetição própria (`whk:<id da parte>` na `bot_config`, 45 dias) e cada POST tem 10 s por tentativa, a 1ª e mais 3 com espera de 5, 15 e 30 s.
 
-**Pedido:** `POST` com `Content-Type: application/json`, `X-BH-Secret: <BH_WEBHOOK_SECRET>` e `Authorization: Bearer <BH_WEBHOOK_SECRET>` (sem segredo cadastrado, o `Authorization` não vai).
+**Configurar:** `BH_WEBHOOK_URL` (HTTPS; vazio = nada é enviado) e `BH_WEBHOOK_SECRET`, como secrets das funções no Supabase ou, sem eles, na tabela `bot_config` (é onde estão hoje). Os valores reais nunca entram no repositório.
 
-**Categorias (até 15 entradas cada, da melhor para a pior):**
-- `nba_sequencias_jogadores`: L10 70%+ (8+ jogos), L5 4+, temporada 50%+, 20+ min, pela nota de sequência do modo volume (40% L10, 25% L5, 20% temporada, 15% contra o adversário, ±5 pelo matchup); um por jogador.
-- `nba_matchups`: defesa do adversário no terço mais favorável ao lado (rank da posição × estatística), L10 60%+, 20+ min; pela força do matchup (campo extra `matchup`, de 0,5 a 1); um por jogador.
-- `nba_bingos`: os bingos da pauta dos canais (todos), sem repetir, pela chance combinada; cada um com `pernas` (cada perna no formato de análise) e `odd_total`.
+**Pedido:** `POST` com `Content-Type: application/json`, `X-BH-Secret: <BH_WEBHOOK_SECRET>` e `Authorization: Bearer <BH_WEBHOOK_SECRET>`.
+
+**Categorias (da melhor para a pior):**
+- `nba_sequencias_jogadores` (até 10): L10 70%+ (8+ jogos), L5 4+, temporada 50%+, 20+ min, pela nota de sequência do modo volume; um por jogador.
+- `nba_matchups` (até 10): defesa do adversário no terço mais favorável ao lado (rank da posição × estatística), L10 60%+, 20+ min; um por jogador.
+- `nba_bingos` (até 3): os bingos da pauta dos canais, sem repetir, pela chance combinada.
+
+Uma parte:
 
 ```json
 {
-  "tipo": "top_do_dia",
-  "categoria": "nba_sequencias_jogadores",
-  "id": "top-nba_sequencias_jogadores-2026-12-16",
-  "gerado_em": "2026-12-16T14:05:12-03:00",
-  "esporte": "NBA",
-  "data": "2026-12-16",
+  "tipo": "top_do_dia", "categoria": "nba_matchups", "gerado_em": "2026-12-16T14:05:12-03:00", "esporte": "NBA", "data": "2026-12-16",
   "atualizacao": false,
-  "total": 15,
+  "id": "top-nba_matchups-2026-12-16-p2", "lista_id": "top-nba_matchups-2026-12-16", "parte": 2, "total_partes": 4, "total": 10,
   "entradas": [{
-    "id": "nba-2026-12-16-1628-PTS-24.5-o",
-    "esporte": "NBA", "jogo": "NYK x BOS", "liga": "NBA", "inicio_jogo": "2026-12-16T21:30:00-03:00",
-    "mercado": "Pontos", "jogador": "Jayson Tatum", "time": "BOS", "adversario": "NYK",
-    "linha": "Over 24.5", "odd_referencia": 1.87, "casa_odd": "99play", "confianca": 80,
-    "sequencia": "bateu em 8 dos últimos 10 · over em 4 jogos seguidos · 4/5 nos últimos 5 · 15/20 nos últimos 20 · 20/28 na temporada · 2/3 contra o NYK",
-    "estatisticas": "média 27 e mediana 27,5 nos últimos 10 (linha 24,5) · últimos 5: 28-31-22-27-30 (média 27,6) · últimos 10: … · em casa 25,7 (6 j) e fora 27,8 (6 j) nos últimos 12; hoje em casa · minutos: 34,3 de média nos últimos 10, previsão de 35 hoje · adversário NYK: 27º de 30 contra alas em pontos (1 = cede menos, 30 = cede mais) · contra defesas fracas/parecidas/fortes · projeção do Modelo BH · chance do sistema (e da 99play sem margem) · odd",
-    "status": "BOS sem Fulano · em dúvida no NYK: Ciclano"
+    "id": "nba-2026-12-16-4279888-FTA-4.5-u", "jogo": "DEN x POR", "time": "POR", "adversario": "DEN",
+    "inicio_jogo": "2026-12-16T22:00:00-03:00", "mercado": "Lances livres tentados", "jogador": "Ja Morant", "linha": "Under 4.5",
+    "odd_referencia": 1.74, "casa_odd": "99play", "confianca": 93,
+    "sequencia": "bateu em 9 dos últimos 10 · 4/5 nos últimos 5 · 9/10 na temporada",
+    "status": "POR sem Damian Lillard · em dúvida no POR: Toumani Camara · nos jogos sem Damian Lillard: 5/6",
+    "resumo": "Média 2,5 / mediana 3 · últ.10: 9/10 · casa 2 / fora 3,7 (hoje casa) · 29 min · DEN 1º que menos cede lances livres tentados a armadores · temp. 9/10 · proj. 4,4 · chance 60% (99 53%)"
   }]
 }
 ```
 
-- `jogo` na NBA é visitante x mandante; `confianca` = nota de sequência (0–100); `status` = o próprio jogador em dúvida, colegas fora ou em dúvida, desfalques do adversário e o acerto nos jogos sem o colega que está fora; `"sem desfalques ou dúvidas conhecidos"` quando não há nada.
-- Campos a mais: `time`, `adversario`, `casa_odd`, `matchup` (só nos matchups), `odd_total` e `pernas` (só nos bingos).
+- Cada entrada: `id`, `jogo` (visitante x mandante), `time`, `adversario`, `inicio_jogo`, `mercado`, `jogador`, `linha`, `odd_referencia`, `casa_odd`, `confianca` (nota de sequência 0–100), `sequencia` (o recorte exato), `status` (desfalques e dúvidas) e `resumo` (até 250 caracteres: média/mediana, acerto nos últimos 10, casa/fora, minutos, posição da defesa do adversário, temporada, projeção e chance).
+- Bingo: `id`, `mercado` ("Bingo (N pernas, faixa X)"), `inicio_jogo`, `odd_total`, `confianca` (chance combinada) e `pernas`, cada perna no mesmo formato enxuto.
+- Para remontar a lista: junte as partes com o mesmo `lista_id`, em ordem de `parte`, até `total_partes`. `total` = entradas da lista inteira.
 - Respostas 2xx = recebido. 5xx, 408, 425, 429, timeout e erro de rede repetem; outros 4xx não repetem.
 
 **Testar:**
-- No ar: mande `/webhookteste` (uma lista de exemplo) ou `/webhookteste sequencias` (um exemplo de cada categoria) para o bot de props; só o dono pode. Os exemplos usam dados fictícios, id começando com `teste-` e `"teste": true`.
+- No ar: `/webhookteste` (uma lista de exemplo, em partes) ou `/webhookteste sequencias` (um exemplo de cada categoria) no bot de props; só o dono pode. Os exemplos usam dados fictícios, `lista_id` começando com `teste-` e `"teste": true`.
 - No computador: `BH_WEBHOOK_URL=https://... BH_WEBHOOK_SECRET=... node scripts/webhook-teste.mjs [--sequencias] [--mostrar]`.
 
-Código: `bot/_shared/webhook-core.js` (envio, tentativas, trava de repetição, lista do dia com atualização única), `bot/_shared/webhook-nba.js` (listas e formato), `bot/_shared/webhook.ts` (config do Supabase); `webhookListas()` na função `canal`; testes em `test/webhook.test.js`.
+Código: `bot/_shared/webhook-core.js` (envio, tentativas, trava de repetição, partes, lista do dia com atualização única), `bot/_shared/webhook-nba.js` (listas e formato), `bot/_shared/webhook.ts` (config do Supabase); `webhookListas()` na função `canal`; testes em `test/webhook.test.js`.
 
 ## Coleta no seu computador (runner próprio)
 

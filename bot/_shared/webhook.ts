@@ -34,6 +34,6 @@ export async function testeWebhook(body: unknown) {
   return postWebhook({ url: String(url).trim(), secret, body });
 }
 export const emSegundoPlano = (p: Promise<unknown>) => { try { if (typeof EdgeRuntime !== 'undefined') EdgeRuntime.waitUntil(p); } catch { /* segue sem */ } };
-// lista do dia (16/12): manda uma vez; reenvia uma vez com atualizacao: true se mudar muito antes do 1º jogo
-export const enviarLista = (o: { base: string; corpo: (atualizacao: boolean) => unknown; ids: string[]; inicio: number }) =>
+// lista do dia (16/12): manda uma vez, em partes; reenvia uma vez com atualizacao: true se mudar muito antes do 1º jogo
+export const enviarLista = (o: { base: string; partes: (atualizacao: boolean) => any[]; ids: string[]; inicio: number }) =>
   enviarListaCore({ envio: webhook, rest, ...o });

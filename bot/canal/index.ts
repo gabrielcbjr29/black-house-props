@@ -24,7 +24,7 @@ import { autorizado, safeEq } from '../_shared/auth.ts';
 import { gradeFut, findEvents } from '../../public/futebol.js';
 import { guarda, registraErro } from '../_shared/guarda.ts';
 import { enviarLista, emSegundoPlano } from '../_shared/webhook.ts';
-import { listasNBA, corpoLista, inicioDe, CATEGORIAS_NBA } from '../_shared/webhook-nba.js';
+import { listasNBA, partesNBA, inicioDe, CATEGORIAS_NBA } from '../_shared/webhook-nba.js';
 const APP = 'https://gabrielcbjr29.github.io/black-house-props/data/';
 const MK2STAT: Record<string, string> = { PTS: 'pts', REB: 'reb', AST: 'ast', '3PM': 'tpm', PRA: 'pts+reb+ast', PR: 'pts+reb', PA: 'pts+ast', RA: 'reb+ast', FGM: 'fgm', FGA: 'fga', '2PM': 'twom', '2PA': 'twoa', '3PA': 'tpa', FTM: 'ftm', FTA: 'fta', STL: 'stl', BLK: 'blk', SB: 'stl+blk', TOV: 'tov', PF: 'pf' };
 // duplo/triplo-duplo (gabarito do canal, 21/11): 1 quando pts/reb/ast/roubos/tocos têm 2 (3) categorias com 10+
@@ -436,7 +436,8 @@ async function repaintBot(row: any, k: Canal, c: string, code: string | null) {
   return r.ok ? { ok: true, id: row.id, casa: CASAS[c].nome, imagem: false, espelho: false } : { ok: false, erro: r.description ?? r.erro };
 }
 // ---------- webhook externo (16/12, pedido do dono): só as listas do dia, uma vez por categoria, à tarde ----------
-// nba_sequencias_jogadores, nba_matchups e nba_bingos; reenvio único com atualizacao: true se mudar muito antes do 1º jogo.
+// nba_sequencias_jogadores, nba_matchups (até 10) e nba_bingos (até 3), em partes (3 entradas ou 1 bingo por POST, < 3 KB, 2 s entre elas);
+// reenvio único com atualizacao: true se mudar muito antes do 1º jogo.
 // Hora mínima em bot_config WHK_NBA_HORA (padrão 14, Brasília). Roda a cada canal?run=1 (15 em 15 min), em segundo plano.
 async function webhookListas() {
   const hora = +(await cfg('WHK_NBA_HORA', '14')) || 14;
@@ -447,7 +448,7 @@ async function webhookListas() {
   for (const c of CATEGORIAS_NBA) {
     const e = (L as any)[c] as any[];
     out[c] = await enviarLista({ base: `top-${c}-${date}`, ids: e.map(x => x.id), inicio: inicioDe(e),
-      corpo: at => corpoLista({ categoria: c, date, entradas: e, atualizacao: at }) }).catch(err => ({ erro: String(err).slice(0, 160) }));
+      partes: at => partesNBA({ categoria: c, date, entradas: e, atualizacao: at }) }).catch(err => ({ erro: String(err).slice(0, 160) }));
   }
   return out;
 }

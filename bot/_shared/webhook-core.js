@@ -136,10 +136,41 @@ export function mudouMuito(antes, agora) {
   const n = new Set(agora), saiu = antes.filter(id => !n.has(id));
   return saiu.length / antes.length >= 1 / 3 || antes.slice(0, 3).some(id => !n.has(id));
 }
+// ---------- partes (16/12): o destino corta corpo grande; cada POST leva no máximo 3 entradas (bingo: 1) e fica abaixo de 3 KB ----------
+export const PARTES = { maxBytes: 3000, porParte: 3, pausaMs: 2000 };
+export const bytes = o => new TextEncoder().encode(typeof o === 'string' ? o : JSON.stringify(o)).length;
+export const corta = (s, n) => s == null ? s : (s = String(s), s.length <= n ? s : s.slice(0, Math.max(0, n - 1)).trimEnd() + '…');
+// encolhe uma entrada (e as pernas, nos bingos) quando nem sozinha ela cabe no limite
+const NIVEIS = [{ resumo: 180, sequencia: 110, status: 110 }, { resumo: 120, sequencia: 80, status: 70 }, { resumo: 80, sequencia: 60, status: 40 }, { resumo: 0, sequencia: 40, status: 0 }];
+export function compactar(e, nivel) {
+  const L = NIVEIS[Math.min(nivel, NIVEIS.length - 1)], o = { ...e };
+  for (const k of ['resumo', 'sequencia', 'status']) if (o[k] != null) { if (L[k]) o[k] = corta(o[k], L[k]); else delete o[k]; }
+  if (Array.isArray(o.pernas)) o.pernas = o.pernas.map(p => compactar(p, nivel));
+  return o;
+}
+// cabecalho = campos de sempre (tipo, categoria, gerado_em, esporte, data, atualizacao, teste…); listaId = id da lista
+export function partesDaLista({ cabecalho, listaId, entradas, porParte = PARTES.porParte, maxBytes = PARTES.maxBytes }) {
+  const corpo = (es, n, t) => ({ ...cabecalho, id: `${listaId}-p${n}`, lista_id: listaId, parte: n, total_partes: t, total: entradas.length, entradas: es });
+  const cabe = es => bytes(corpo(es, 99, 99)) < maxBytes;
+  const grupos = [];
+  for (let i = 0; i < entradas.length; i += porParte) {
+    const g = entradas.slice(i, i + porParte);
+    if (cabe(g)) { grupos.push(g); continue; }
+    for (const e of g) { // não coube junto: uma por parte, encolhendo a que nem sozinha cabe
+      let x = e, n = 0;
+      while (!cabe([x]) && n < NIVEIS.length) x = compactar(e, n++);
+      grupos.push([x]);
+    }
+  }
+  return grupos.map((g, i) => corpo(g, i + 1, grupos.length));
+}
+
 // envio = criarEnvio(...); rest = PostgREST (bot_config); base = id da lista do dia (ex.: top-nba_matchups-2026-12-16);
-// corpo(atualizacao) = corpo do POST; ids = ids das entradas na ordem; inicio = ms do 1º jogo da lista.
+// partes(atualizacao) = os corpos, na ordem; ids = ids das entradas na ordem; inicio = ms do 1º jogo da lista.
+// As partes saem uma a uma, com pausa entre elas; parte que falha vai para o log e as outras seguem.
 // A foto do que foi enviado fica em bot_config "whk:snap:<base>" (apagada com os registros velhos).
-export async function enviarLista({ envio, rest, base, corpo, ids, inicio, now = Date.now(), margemMin = 15, prefixo = WH.prefixo }) {
+export async function enviarLista({ envio, rest, base, partes, ids, inicio, now = Date.now(), margemMin = 15, prefixo = WH.prefixo,
+  pausaMs = PARTES.pausaMs, sleep = ms => new Promise(ok => setTimeout(ok, ms)), log = console }) {
   if (!ids?.length) return { pulado: 'lista vazia' };
   const key = `${prefixo}snap:${base}`, k = encodeURIComponent(key);
   let snap = null;
@@ -147,15 +178,26 @@ export async function enviarLista({ envio, rest, base, corpo, ids, inicio, now =
   const gravar = o => rest('bot_config?on_conflict=key', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' },
     body: JSON.stringify({ key, value: JSON.stringify(o), updated_at: new Date(now).toISOString() }) }).catch(() => null);
   const saiu = r => r.ok && (!r.pulado || r.pulado === 'já enviado'); // sem URL não conta como enviado
+  const mandar = async atualizacao => {
+    const ps = partes(atualizacao), res = [];
+    for (let i = 0; i < ps.length; i++) {
+      if (i) await sleep(pausaMs);
+      const r = await envio.enviar(ps[i]);
+      if (!r.ok) log.error?.(`webhook: parte ${ps[i].parte}/${ps[i].total_partes} de ${ps[i].lista_id} falhou (${r.erro ?? '?'}); sigo com as outras`);
+      res.push(r);
+      if (r.pulado === 'sem BH_WEBHOOK_URL') break;
+    }
+    return { ok: res.some(saiu), partes: ps.length, enviadas: res.filter(saiu).length, falhas: res.filter(r => !r.ok).length, pulado: res.every(r => r.pulado === 'sem BH_WEBHOOK_URL') ? 'sem BH_WEBHOOK_URL' : undefined };
+  };
   if (!snap) {
-    const r = await envio.enviar(corpo(false));
-    if (saiu(r)) await gravar({ ids, at: new Date(now).toISOString(), v2: false });
+    const r = await mandar(false);
+    if (r.ok) await gravar({ ids, at: new Date(now).toISOString(), v2: false });
     return { ...r, fase: 'primeira' };
   }
   if (snap.v2) return { pulado: 'já enviada e atualizada hoje' };
   if (!(now < inicio - margemMin * 6e4)) return { pulado: 'primeiro jogo perto ou começou' };
   if (!mudouMuito(snap.ids, ids)) return { pulado: 'sem mudança grande' };
-  const r = await envio.enviar(corpo(true));
-  if (saiu(r)) await gravar({ ...snap, v2: true, ids2: ids, at2: new Date(now).toISOString() });
+  const r = await mandar(true);
+  if (r.ok) await gravar({ ...snap, v2: true, ids2: ids, at2: new Date(now).toISOString() });
   return { ...r, fase: 'atualizacao' };
 }

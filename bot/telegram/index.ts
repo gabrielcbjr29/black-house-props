@@ -2360,10 +2360,15 @@ async function handle(update: any) {
   if (wt) {
     if (!(await isAdmin(chatId))) { await TG('sendMessage', { chat_id: chatId, text: 'Só o dono testa o webhook.' }); return; }
     const todos = /^seq/i.test(wt[2] ?? ''), ex = exemplosNBA(), lote = todos ? ex : ex.slice(0, 1);
-    await TG('sendMessage', { chat_id: chatId, parse_mode: 'HTML', text: `🔗 Enviando ${lote.length === 1 ? 'uma lista' : `${lote.length} listas`} de exemplo para o webhook: ${lote.map(b => `<code>${esc(b.categoria)}</code>`).join(', ')}…` });
+    await TG('sendMessage', { chat_id: chatId, parse_mode: 'HTML', text: `🔗 Enviando ${lote.length === 1 ? 'uma lista' : `${lote.length} listas`} de exemplo para o webhook, em partes: ${lote.map(b => `<code>${esc(b.categoria)}</code>`).join(', ')}…` });
     emSegundoPlano((async () => {
       const linhas: string[] = [];
-      for (const b of lote) { const r: any = await testeWebhook(b); linhas.push(`${r.ok ? '✅' : '❌'} <code>${esc(b.categoria)}</code> · ${r.ok ? `HTTP ${r.status}` : esc(r.erro ?? '')}${r.tentativas ? ` · ${r.tentativas} tentativa(s)` : ''}`); }
+      let n = 0;
+      for (const b of lote) for (const p of b.partes) {
+        if (n++) await new Promise(ok => setTimeout(ok, 2000)); // 2 s entre as partes, como no envio de verdade
+        const r: any = await testeWebhook(p);
+        linhas.push(`${r.ok ? '✅' : '❌'} <code>${esc(b.categoria)}</code> parte ${p.parte}/${p.total_partes} · ${r.ok ? `HTTP ${r.status}` : esc(r.erro ?? '')}${r.tentativas ? ` · ${r.tentativas} tentativa(s)` : ''}`);
+      }
       await TG('sendMessage', { chat_id: chatId, parse_mode: 'HTML', text: `<b>Webhook</b>\n${linhas.join('\n')}` });
     })().catch(e => console.error('webhookteste', e)));
     return;
