@@ -1,7 +1,7 @@
 // Webhook externo das análises (15/12): liga o webhook-core.js ao Supabase.
 // Config: variáveis de ambiente BH_WEBHOOK_URL e BH_WEBHOOK_SECRET (secrets das funções no Supabase);
 // sem elas, vale a bot_config com as mesmas chaves. URL vazia = não envia nada.
-import { criarEnvio, armazemBotConfig } from './webhook-core.js';
+import { criarEnvio, armazemBotConfig, enviarLista as enviarListaCore } from './webhook-core.js';
 import { postWebhook } from './webhook-core.js';
 export { isoBR, linhaTxt, seqTxt, htmlParaTexto, postWebhook } from './webhook-core.js';
 
@@ -34,3 +34,6 @@ export async function testeWebhook(body: unknown) {
   return postWebhook({ url: String(url).trim(), secret, body });
 }
 export const emSegundoPlano = (p: Promise<unknown>) => { try { if (typeof EdgeRuntime !== 'undefined') EdgeRuntime.waitUntil(p); } catch { /* segue sem */ } };
+// lista do dia (16/12): manda uma vez; reenvia uma vez com atualizacao: true se mudar muito antes do 1º jogo
+export const enviarLista = (o: { base: string; corpo: (atualizacao: boolean) => unknown; ids: string[]; inicio: number }) =>
+  enviarListaCore({ envio: webhook, rest, ...o });

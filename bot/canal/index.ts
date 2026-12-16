@@ -23,8 +23,8 @@ import { updateClosing, postClv, legVerdict } from '../../public/clv.js';
 import { autorizado, safeEq } from '../_shared/auth.ts';
 import { gradeFut, findEvents } from '../../public/futebol.js';
 import { guarda, registraErro } from '../_shared/guarda.ts';
-import { webhook, htmlParaTexto } from '../_shared/webhook.ts';
-import { analiseNBA, topNBA } from '../_shared/webhook-nba.js';
+import { enviarLista, emSegundoPlano } from '../_shared/webhook.ts';
+import { listasNBA, corpoLista, inicioDe, CATEGORIAS_NBA } from '../_shared/webhook-nba.js';
 const APP = 'https://gabrielcbjr29.github.io/black-house-props/data/';
 const MK2STAT: Record<string, string> = { PTS: 'pts', REB: 'reb', AST: 'ast', '3PM': 'tpm', PRA: 'pts+reb+ast', PR: 'pts+reb', PA: 'pts+ast', RA: 'reb+ast', FGM: 'fgm', FGA: 'fga', '2PM': 'twom', '2PA': 'twoa', '3PA': 'tpa', FTM: 'ftm', FTA: 'fta', STL: 'stl', BLK: 'blk', SB: 'stl+blk', TOV: 'tov', PF: 'pf' };
 // duplo/triplo-duplo (gabarito do canal, 21/11): 1 quando pts/reb/ast/roubos/tocos têm 2 (3) categorias com 10+
@@ -201,19 +201,15 @@ function chKb(id: number, c: string, k: Canal) {
 async function post(x: any, kind: 'simples' | 'multipla', date: string, gen: string, k: Canal, to?: string, casa?: string) {
   const chat = to ?? String(k.chat_id), c = casaOf(casa ?? k.cfg.casa), st = stakeOf(x, kind, k);
   const photo = APP + (c === '365' ? (x.img365 ?? img365(x.img)) : x.img) + '?v=' + encodeURIComponent(gen ?? Date.now());
-  let r: any, texto = '';
+  let r: any;
   if (k.cfg.tpl?.text) { // padrão de mensagem do canal (com emojis personalizados)
     const t = await tplCaption(x, kind, null, c, k, st), pre = to ? `[PRÉVIA · ${k.title ?? ''}]\n` : '';
     r = await tgCaption('sendPhoto', { chat_id: chat, photo, caption: pre + t.text, caption_entities: t.entities.map(e => ({ ...e, offset: e.offset + pre.length })) });
-    texto = t.text;
   } else {
     const caption = fill(x.cap, kind, await linkHTML(x, null, c, k), k, st);
     r = await TG('sendPhoto', { chat_id: chat, photo, caption: to ? `[PRÉVIA · ${esc(k.title ?? '')}] ` + caption : caption, parse_mode: 'HTML' });
-    texto = htmlParaTexto(caption);
   }
   if (!r.ok || to) return r;
-  // 15/12: webhook externo (segundo plano; nunca atrasa nem derruba o post). O texto vem do que o Telegram devolveu.
-  try { webhook.fundo(analiseNBA({ x, canalId: k.id, date, texto: r.result?.caption ?? texto })); } catch { /* nunca derruba o post */ }
   const fid = r.result?.photo?.at?.(-1)?.file_id;
   const [row] = await sb('channel_posts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({
     canal_id: k.id, date, kind, legs: minLegs(x), odd: x.odd, band: x.band ?? null, status: 'postada', link: await linkHTML(x, null, c, k), channel_msg_id: r.result.message_id,
@@ -439,6 +435,22 @@ async function repaintBot(row: any, k: Canal, c: string, code: string | null) {
   const r = await redesenha(row.owner_chat, row.owner_msg_id, k);
   return r.ok ? { ok: true, id: row.id, casa: CASAS[c].nome, imagem: false, espelho: false } : { ok: false, erro: r.description ?? r.erro };
 }
+// ---------- webhook externo (16/12, pedido do dono): só as listas do dia, uma vez por categoria, à tarde ----------
+// nba_sequencias_jogadores, nba_matchups e nba_bingos; reenvio único com atualizacao: true se mudar muito antes do 1º jogo.
+// Hora mínima em bot_config WHK_NBA_HORA (padrão 14, Brasília). Roda a cada canal?run=1 (15 em 15 min), em segundo plano.
+async function webhookListas() {
+  const hora = +(await cfg('WHK_NBA_HORA', '14')) || 14;
+  if (hourBRnow() < hora) return { pulado: `antes das ${hora}h` };
+  const date = etDate(), [bot, seq, P] = await Promise.all([getJ('bot.json'), getJ('seq.json'), getJ('canal.json')]);
+  if (!bot || bot.date !== date) return { pulado: `bot.json de ${bot?.date ?? '—'}` };
+  const L = listasNBA({ bot, seq, canal: P, now: Date.now() }), out: Record<string, unknown> = {};
+  for (const c of CATEGORIAS_NBA) {
+    const e = (L as any)[c] as any[];
+    out[c] = await enviarLista({ base: `top-${c}-${date}`, ids: e.map(x => x.id), inicio: inicioDe(e),
+      corpo: at => corpoLista({ categoria: c, date, entradas: e, atualizacao: at }) }).catch(err => ({ erro: String(err).slice(0, 160) }));
+  }
+  return out;
+}
 async function run() {
   const out: Record<string, unknown> = {};
   out.conferidas = await settle().catch(e => ({ erro: String(e) }));
@@ -513,8 +525,6 @@ async function run() {
       if (!r.ok && await postFail(k, date, r.description)) break;
       await new Promise(ok => setTimeout(ok, 1200));
     }
-    // 15/12: webhook · ranking do dia do canal (a pauta, da melhor para a pior), uma vez por dia, no 1º post que saiu
-    if (posted.some(p => !p.startsWith('erro'))) try { webhook.fundo(topNBA({ canalId: k.id, canalNome: k.title ?? null, date, itens: pauta.singles ?? [] })); } catch { /* idem */ }
     res[k.title ?? k.id] = { simples_hoje: nS + posted.filter(p => p.startsWith('simples')).length, repetidas: shared, posted, ...(fila ? { fila: { mandou: fila.mandou, esperando: fila.pend, aprovadas: fila.ok.size } } : {}) };
   }
   return { ...out, date, canais: res };
@@ -799,7 +809,7 @@ Deno.serve(guarda('canal', async (req: Request) => {
     const secret = await cfg('WEBHOOK_SECRET');
     // 29/11: a chave vai no cabeçalho x-bh-key (?run=1); o formato antigo (?run=<segredo>) continua valendo
     const ok = (k: string) => autorizado(req, u, k, secret);
-    if (ok('run')) return json(await run());
+    if (ok('run')) { emSegundoPlano(webhookListas().catch(e => console.error('webhook listas', e))); return json(await run()); }
     if (ok('relink')) return json(await relink(u.searchParams.get('msg'), u.searchParams.get('id'), u.searchParams.get('code') ?? '', u.searchParams.get('photo'), u.searchParams.get('ch'), u.searchParams.get('cid')));
     if (ok('rodada')) return json(await rodada(u.searchParams.get('canal'), u.searchParams.get('chat'), u.searchParams.get('tudo') === '1')); // 06/12: bot do tipster
     if (ok('casa')) return json(await setCasa(u.searchParams.get('id') ?? '', u.searchParams.get('c') ?? '99'));

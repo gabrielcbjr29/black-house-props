@@ -18,7 +18,7 @@ import { readCaption, parseEntry, oddsOf } from '../../public/gabarito.js';
 import { zonaTxt } from '../../public/zonas.js';
 import { guarda, registraErro } from '../_shared/guarda.ts';
 import { testeWebhook, emSegundoPlano } from '../_shared/webhook.ts';
-import { exemploNBA, topNBA } from '../_shared/webhook-nba.js';
+import { exemplosNBA } from '../_shared/webhook-nba.js';
 const APP_URL = 'https://gabrielcbjr29.github.io/black-house-props/';
 type Cfg = { token: string; secret: string; allowed: string[]; dataUrl: string; report: string; affRef: string; affRef365: string; dom99: string; dom365: string; at: number };
 let CFG: Cfg | null = null;
@@ -2354,13 +2354,18 @@ async function handle(update: any) {
     const [op, alvo] = text.split(':'), o = op === 'lib' ? await liberarAcesso(chatId, alvo) : op === 'neg' ? await recusarAcesso(chatId, alvo) : await acessosTxt(chatId, alvo);
     await TG('sendMessage', { chat_id: chatId, parse_mode: 'HTML', text: o.text, reply_markup: o.kb }); return;
   }
-  // 15/12: teste do webhook externo (só o dono). Responde na hora e manda o resultado quando terminar (até ~90 s).
-  if (/^\/webhookteste(@\w+)?(\s+top)?$/i.test(text.trim())) {
+  // teste do webhook externo (só o dono). /webhookteste = 1 lista de exemplo; /webhookteste sequencias = um exemplo de cada categoria.
+  // Responde na hora e manda o resultado quando terminar (até ~90 s por envio).
+  const wt = /^\/webhookteste(@\w+)?(?:\s+(\S+))?$/i.exec(text.trim());
+  if (wt) {
     if (!(await isAdmin(chatId))) { await TG('sendMessage', { chat_id: chatId, text: 'Só o dono testa o webhook.' }); return; }
-    const ex = exemploNBA(), top = /top/i.test(text) ? { ...topNBA({ canalId: 0, canalNome: 'Teste', date: ex.gerado_em.slice(0, 10), itens: [] }), id: 'teste-top-' + Date.now(), teste: true, entradas: [ex] } : null;
-    await TG('sendMessage', { chat_id: chatId, parse_mode: 'HTML', text: `🔗 Enviando ${top ? 'um top do dia' : 'uma análise'} de exemplo para o webhook (id <code>${esc((top ?? ex).id)}</code>)…` });
-    emSegundoPlano(testeWebhook(top ?? ex).then(r => TG('sendMessage', { chat_id: chatId, parse_mode: 'HTML',
-      text: r.ok ? `✅ <b>Webhook OK</b> · HTTP ${r.status} · ${r.tentativas} tentativa(s)` : `❌ <b>Webhook falhou</b>: ${esc(r.erro ?? '')}${r.tentativas ? ` · ${r.tentativas} tentativa(s)` : ''}` })).catch(e => console.error('webhookteste', e)));
+    const todos = /^seq/i.test(wt[2] ?? ''), ex = exemplosNBA(), lote = todos ? ex : ex.slice(0, 1);
+    await TG('sendMessage', { chat_id: chatId, parse_mode: 'HTML', text: `🔗 Enviando ${lote.length === 1 ? 'uma lista' : `${lote.length} listas`} de exemplo para o webhook: ${lote.map(b => `<code>${esc(b.categoria)}</code>`).join(', ')}…` });
+    emSegundoPlano((async () => {
+      const linhas: string[] = [];
+      for (const b of lote) { const r: any = await testeWebhook(b); linhas.push(`${r.ok ? '✅' : '❌'} <code>${esc(b.categoria)}</code> · ${r.ok ? `HTTP ${r.status}` : esc(r.erro ?? '')}${r.tentativas ? ` · ${r.tentativas} tentativa(s)` : ''}`); }
+      await TG('sendMessage', { chat_id: chatId, parse_mode: 'HTML', text: `<b>Webhook</b>\n${linhas.join('\n')}` });
+    })().catch(e => console.error('webhookteste', e)));
     return;
   }
   if (/^\/acessos(@\w+)?$/i.test(text.trim())) { const o = await acessosTxt(chatId); await TG('sendMessage', { chat_id: chatId, parse_mode: 'HTML', text: o.text, reply_markup: o.kb }); return; }

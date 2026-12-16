@@ -128,3 +128,34 @@ export function criarEnvio({ config, store = null, fetchFn = fetch, sleep = espe
   }
   return { enviar, fundo };
 }
+
+// ---------- listas do dia (16/12): uma vez por dia por categoria; no máximo uma atualização ----------
+// mudou muito = 1/3 ou mais das entradas enviadas saíram da lista (lesão, escalação, linha sumiu) ou saiu alguma das 3 primeiras
+export function mudouMuito(antes, agora) {
+  if (!antes?.length) return false;
+  const n = new Set(agora), saiu = antes.filter(id => !n.has(id));
+  return saiu.length / antes.length >= 1 / 3 || antes.slice(0, 3).some(id => !n.has(id));
+}
+// envio = criarEnvio(...); rest = PostgREST (bot_config); base = id da lista do dia (ex.: top-nba_matchups-2026-12-16);
+// corpo(atualizacao) = corpo do POST; ids = ids das entradas na ordem; inicio = ms do 1º jogo da lista.
+// A foto do que foi enviado fica em bot_config "whk:snap:<base>" (apagada com os registros velhos).
+export async function enviarLista({ envio, rest, base, corpo, ids, inicio, now = Date.now(), margemMin = 15, prefixo = WH.prefixo }) {
+  if (!ids?.length) return { pulado: 'lista vazia' };
+  const key = `${prefixo}snap:${base}`, k = encodeURIComponent(key);
+  let snap = null;
+  try { const v = ((await rest(`bot_config?key=eq.${k}&select=value`)) ?? [])[0]?.value; snap = v ? JSON.parse(v) : null; } catch { snap = null; }
+  const gravar = o => rest('bot_config?on_conflict=key', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' },
+    body: JSON.stringify({ key, value: JSON.stringify(o), updated_at: new Date(now).toISOString() }) }).catch(() => null);
+  const saiu = r => r.ok && (!r.pulado || r.pulado === 'já enviado'); // sem URL não conta como enviado
+  if (!snap) {
+    const r = await envio.enviar(corpo(false));
+    if (saiu(r)) await gravar({ ids, at: new Date(now).toISOString(), v2: false });
+    return { ...r, fase: 'primeira' };
+  }
+  if (snap.v2) return { pulado: 'já enviada e atualizada hoje' };
+  if (!(now < inicio - margemMin * 6e4)) return { pulado: 'primeiro jogo perto ou começou' };
+  if (!mudouMuito(snap.ids, ids)) return { pulado: 'sem mudança grande' };
+  const r = await envio.enviar(corpo(true));
+  if (saiu(r)) await gravar({ ...snap, v2: true, ids2: ids, at2: new Date(now).toISOString() });
+  return { ...r, fase: 'atualizacao' };
+}
