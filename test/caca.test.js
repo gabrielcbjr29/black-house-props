@@ -34,14 +34,14 @@ test('caça: linha caiu sem preço na antiga → piso pela nova', () => {
 test('caça: preço andou para o under na mesma linha', () => {
   const C = { ...CACA, motivos: ['linha', 'preco'] };
   assert.equal(cacaDe({ k, mk: 'REB', abre: foto(7.5, 1.85, 1.95), agora: foto(7.5, 2.1, 1.72) }), null); // desligado por padrão (21/12)
-  const c = cacaDe({ k, mk: 'REB', abre: foto(7.5, 1.85, 1.95), agora: foto(7.5, 2.1, 1.72) });
+  const c = cacaDe({ k, mk: 'REB', abre: foto(7.5, 1.85, 1.95), agora: foto(7.5, 2.1, 1.72), C });
   assert.equal(c.motivo, 'preco'); assert.ok(c.dP >= .03);
-  assert.equal(cacaDe({ k, mk: 'REB', abre: foto(7.5, 1.9, 1.9), agora: foto(7.5, 1.88, 1.92) }), null); // parado
-  assert.equal(cacaDe({ k, mk: 'REB', abre: foto(7.5, 2.1, 1.72), agora: foto(7.5, 1.85, 1.95) }), null); // andou pro over
+  assert.equal(cacaDe({ k, mk: 'REB', abre: foto(7.5, 1.9, 1.9), agora: foto(7.5, 1.88, 1.92), C }), null); // parado
+  assert.equal(cacaDe({ k, mk: 'REB', abre: foto(7.5, 2.1, 1.72), agora: foto(7.5, 1.85, 1.95), C }), null); // andou pro over
   // 2,4 pt sozinho não basta; com 1 casa baixando a linha, basta
-  const ab = foto(7.5, 1.9, 1.9), ag = foto(7.5, 1.99, 1.82); assert.equal(cacaDe({ k, mk: 'REB', abre: ab, agora: ag }), null);
+  const ab = foto(7.5, 1.9, 1.9), ag = foto(7.5, 1.99, 1.82); assert.equal(cacaDe({ k, mk: 'REB', abre: ab, agora: ag, C }), null);
   const ab2 = { ...ab, novig: { [k]: [[8.5, 1.9, 1.9]] } }, ag2 = { ...ag, novig: { [k]: [[8.5, 2.3, 1.62], [7.5, 1.99, 1.82]] } };
-  assert.equal(cacaDe({ k, mk: 'REB', abre: ab2, agora: ag2 })?.motivo, 'preco');
+  assert.equal(cacaDe({ k, mk: 'REB', abre: ab2, agora: ag2, C })?.motivo, 'preco');
 });
 test('caça: fontes brigando ficam fora', () => {
   const c = cacaDe({ k, mk: 'REB', abre: foto(7.5, 1.85, 1.95), agora: foto(7.5, 2.1, 1.72), kal: [[7.5, .25]] });
