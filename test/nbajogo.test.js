@@ -31,6 +31,12 @@ test('gabarito: tentativas não viram cesta convertida; "3pt conseguidos"; nome 
   assert.deepEqual(L('4 Jakob PoeltI (TOR) mais 1,69\n9,5\nReb.-Ast (incluindo Prorrogação)'), ['3', 'RA', 'o', 9.5]);
   assert.deepEqual(L('& NY Knicks\nAssistências (incluindo Prorrogação)\nKarl-Anthony Towns —\nKarl-Anthony Towns (NYK) mais 3,5\n02/12 + 22:00'), ['4', 'AST', 'o', 3.5]);
 });
+test('gabarito: nome inteiro ganha do sobrenome de outro jogador', () => {
+  const P = [{ id: '1', name: 'Cooper Flagg', team: 'DAL' }, { id: '2', name: 'Carson Cooper', team: 'MSU' }, { id: '3', name: 'Josh Giddey', team: 'CHI' }];
+  assert.equal(parseEntry('Cooper Flagg (DAL) mais 6,5\nAssistências', '', P).legs[0].pid, '1');
+  assert.equal(parseEntry('Joshua Giddey (CHI) 1,74\nmais 8,5\nAssistências', '', P).legs[0].pid, '3');
+  assert.equal(parseEntry('Zeke Cooper (MIA) mais 6,5\nAssistências', '', P).legs.length, 0);
+});
 test('gabarito: stake "0.10 | ODD", grade de jogos não é aposta, múltipla incompleta não corrige', () => {
   assert.equal(readCaption('NBA\n💰 0.10 | ODD 37.94').stake, .1); assert.equal(readCaption('💰 SUPER ODD!').stake, 1);
   assert.equal(ehAposta('⛹️ NBA ⛹️', [], '21:00\n@ Pistons\n@ Hawks'), false); assert.equal(ehAposta('Bom dia! Grade cheia na NBA'), false); assert.equal(ehAposta('💰 1 unidade'), true);

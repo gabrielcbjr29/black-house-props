@@ -100,12 +100,17 @@ export function findPlayers(text, players) {
     if (i < 0 && full.length >= 9) { const j = t.indexOf(' ' + full.replace(/ /g, '') + ' '); if (j >= 0) i = j; }
     if (i < 0 && parts.length > 1 && /l/.test(ln)) { const f = x => x.replace(/l/g, 'i'); const j = f(t).indexOf(' ' + f(full) + ' '); if (j >= 0) i = j; }
     // OCR come letra do começo ("len McDaniels"): aceita o fim do primeiro nome + sobrenome
+    const inteiro = i >= 0;
     if (i < 0 && parts.length > 1) { const rx = new RegExp(`[a-z]*${parts[0].slice(-2)} ${parts.slice(1).join(' ')} `); const m = rx.exec(t); if (m) i = m.index; }
     if (i < 0 && ln.length >= 5 && last.get(ln) === 1) { const j = t.indexOf(' ' + ln + ' '); if (j >= 0) i = j; }
     // OCR come o primeiro nome e o começo do sobrenome ("gecombe (PHI)" = VJ Edgecombe): sobra de 5+ letras, faltando até 3, sobrenome único no dia
     if (i < 0 && ln.length >= 7 && last.get(ln) === 1) { for (let n = 1; n <= 3 && i < 0; n++) { const j = t.indexOf(' ' + ln.slice(n) + ' '); if (j >= 0) i = j; } }
-    if (i >= 0) out.push({ p, i });
+    if (i >= 0) out.push({ p, i, inteiro, fim: i + full.length });
   }
+  // 21/12: sobrenome solto não vale dentro do nome inteiro de outro ("Cooper Flagg" ≠ Carson Cooper) nem com a sigla de outro time
+  const sigla = /\(([A-Z]{2,3})\)/.exec(String(text ?? ''))?.[1], cheios = out.filter(x => x.inteiro);
+  const bons = out.filter(x => x.inteiro || (!cheios.some(c => x.i >= c.i && x.i <= c.fim) && (!sigla || !x.p.team || x.p.team === 'NBA' || x.p.team === sigla)));
+  out.length = 0; out.push(...bons);
   // o mesmo trecho não vale para dois jogadores: fica o de nome mais longo
   out.sort((a, b) => a.i - b.i || nameKey(b.p.name).length - nameKey(a.p.name).length);
   const seen = new Set(); return out.filter(x => { if (seen.has(x.p.id)) return false; seen.add(x.p.id); return true; });
