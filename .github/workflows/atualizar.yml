@@ -113,7 +113,7 @@ jobs:
         timeout-minutes: 3
         run: node scripts/under.mjs public
       # Linhas da 99play com nome, time e jogo (public/data/ev99.json). É dado, não método: o Caça-odd e a arbitragem leem
-      # daqui. Ficou parado de 14 a 21/12 junto com o +EV e o Caça-odd mostrava preço velho; a entrada no papel do +EV
+      # daqui. Ficou parado de 14 a 21/12 junto com o +EV e o Caça-odd ficou sem o preço da 99play; a entrada no papel do +EV
       # continua desligada pela lista de public/ativos.js.
       - name: Linhas da 99play para os bots
         id: ev
