@@ -531,7 +531,11 @@ const printFila = async () => ((await sb(`bot_config?key=like.TIP_PRINT_*&select
 // jogadores do dia (o mesmo bot.json que o gabarito do canal principal usa)
 async function jogadores() {
   const d: any = await fetch('https://gabrielcbjr29.github.io/black-house-props/data/bot.json?t=' + Math.floor(Date.now() / 6e5)).then(r => r.ok ? r.json() : null).catch(() => null);
-  return [...new Map((d?.rows ?? []).map((r: any) => [r.id, { id: r.id, name: r.n, team: r.t, opp: r.o, game: r.g, tip: null }])).values()];
+  const P = new Map<string, any>((d?.rows ?? []).map((r: any) => [String(r.id), { id: r.id, name: r.n, team: r.t, opp: r.o, game: r.g, tip: null }]));
+  // 21/12: a liga inteira; quem não tinha linha naquela hora ficava "não achei a bet no print"
+  const q: any = await fetch('https://gabrielcbjr29.github.io/black-house-props/data/seq.json?t=' + Math.floor(Date.now() / 6e5)).then(r => r.ok ? r.json() : null).catch(() => null);
+  for (const [id, name, team] of q?.p ?? []) if (!P.has(String(id))) P.set(String(id), { id: String(id), name, team, opp: '', game: '', tip: null });
+  return [...P.values()];
 }
 async function printOcr(id: string, texts: string[]) {
   let p = await betRow(id); await putCfg(`TIP_PRINT_${id}`, null);
@@ -545,11 +549,11 @@ async function printOcr(id: string, texts: string[]) {
   // 2) a bet em si, para o gabarito automático (só o que bate com a odd; senão fica para o dono marcar)
   const c = capJ(p), ts = texts.filter(t => t.trim());
   let legs: any[] = [], gab = '';
-  if (c.esporte === 'Futebol') c.ocr = (ts.sort((a, b) => b.length - a.length)[0] ?? '').slice(0, 2000);
+  if (c.esporte === 'Futebol') c.ocr = (ts.sort((a, b) => b.length - a.length)[0] ?? '').slice(0, 4000);
   else {
     const P = await jogadores(), opts = ts.map(t => ({ t, E: parseEntry(t, '', P) })).sort((a, b) => b.E.legs.length - a.E.legs.length);
     const best = opts.find(o => legsConferem(o.E.legs, +p.odd || o.E.odd)) ?? opts[0];
-    c.ocr = (best?.t ?? '').slice(0, 1500);
+    c.ocr = (best?.t ?? '').slice(0, 4000);
     if (best && legsConferem(best.E.legs, +p.odd || best.E.odd)) legs = best.E.legs.map((l: any) => ({ ...l, odd: l.odd ?? (best.E.legs.length === 1 ? +p.odd || best.E.odd : null) }));
     else gab = best?.E.legs.length ? 'leitura incompleta' : 'não achei a bet no print';
   }

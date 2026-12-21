@@ -6,6 +6,7 @@ import { parseImport } from './importer.js';
 import { ZMK, zonaMatch, ZNOME } from './zonas.js';
 let ZONAS = null;
 import { loadPlacar, placarHTML } from './placar.js';
+import { pausado } from './ativos.js';
 
 /* ---------------- utilidades ---------------- */
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -739,7 +740,8 @@ function renderInicio() {
   else pk.hidden = true;
   const esc_ = layups(20).length;
   const T = [['jogos', '#jogos', 'Jogos', String(ng), ng === 1 ? 'jogo hoje' : 'jogos hoje'], ['tendencias', '#tendencias', 'Tendências', String(esc_), 'na escada segura'], ['jogador', 'jogador.html', 'Jogador', '3D', 'arremessos e linha viva'],
-    ['placar', '#placar', 'Placar', 'CLV', 'métodos pelo fechamento'], ['matriz', 'matriz.html', 'Matriz', '14', 'estatísticas por jogo'], ['radar', 'radar.html', 'Radar', '+EV', 'varredura a cada coleta']];
+    ['placar', '#placar', 'Placar', 'CLV', 'métodos pelo fechamento'], ['matriz', 'matriz.html', 'Matriz', '14', 'estatísticas por jogo']];
+  if (!pausado('radar')) T.push(['radar', 'radar.html', 'Radar', '+EV', 'varredura a cada coleta']);
   $('#inTiles').innerHTML = T.map(([k, href, n, v, sub], i) => `<a class="in-tile" href="${href}" style="--k:${i}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IN_IC[k]}</svg><b>${n}</b><span>${esc(v)}</span><small>${esc(sub)}</small></a>`).join('');
   const box = $('#inBox'), mostra = () => box.classList.add('pronto');
   if (INabriu) { if (INsaiu) { mostra(); IN3?.then(c => c?.pular()); } return; } // renderInicio roda de novo quando chegam dados: não corta a abertura

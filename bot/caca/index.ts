@@ -9,6 +9,7 @@
 //   3. segue a chance justa na mesma linha até o jogo (p_close → clv_p) e liquida pelo results.json;
 //   4. guarda a lista do momento em bot_config CACA_LISTA para o /caca do bot do Under.
 // O botão "Apostei" (bot do Under) grava a odd e a casa em caca_picks.bet; o /banca do Under soma essas apostas.
+import { pausado } from '../../public/ativos.js';
 import { autorizado } from '../_shared/auth.ts';
 import { guarda, registraErro } from '../_shared/guarda.ts';
 import { CACA, cacaDe, fontesDe, justoAt, polyDe, kalDe, movimento } from '../../public/caca.js';
@@ -67,7 +68,10 @@ async function run(dry = false) {
   const jogos = [...new Map(evs.map(e => [e.event_id, e])).values()];
   const [K, P, E99] = await Promise.all([get('kalshi.json'), polymarket(now), get('ev99.json')]);
   const KAL = K?.date ? kalDe(K) : {};
-  const L99 = new Map<string, any[]>(); for (const x of E99?.l ?? []) { const kk = nk(x[1]) + '|' + x[6]; (L99.get(kk) ?? L99.set(kk, []).get(kk)!).push(x); }
+  const L99 = new Map<string, any[]>(); for (const x of E99?.l ?? []) {
+    // 21/12: só linha lida há até 3 h de jogo que ainda não começou (arquivo parado mostrava preço de outro dia)
+    if (!(Date.parse(x[5]) > now) || !(now - Date.parse(x[10] ?? E99.gen) < 3 * 36e5)) continue;
+    const kk = nk(x[1]) + '|' + x[6]; (L99.get(kk) ?? L99.set(kk, []).get(kk)!).push(x); }
   const hoje = new Set<string>(), sinais: any[] = [], fotos = new Map<string, any>();
   for (const g of jogos) {
     const z = (await sb(`ev_ticks?event_id=eq.${g.event_id}&select=ts,data&order=ts.desc&limit=1`))?.[0];
@@ -140,7 +144,7 @@ async function run(dry = false) {
     }
   }
   out.liquidadas = await liquidar().catch(e => { registraErro('caca', e); return 'erro'; });
-  if (C.ARB_ON !== '0') out.arb = await arbitragem(now, C, E99, chats, quiet).catch(e => { registraErro('caca', e); return 'erro'; });
+  if (C.ARB_ON !== '0' && !pausado('arb')) out.arb = await arbitragem(now, C, E99, chats, quiet).catch(e => { registraErro('caca', e); return 'erro'; });
   return out;
 }
 

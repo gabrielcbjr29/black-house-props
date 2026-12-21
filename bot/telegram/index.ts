@@ -13,7 +13,9 @@
 import { normName as nName } from '../../public/ladder99.js';
 import { autorizado, safeEq } from '../_shared/auth.ts';
 import { correlOf } from '../../public/correl.js';
-import { readCaption, parseEntry, oddsOf } from '../../public/gabarito.js';
+import { readCaption, parseEntry, oddsOf, ehAposta, nrm } from '../../public/gabarito.js';
+import { diasNBA } from '../../public/nbajogo.js';
+import { avisoPausa, listaPausados, pausado } from '../../public/ativos.js';
 // @ts-ignore módulo JS compartilhado
 import { zonaTxt } from '../../public/zonas.js';
 import { guarda, registraErro } from '../_shared/guarda.ts';
@@ -850,15 +852,17 @@ async function gabPost(cp: any, k: Canal, edit = false) {
   const photo = cp.photo?.at?.(-1)?.file_id ?? (cp.document?.mime_type?.startsWith('image/') ? cp.document.file_id : null);
   const cap = String(cp.caption ?? cp.text ?? '');
   if (!photo && !cap.trim()) return 'ignorado';
-  // só o que tem cara de entrada (unidade, SUPER ODD, bilhete, esporte); aviso, promoção e enquete ficam de fora
-  if (!/unidade|super\s*odd|bilhete|\bnba\b|futebol|\bnfl\b|\bnhl\b|t[eê]nis|\d+(?:[.,]\d+)?\s*u\b/i.test(cap)) return 'ignorado';
   const urls = [...(cp.caption_entities ?? cp.entities ?? [])].filter((e: any) => e.url).map((e: any) => e.url);
+  // 21/12: só o que é aposta (stake, odd, SUPER ODD ou link de bilhete); "bom dia" e aviso sem imagem ficam de fora. Com
+  // imagem, quem decide é a leitura (a grade de jogos do dia não é aposta: gabProcess marca como aviso)
+  const aposta = ehAposta(cap, urls);
+  if (!aposta && !(photo && /\bnba\b|futebol|\bnfl\b|\bnhl\b|t[eê]nis/i.test(cap))) return 'ignorado';
   const C = readCaption(cap, urls);
   const pkey = `gab:${cp.chat.id}:${cp.message_id}`;
   const old = ((await sb(`channel_posts?pkey=eq.${encodeURIComponent(pkey)}&select=id,status`).catch(() => [])) ?? [])[0];
   if (old && ['green', 'red', 'void'].includes(old.status)) return 'corrigida'; // já corrigida: edição não mexe
   const row = { date: brDate(cp.date), kind: 'simples', legs: [], odd: null, band: 'gab', status: 'aguardando', channel_msg_id: cp.message_id, canal_id: k.id, owner_chat: k.owner,
-    pkey, cap: JSON.stringify({ t: cap.slice(0, 1500), esporte: C.esporte, superOdd: C.superOdd }), img: photo, casa: GAB_HOUSES[C.casa ?? ''] ?? '99', stake: C.stake, posted_at: new Date(cp.date * 1000).toISOString() };
+    pkey, cap: JSON.stringify({ t: cap.slice(0, 1500), esporte: C.esporte, superOdd: C.superOdd, aposta }), img: photo, casa: GAB_HOUSES[C.casa ?? ''] ?? '99', stake: C.stake, posted_at: new Date(cp.date * 1000).toISOString() };
   const saved = old ? (await sb(`channel_posts?id=eq.${old.id}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) }))?.[0]
     : (await sb('channel_posts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) }))?.[0];
   // sem imagem: a legenda já é a entrada (lê na hora); com imagem: o pipeline lê a imagem na próxima rodada
@@ -870,14 +874,23 @@ async function gabProcess(id: number, ocr: string) {
   const p = ((await sb(`channel_posts?id=eq.${id}&select=*`).catch(() => [])) ?? [])[0]; if (!p) return { ok: false, erro: 'não achei' };
   const capj = (() => { try { return JSON.parse(p.cap ?? '{}'); } catch { return { t: p.cap ?? '' }; } })();
   const d = await data();
-  const today = [...new Map(d.rows.map(r => [r.id, { id: r.id, name: r.n, team: r.t, opp: r.o, game: r.g, tip: GUTC.get(r.g) ?? null }])).values()];
-  // post de outro dia (encaminhado depois): os jogadores que jogaram naquele dia, pelo results.json (nome + estatística)
-  let players = today, dia = d.date;
-  if (p.date < d.date) {
-    const R: any = await fetch(APP_URL + 'data/results.json?t=' + Math.floor(Date.now() / 6e5)).then(r => r.ok ? r.json() : null).catch(() => null);
-    const st = R?.stats?.[p.date];
-    if (st) { const team = new Map(today.map(x => [x.id, x.team])); players = Object.keys(st).filter(id => R.names?.[id]).map(id => ({ id, name: R.names[id], team: team.get(id) ?? 'NBA', opp: '', game: '', tip: null })); dia = p.date; }
+  // grade de jogos ou aviso (sem stake, odd nem bilhete): não é entrada
+  if (capj.aposta !== true && !ehAposta(capj.t ?? '', [], ocr ?? '')) {
+    await sb(`channel_posts?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ status: 'void', profit: 0, cap: JSON.stringify({ ...capj, ocr: String(ocr ?? '').slice(0, 4000), aviso: true }) }) });
+    return { ok: true, legs: 0, odd: null, falta: ['não é aposta'] };
   }
+  const today = [...new Map(d.rows.map(r => [r.id, { id: r.id, name: r.n, team: r.t, opp: r.o, game: r.g, tip: GUTC.get(r.g) ?? null }])).values()];
+  // 21/12: a liga inteira (seq.json + results.json), não só quem está na lista do dia: o jogador sem linha naquela hora era
+  // lido na imagem e descartado (metade dos pendentes)
+  const g = (f: string) => fetch(APP_URL + 'data/' + f + '?t=' + Math.floor(Date.now() / 6e5)).then(r => r.ok ? r.json() : null).catch(() => null);
+  const [Q, R]: any[] = await Promise.all([g('seq.json'), g('results.json')]);
+  const players: any[] = [...today], ids = new Set(today.map(x => x.id)), nomes = new Set(today.map(x => nrm(x.name)));
+  const poe = (pid: string, name: string, team: string) => { if (!name || ids.has(pid) || nomes.has(nrm(name))) return; ids.add(pid); nomes.add(nrm(name)); players.push({ id: pid, name, team, opp: '', game: '', tip: null }); };
+  for (const x of Q?.p ?? []) poe(String(x[0]), x[1], x[2]);
+  for (const [pid, name] of Object.entries(R?.names ?? {})) poe(pid, String(name), 'NBA');
+  // dia do jogo: o horário impresso no bilhete ("20/12 21:00"; madrugada conta no dia anterior), se for um só e perto do post
+  const ds = diasNBA(ocr ?? '', p.date).filter((x: string) => x !== p.date || new RegExp(`${p.date.slice(8, 10)}/${p.date.slice(5, 7)}`).test(ocr ?? ''));
+  const dd = ds.length === 1 ? (Date.parse(ds[0]) - Date.parse(p.date)) / 864e5 : 99, dia = dd >= -1 && dd <= 3 ? ds[0] : p.date;
   const nba = capj.esporte === 'NBA' || (!capj.esporte && true);
   // outro esporte: sem pernas (o dono marca green/red), mas guarda a odd lida para o resultado em unidades
   const oo = nba ? null : oddsOf(`${ocr ?? ''}\n${capj.t ?? ''}`);
@@ -885,7 +898,7 @@ async function gabProcess(id: number, ocr: string) {
   const legs = E.legs.map((l: any) => ({ ...l, odd: l.odd ?? (E.legs.length === 1 ? E.odd : null) ?? null }));
   const ok = legs.length > 0;
   const patch: any = { legs, kind: E.kind, odd: E.odd, status: 'postada', date: ok ? dia : p.date,
-    cap: JSON.stringify({ ...capj, ocr: String(ocr ?? '').slice(0, 1500), falta: E.faltando, manual: !ok }) };
+    cap: JSON.stringify({ ...capj, ocr: String(ocr ?? '').slice(0, 4000), falta: E.faltando, manual: !ok }) };
   await sb(`channel_posts?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify(patch) });
   // 21/11: o dono pediu sem notificação no registro; tudo aparece em /resultadoscanal (a correção é automática)
   return { ok: true, legs: legs.length, odd: E.odd, falta: E.faltando };
@@ -939,7 +952,7 @@ async function gabResultados(chatId: number, rest: string[]): Promise<Out> {
   const ks: any[] = (await sb(`canais?select=id,title,cfg,owner&order=id`).catch(() => [])) ?? [];
   const k = ks.find(c => c.cfg?.gabarito && (String(c.owner) === String(chatId))) ?? ks.find(c => c.cfg?.gabarito);
   if (!k) return { text: '📋 Nenhum canal com gabarito ainda. Adicione o bot como administrador do seu canal com <b>todas as permissões desligadas</b> (inclusive "Publicar mensagens"): ele só lê e corrige, e o resultado sai aqui.', kb: { inline_keyboard: [HOME] } };
-  const rows: any[] = (await sb(`channel_posts?canal_id=eq.${k.id}&band=eq.gab&select=id,date,kind,legs,odd,stake,status,profit,cap&order=id.desc&limit=2000`).catch(() => [])) ?? [];
+  const rows: any[] = ((await sb(`channel_posts?canal_id=eq.${k.id}&band=eq.gab&select=id,date,kind,legs,odd,stake,status,profit,cap&order=id.desc&limit=2000`).catch(() => [])) ?? []).filter(r => !/"aviso":\s*true/.test(r.cap ?? ''));
   const capOf = (r: any) => { try { return JSON.parse(r.cap ?? '{}'); } catch { return {}; } };
   // descrição curta: NBA pelas pernas; futebol pelo que a correção leu (jogo, mercado, seleção e o número da ESPN)
   const descOf = (r: any) => {
@@ -963,7 +976,7 @@ async function gabResultados(chatId: number, rest: string[]): Promise<Out> {
   const ln = (lb: string, x: any) => `${lb}: <b>${x.pr >= 0 ? '+' : ''}${n2(x.pr)}u</b> · ${x.g}G ${x.r}R${x.roi != null ? ` · ROI ${x.roi >= 0 ? '+' : ''}${Math.round(x.roi * 100)}%` : ''}`;
   const esporte = (r: any) => { try { return JSON.parse(r.cap ?? '{}').esporte ?? 'NBA'; } catch { return 'NBA'; } };
   const mkOf = (r: any) => { const F = capOf(r).fut?.legs ?? [];
-    return r.kind === 'multipla' || F.length > 1 ? 'Múltiplas / Criar Aposta' : esporte(r) !== 'NBA' ? `${esporte(r)}${F[0]?.mercado ? ' · ' + F[0].mercado : ''}` : (MK[r.legs?.[0]?.mk] ?? r.legs?.[0]?.mk ?? 'Outros'); };
+    return r.kind === 'multipla' || F.length > 1 ? 'Múltiplas / Criar Aposta' : esporte(r) !== 'NBA' || (!(r.legs ?? []).length && F.length) ? `${esporte(r)}${F[0]?.mercado ? ' · ' + F[0].mercado : ''}` : (MK[r.legs?.[0]?.mk] ?? r.legs?.[0]?.mk ?? 'Outros'); };
   // 29/11 (pedido do dono): o placar é só das simples; múltiplas aparecem numa linha à parte, fora da conta
   const isM = (r: any) => mkOf(r) === 'Múltiplas / Criar Aposta';
   const by = new Map<string, any[]>(); for (const r of rows) if (!isM(r) && ['green', 'red', 'void'].includes(r.status)) (by.get(mkOf(r)) ?? by.set(mkOf(r), []).get(mkOf(r))!).push(r);
@@ -981,6 +994,8 @@ async function gabResultados(chatId: number, rest: string[]): Promise<Out> {
 
 // ---------- Radar +EV (21/11): carteira de TESTE, lida de data/radar.json (scripts/radar.mjs no pipeline) ----------
 const RADAR_MK: Record<string, string> = { PTS: 'pontos', REB: 'rebotes', AST: 'assist.', '3PM': 'bolas de 3', PRA: 'PRA', PR: 'pts+reb', PA: 'pts+ast', RA: 'reb+ast', STL: 'roubos', BLK: 'tocos', SB: 'roub+tocos', TOV: 'erros', FGM: 'arr. conv.', FTA: 'LL tent.', FTM: 'LL conv.', '2PM': 'de 2 conv.', '2PA': 'de 2 tent.', '3PA': 'de 3 tent.', PF: 'faltas', FGA: 'arr. tent.' };
+// 21/12: método pausado mostra o que ficou gravado, avisando que parou (antes parecia dado do dia)
+const comPausa = (id: string, o: Out): Out => pausado(id) && o && typeof o === 'object' && 'text' in o ? { ...o, text: `${avisoPausa(id)}\n<i>Abaixo, o que ficou gravado até lá.</i>\n\n${o.text}` } : o;
 async function radarCmd(rest: string[]): Promise<Out> {
   const R: any = await fetch(APP_URL + 'data/radar.json?t=' + Math.floor(Date.now() / 6e4)).then(r => r.ok ? r.json() : null).catch(() => null);
   const kb = (per: string) => ({ inline_keyboard: [
@@ -1228,7 +1243,7 @@ async function gabaritoCmd(): Promise<Out> {
   if (!res?.dates?.includes(y)) return { text: `Os resultados de ${dateBR(y)} ainda não saíram (a coleta das 10h traz). Tente mais tarde.`, kb };
   return { text: (await estGabarito(y, res)) ?? `Nenhuma entrada de estratégia gravada em ${dateBR(y)}.`, kb };
 }
-const MORNING_KB = () => ({ inline_keyboard: [[BTN('💼 Minha banca', '/banca'), BTN('🧪 Gabarito das estratégias', '/gabarito')], [BTN('🧾 Placar da verdade', '/placar'), BTN('🧠 Modelo BH', '/modelobh')], [BTN('🏠 Menu', '/menu')]] });
+const MORNING_KB = () => ({ inline_keyboard: [[BTN('💼 Minha banca', '/banca'), BTN('🧪 Gabarito das estratégias', '/gabarito')], [BTN('🎯 Foco', '/foco'), BTN('🧠 Modelo BH', '/modelobh')], [BTN('🏠 Menu', '/menu')]] });
 async function ontemCmd(chatId: number): Promise<Out> {
   const y = etDate(Date.now() - 864e5), res = await getResults();
   if (!res?.dates?.includes(y)) return { text: `Os resultados de ${dateBR(y)} ainda não saíram (a coleta das 10h traz). Tente mais tarde.`, kb: MORNING_KB() };
@@ -1510,15 +1525,15 @@ const MENU = { inline_keyboard: [
   [BTN('🏹 Top 10 Tentativas', '/toptentativas'), BTN('🙌 Top 10 Reb+Ast', '/topra')],
   [BTN('🧠 Modelo BH', '/modelo'), BTN('📒 Testes', '/testes'), BTN('📬 Envio diário', '/receber')], [BTN('🎯 Odd mínima', '/odd'), BTN('🎟️ Múltipla', '/multipla 3')],
   [BTN('💼 Banca e ROI', '/banca'), BTN('🧪 Estratégias', '/estrategias'), BTN('🖼️ Cards do dia', '/cards')],
-  [BTN('🎯 Pauta do Tipster', '/pauta'), BTN('⏱️ Método Minutos', '/minutos')], [BTN('🪜 Escadas', '/escadas'), BTN('📄 PDF do dia', '/pdf'), BTN('🩺 Saúde', '/status')], [BTN('📢 Canais', '/canais'), BTN('🧾 Placar da verdade', '/placar'), BTN('⚖️ Veredito', '/veredito')],
-  [BTN('📡 Radar +EV (teste)', '/radar'), BTN('📊 Resultados do canal', '/resultadoscanal')], [{ text: '📈 Placar no app', url: APP_URL + '#placar' }],
+  [BTN('🎯 Pauta do Tipster', '/pauta'), BTN('📊 Resultados do canal', '/resultadoscanal')], [BTN('🪜 Escadas', '/escadas'), BTN('📄 PDF do dia', '/pdf'), BTN('🩺 Saúde', '/status')], [BTN('📢 Canais', '/canais'), ...(pausado('auditoria') ? [] : [BTN('🧾 Placar da verdade', '/placar')]), BTN('⚖️ Veredito', '/veredito')],
+  ...(pausado('radar') ? [] : [[BTN('📡 Radar +EV (teste)', '/radar')]]), [{ text: '📈 Placar no app', url: APP_URL + '#placar' }],
   [{ text: '📱 Abrir o app completo', url: APP_URL }],
 ] };
 
 // teclado fixo e menus por assunto
 const RKB = { keyboard: [[{ text: '🔥 Hoje' }, { text: '🧠 Modelo BH' }], [{ text: '💼 Banca' }, { text: '☰ Mais' }]], resize_keyboard: true, is_persistent: true };
 const KBMAP: Record<string, string> = { '🔥 Hoje': '/hoje', '🧠 Modelo BH': '/modelobh', '💼 Banca': '/banca', '☰ Mais': '/menu' };
-const HUB = { inline_keyboard: [[BTN('🔥 Hoje', '/hoje'), BTN('🧠 Modelo BH', '/modelobh')], [BTN('💼 Banca e ROI', '/banca'), BTN('☀️ Resultado de ontem', '/ontem')], [BTN('📡 Radar +EV', '/radar'), BTN('☰ Todos os mercados', '/menu')], [{ text: '📱 Abrir o app completo', url: APP_URL }]] };
+const HUB = { inline_keyboard: [[BTN('🔥 Hoje', '/hoje'), BTN('🧠 Modelo BH', '/modelobh')], [BTN('💼 Banca e ROI', '/banca'), BTN('☀️ Resultado de ontem', '/ontem')], [BTN('🎯 Foco', '/foco'), BTN('☰ Todos os mercados', '/menu')], [{ text: '📱 Abrir o app completo', url: APP_URL }]] };
 const HOJE = { inline_keyboard: [
   [BTN('🎯 FOCO · sequência + matchup + EV+', '/foco', 'success')],
   [BTN('🔥 Top do dia', '/top'), BTN('💰 Valor', '/valor'), BTN('🛡️ Seguras', '/seguras')],
@@ -1566,7 +1581,7 @@ async function answer(text: string, chatId: number, page = 1): Promise<Out> {
     const base = 'https://brtexfomhlvltdsuezsi.supabase.co/functions/v1/c99-ingest/', link = `${base}leitor99.user.js?token=${encodeURIComponent(tok)}`, fin = `${base}finta.user.js?token=${encodeURIComponent(tok)}`;
     return { text: `<b>🔵 SCRIPTS DO NAVEGADOR</b>\nAbra os links no Chrome do PC (onde está o Tampermonkey) e toque em <b>Instalar</b>/<b>Atualizar</b>. Depois disso eles se atualizam sozinhos.\n\n<b>1. Leitor da 99play</b> (linhas, escada de marcos, Criar Aposta)\n${esc(link)}\n\n<b>2. Finta</b> (só futebol: linhas para o Black House Futebol)\n${esc(fin)}\n\n<i>Não compartilhe: os links têm a chave do leitor.</i>`, kb: { inline_keyboard: [[{ text: '📥 Leitor 99play', url: link }, { text: '📥 Finta (futebol)', url: fin }], HOME] } };
   }
-  if (cmd === 'placar' || cmd === 'verdade') return placarCmd(rest[0]);
+  if (cmd === 'placar' || cmd === 'verdade') return comPausa('auditoria', await placarCmd(rest[0]));
   if (cmd === 'canal' || cmd === 'canais') return canaisCmd(chatId, arg);
   if (cmd === 'escadas' || cmd === 'escada') return escadasCmd(arg);
   if (cmd === 'cn') return cnCmd(chatId, rest);
@@ -1670,7 +1685,7 @@ async function answer(text: string, chatId: number, page = 1): Promise<Out> {
   if (cmd === 'resultadoscanal' || cmd === 'rc' || (cmd === 'resultados' && /canal/i.test(rest.join(' ')))) return gabResultados(chatId, rest.filter(x => !/canal|black|house/i.test(x)));
   if (cmd === 'gab') return gabCmd(chatId, rest);
   if (cmd === 'rodar') return rodarCmd(chatId);
-  if (cmd === 'radar') return radarCmd(rest);
+  if (cmd === 'radar') return comPausa('radar', await radarCmd(rest));
   if (cmd === 'ler') return rodarCmd(chatId, true);
   if (cmd === 'seq' || cmd === 'sequencia') return seqCmd(rest);
   if (cmd === 'jogador') {

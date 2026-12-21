@@ -249,5 +249,6 @@ document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click'
 async function load() { try { R = await fetch('data/radar.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null); } catch { } render(); }
 load(); setInterval(load, 60_000); setInterval(render, 30_000);
 </script>
+<script type="module">import { pausado } from './ativos.js'; const a = pausado('radar'); if (a) { document.querySelectorAll('a[href="radar.html"]').forEach(x => x.remove()); const d = document.createElement('p'); d.className = 'panel'; d.setAttribute('role', 'status'); d.style.cssText = 'padding:12px 16px;margin:0 0 14px;font-weight:600'; d.textContent = `Radar pausado desde ${a.desde.slice(8)}/${a.desde.slice(5, 7)}. Abaixo está o que ficou gravado até lá.`; document.querySelector('main').prepend(d); }</script>
 </body>
 </html>

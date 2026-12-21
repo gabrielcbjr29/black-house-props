@@ -6,6 +6,7 @@
 // SAUDE_ODDS_MIN (25000), SAUDE_ERROS_MIN (1), SAUDE_CHAT (padrão = UNDER_ALLOWED ou o dono).
 import { autorizado } from '../_shared/auth.ts';
 import { guarda } from '../_shared/guarda.ts';
+import { pausado, listaPausados } from '../../public/ativos.js';
 
 const APP = 'https://gabrielcbjr29.github.io/black-house-props/data/';
 const URL_ = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -17,6 +18,8 @@ async function sb(path: string, init: RequestInit = {}) {
 const setCfg = (key: string, value: string) => sb('bot_config?on_conflict=key', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ key, value, updated_at: new Date().toISOString() }) });
 const get = (f: string) => fetch(APP + f + '?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
 const hBR = (iso: string | number) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
+const FUT = 'https://gabrielcbjr29.github.io/black-house-futebol/data/';
+const dhBR = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
 const minDe = (iso?: string | null) => iso ? Math.round((Date.now() - Date.parse(iso)) / 6e4) : null;
 const num = (v: any, d: number) => { const n = parseFloat(String(v ?? '')); return Number.isFinite(n) ? n : d; };
 const fmt = (n: number) => n.toLocaleString('pt-BR');
@@ -55,6 +58,7 @@ async function run() {
   const tips = (bot?.games ?? []).map((g: any) => Date.parse(g.utc)).filter(Boolean).sort((a: number, b: number) => a - b);
   const janela = tips.length && Date.now() > tips[0] - 6 * 36e5 && Date.now() < tips.at(-1);
   for (const [id, nome, k] of [['grava-under', 'Gravação do Under', 'UNDER_REC_AT'], ['grava-estr', 'Gravação das estratégias', 'EST_REC_AT']] as const) {
+    if (id === 'grava-under' && pausado('under')) { if (C['SAUDE_ST_grava-under']) await setCfg('SAUDE_ST_grava-under', ''); continue; } // 21/12: pausado de propósito não é defeito
     const m = minDe(C[k]); const parado = !!janela && m != null && m > L.grava; // sem batimento ainda = desconhecido, não alerta
     ck.push({ id, nome, ok: !parado, sig: parado ? String(C[k] ?? 'nunca') : '', msg: m == null ? 'nunca gravou' : `última gravação às ${hBR(C[k])} (há ${m} min)${janela ? '' : ' · fora do horário de jogo'}` });
   }
@@ -68,6 +72,12 @@ async function run() {
   const pouco = rest?.r != null && rest.r < L.odds, acaba = rest?.r != null && ritmo > 0 && ritmo * fimMes > rest.r, pico = ritmo > 0 && gHoje > 2 * ritmo && gHoje > 1000;
   ck.push({ id: 'odds', nome: 'Créditos da The Odds API', ok: !(pouco || acaba || pico), sig: [pouco && 'pouco', acaba && 'ritmo', pico && 'pico'].filter(Boolean).join(',') + '|' + (hoje?.d ?? ''),
     msg: rest?.r == null ? 'sem leitura ainda' : `restam <b>${fmt(rest.r)}</b>${ritmo ? ` · gasto médio ${fmt(Math.round(ritmo))}/dia · hoje ${fmt(gHoje)}` : ''}${acaba ? ` · <b>no ritmo atual acaba em ${Math.floor(rest.r / ritmo)} dias</b>` : ''}${pico ? ' · <b>gasto de hoje acima de 2× a média</b>' : ''}` });
+  // 21/12: Black House Futebol. De 17 a 21/12 a coleta de lá ficou parada (conta da API-Football suspensa) sem ninguém saber
+  const ft = await fetch(FUT + 'saude.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+  const fb = ft?.dados ?? await fetch(FUT + 'bot.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => j?.gen ?? null).catch(() => null);
+  const fi = minDe(fb), fv = fi != null && fi > num(C.SAUDE_FUT_MIN, 180);
+  ck.push({ id: 'futebol', nome: 'Black House Futebol', ok: !fv && !ft?.motivo, sig: ft?.motivo ? 'motivo:' + ft.tipo : fv ? 'parado:' + String(fb).slice(0, 10) : '',
+    msg: fi == null ? 'não achei os dados do futebol' : `dados de ${dhBR(fb)} (há ${fi < 180 ? fi + ' min' : Math.round(fi / 60) + ' h'})${ft?.motivo ? ` · <b>${String(ft.motivo).replace(/[<>&]/g, '')}</b>` : ''}` });
   // 5) erros nas funções nas últimas 2 h
   const errs = rows.filter(r => r.key.startsWith('ERR_')).map(r => { try { return { fn: r.key.slice(4), ...JSON.parse(r.value) }; } catch { return null; } })
     .filter((e: any) => e && Date.now() - Date.parse(e.at) < 2 * 36e5 && e.n >= L.erros);
@@ -90,7 +100,7 @@ async function run() {
     await fetch(`https://api.telegram.org/bot${tk}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ chat_id: chat, text: `🩺 <b>Saúde do Black House</b>\n\n${env.join('\n\n')}\n\n<i>/saude mostra o painel completo.</i>`, parse_mode: 'HTML', disable_notification: quiet,
         reply_markup: { inline_keyboard: [[{ text: '🩺 Painel', callback_data: '/saude' }]] } }) }).catch(() => null);
-  const painel = { at: new Date().toISOString(), ck: ck.map(c => ({ id: c.id, nome: c.nome, ok: c.ok, msg: c.msg })) };
+  const painel = { at: new Date().toISOString(), pausados: listaPausados(), ck: ck.map(c => ({ id: c.id, nome: c.nome, ok: c.ok, msg: c.msg })) };
   await setCfg('SAUDE_PAINEL', JSON.stringify(painel));
   return { ok: true, avisos: env.length, ck: painel.ck.map(c => `${c.ok ? 'ok' : 'ALERTA'} ${c.id}`) };
 }

@@ -369,5 +369,6 @@ $('#busca').addEventListener('change', e => {
   await escolher(IDX.jogadores.some(j => j.p === pid) ? pid : IDX.jogadores[0].p, q.get('t') || undefined);
 })();
 </script>
+<script type="module">import { pausado } from './ativos.js'; const a = pausado('radar'); if (a) { document.querySelectorAll('a[href="radar.html"]').forEach(x => x.remove()); }</script>
 </body>
 </html>

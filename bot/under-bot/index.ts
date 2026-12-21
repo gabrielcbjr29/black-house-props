@@ -10,6 +10,7 @@
 //   UNDER_BOT_TOKEN       token do @BotFather
 //   UNDER_WEBHOOK_SECRET  protege o webhook (cabeçalho do Telegram) e a instalação (?setup=1 com x-bh-key)
 //   UNDER_ALLOWED         IDs liberados, separados por vírgula (opcional; padrão = o 1º de ALLOWED_CHATS, o dono)
+import { avisoPausa, listaPausados, pausado } from '../../public/ativos.js';
 import { divisaoTotal } from '../../public/arb.js';
 import { autorizado, safeEq, oidcOk, bearer } from '../_shared/auth.ts';
 // @ts-ignore módulo JS compartilhado com o pipeline
@@ -62,7 +63,7 @@ const hora = (utc: string) => new Date(Date.parse(utc) - 3 * 36e5).toISOString()
 const chunk = <T,>(a: T[], n: number): T[][] => { const o: T[][] = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o; };
 const NOME: Record<string, string> = { PTS: 'Pontos', REB: 'Rebotes', AST: 'Assistências', '3PM': 'Bolas de 3', PRA: 'Pts+Reb+Ast', PR: 'Pts+Reb', PA: 'Pts+Ast', RA: 'Reb+Ast', FTA: 'Lances livres tentados', '3PA': 'Tentativas de 3', '2PA': 'Tentativas de 2' };
 const BTN = (t: string, d: string) => ({ text: t, callback_data: d });
-const MENU = { inline_keyboard: [[BTN('📋 Hoje', '/hoje'), BTN('🏹 Tentativas', '/tentativas'), BTN('📅 Amanhã', '/amanha')], [BTN('🛒 Caça-odd', '/caca'), BTN('⚖️ Arbitragem', '/arb'), BTN('🔍 Avaliar entrada', '/avaliar')], [BTN('💼 Minha banca', '/banca'), BTN('✅ Gabarito', '/gabarito'), BTN('📊 Placar', '/placar')], [BTN('📈 Sequência', '/seq'), BTN('ℹ️ Como funciona', '/como')]] };
+const MENU = { inline_keyboard: [...(pausado('under') ? [] : [[BTN('📋 Hoje', '/hoje'), BTN('🏹 Tentativas', '/tentativas'), BTN('📅 Amanhã', '/amanha')]]), [BTN('🛒 Caça-odd', '/caca'), ...(pausado('arb') ? [] : [BTN('⚖️ Arbitragem', '/arb')]), BTN('🔍 Avaliar entrada', '/avaliar')], [BTN('💼 Minha banca', '/banca'), BTN('✅ Gabarito', '/gabarito'), BTN('📊 Placar', '/placar')], [BTN('📈 Sequência', '/seq'), BTN('ℹ️ Como funciona', '/como')]] };
 const VOLTA = [BTN('📋 Hoje', '/hoje'), BTN('🏠 Menu', '/menu')];
 type Out = { text: string; kb?: unknown };
 
@@ -814,13 +815,16 @@ async function route(text: string, chat = 0): Promise<Out> {
   if (text.startsWith('pa:')) return apostarAv(chat, text.slice(3));
   if (text.startsWith('av:')) { const [pid, ...r] = text.slice(3).split('|'); const t = r.join('|'), P = (await jogadores()).find(p => p.id === pid); const x = P && lerTexto(t, [P]); return x?.legs?.length ? avaliar(chat, x.legs, x.odd, casaDe(t)) : { text: 'Não consegui ler de novo. Digite com o nome completo.', kb: { inline_keyboard: [VOLTA] } }; }
   const [cmd0, ...args] = text.trim().split(/\s+/), cmd = cmd0.toLowerCase().replace(/@.*$/, '');
+  // 21/12: métodos pausados (public/ativos.js): avisa em vez de mostrar lista velha
+  if (pausado('under') && ['/hoje', '/tentativas', '/amanha', '/amanhã'].includes(cmd)) return { text: `${avisoPausa('under')}\n\nNão há lista nova. Seguem funcionando: 🛒 Caça-odd, 🔍 Avaliar entrada, 📈 Sequência, 💼 Banca e 🩺 Saúde. O placar até a pausa está em /placar.\n\n<i>Para religar, é só me pedir no Claude.</i>`, kb: MENU };
+  if (pausado('arb') && ['/arb', '/arbitragem'].includes(cmd) && !args.length) return { text: `${avisoPausa('arb')}\n\nA calculadora continua: <code>/arb 300 1,80 2,57</code> (valor, odd da 99play, odd da Golazo).`, kb: MENU };
   if (cmd === '/hoje') return hoje();
   if (cmd === '/placar') return placar();
   if (cmd === '/banca') return banca(args[0]);
   if (cmd === '/saude') {
     let P: any = null; try { P = JSON.parse((await sb('bot_config?key=eq.SAUDE_PAINEL&select=value'))?.[0]?.value ?? 'null'); } catch { P = null; }
     if (!P) return { text: 'O painel de saúde ainda não rodou. Ele atualiza a cada 10 min.', kb: { inline_keyboard: [VOLTA] } };
-    const t = `<b>🩺 SAÚDE DO BLACK HOUSE</b>\n<i>checado às ${hora(P.at)}</i>\n\n` + P.ck.map((c: any) => `${c.ok ? '🟢' : '🔴'} <b>${c.nome}</b>\n${c.msg}`).join('\n\n');
+    const t = `<b>🩺 SAÚDE DO BLACK HOUSE</b>\n<i>checado às ${hora(P.at)}</i>\n\n` + P.ck.map((c: any) => `${c.ok ? '🟢' : '🔴'} <b>${c.nome}</b>\n${c.msg}`).join('\n\n') + (P.pausados?.length ? `\n\n⏸️ <b>Pausados a seu pedido:</b> ${P.pausados.join(', ')}` : '');
     return { text: t.slice(0, 4090), kb: { inline_keyboard: [[BTN('🔄 Atualizar', '/saude'), BTN('🏠 Menu', '/menu')]] } };
   }
   if (cmd === '/unidade') { const v = parseFloat((args[0] ?? '').replace(',', '.')); if (!(v > 0)) return { text: `Unidade atual: <b>${brl(await unidade())}</b>. Para mudar: <code>/unidade 150</code>.`, kb: { inline_keyboard: [VOLTA] } }; await setCfg('UNDER_UNIDADE', String(v)); return { text: `✅ Unidade agora é <b>${brl(v)}</b>.`, kb: { inline_keyboard: [[BTN('💼 Banca', '/banca')], VOLTA] } }; }

@@ -12,11 +12,19 @@ const nameKey = s => nrm(s).replace(/\b(jr|sr|ii|iii|iv)\b\.?/g, '').replace(/[^
 export function readCaption(text = '', urls = []) {
   const t = nrm(text);
   const esporte = /\bnba\b/.test(t) ? 'NBA' : /futebol|soccer/.test(t) ? 'Futebol' : /\bnfl\b/.test(t) ? 'NFL' : /\bnhl\b/.test(t) ? 'NHL' : /tenis|tennis/.test(t) ? 'Tênis' : null;
-  const m = /(\d+(?:[.,]\d+)?)\s*(unidades?|u\b)/.exec(t);
+  // 21/12: "💰 0.10 | ODD 37.94" (sem a palavra unidade) também é a stake; antes virava 1u e inflava o placar
+  const m = /(\d+(?:[.,]\d+)?)\s*(unidades?|u\b)/.exec(t) ?? /(\d+[.,]\d+)\s*(\|\s*odd)/.exec(t);
   const stake = m ? parseFloat(m[1].replace(',', '.')) : /super\s*odd/.test(t) ? 1 : 1;
   const all = [...urls, text].join(' ').toLowerCase();
   const casa = /finta\./.test(all) ? 'finta' : /br365\./.test(all) ? 'br365' : /99play\./.test(all) ? '99play' : null;
   return { esporte, stake, superOdd: /super\s*odd/.test(t), casa };
+}
+
+/* o post é uma aposta? (21/12) grade de jogos, bom dia e aviso ficavam como "pendente" para sempre: aposta tem stake, odd ou link de bilhete */
+export function ehAposta(cap = '', urls = [], ocr = null) {
+  const t = nrm(cap);
+  if (/\d+(?:[.,]\d+)?\s*(unidades?|u\b)|super\s*odd|\bodd\b|bilhete/.test(t) || [...urls].some(u => /share|reservation|betslip/i.test(u))) return true;
+  return ocr != null && /@\s*\d+[.,]\d{2}\b|\b(mais|menos)\s+(de\s+)?\d|cota(c|ç)|handicap|vencedor/.test(nrm(ocr));
 }
 
 // mercados (do mais específico para o mais simples)
@@ -26,10 +34,17 @@ const MKTS = [
   [/pontos?\s*[-+]\s*rebotes?|pts\.?\s*[-+]\s*reb\b/, 'PR', 'pts+reb'],
   [/pontos?\s*[-+]\s*assist|pts\.?\s*[-+]\s*ast\b/, 'PA', 'pts+ast'],
   [/rebotes?\s*[-+]\s*assist|reb\.?\s*[-+]\s*ast\b/, 'RA', 'reb+ast'],
+  [/assist\w*\s*(do jogador)?\s*(\+|and|e)\s*rebot/, 'RA', 'reb+ast'], // Finta: "Assistências do jogador and rebotes"
   [/faltas?\s*(pessoais|cometidas)/, 'PF', 'pf'],
-  [/roubos?\s*\+\s*(tocos?|bloq)/, 'SB', 'stl+blk'],
+  [/roubos?\s*(de bola)?\s*(do jogador)?\s*\+\s*(tocos?|bloq|blocks?)/, 'SB', 'stl+blk'],
   [/triplo[\s-]*duplo|triple[\s-]*double/, 'TD', 'td'],
   [/duplo[\s-]*duplo|double[\s-]*double/, 'DD', 'dd'],
+  // 21/12: "Tentativas de Arremessos de 3 Pontos" caía em bola de 3 convertida (under sempre green); vem antes
+  [/tentativas?\s*de\s*arremessos?\s*de\s*(3|tres)|3\s*pt\s*tentad/, '3PA', 'tpa'],
+  [/tentativas?\s*de\s*arremessos?\s*de\s*(2|dois)/, '2PA', 'twoa'],
+  [/tentativas?\s*de\s*arremessos?/, 'FGA', 'fga'],
+  [/arremessos?\s*de\s*campo\s*(convertid|certos)/, 'FGM', 'fgm'],
+  [/3\s*pts?\s*(conseguid|convertid|feit)/, '3PM', 'tpm'],
   // arremessos de 2 / de 3 / de quadra (antes de "3 pontos" e de "pontos", que pegariam esses textos)
   [/(arremessos?|cestas?)\s*de\s*(2|dois)\b[^\n]*?(tentad|tentativ)|tentativas?\s*de\s*(2|dois)\b/, '2PA', 'twoa'],
   [/(arremessos?|cestas?)\s*de\s*(2|dois)\b|de\s*2\s*pontos?\s*convertid/, '2PM', 'twom'],
@@ -64,7 +79,7 @@ export function sideLine(s) {
 export function oddsOf(s) {
   const t = nrm(s).replace(/(\d),(\d)/g, '$1.$2');
   // total da múltipla: "odds total 38.91", "Cotações totais 27,31" ou a legenda do dono "| ODD 29.40"
-  const tot = /(?:odds?\s*total|cotac(?:ao|oes)\s*tota(?:l|is)|\|\s*odd)\s*:?\s*(\d+\.\d{1,2})/.exec(t);
+  const tot = /(?:odds?\s*total|cotac(?:ao|oes)\s*tota(?:l|is)|\|\s*odd|multipla de \d+ selecoes[^\n\d]*)\s*:?\s*(\d+\.\d{1,2})/.exec(t);
   const at = [...t.matchAll(/(?:@|odds?\s*(?:turbinada)?\s*:?)\s*(\d+\.\d{2})\b/g)].map(m => +m[1]).filter(x => x > 1 && x < 1000);
   // odd solta no fim da linha do bilhete: "Cam Spencer (MEM) 1.66", "Arsenal 456 > 1,70" (2 casas; linha de prop tem 1)
   // (linha de prop nunca tem 2 casas: "menos 1.71" no fim da linha é a odd da 99play)
@@ -81,6 +96,9 @@ export function findPlayers(text, players) {
   for (const p of players) {
     const full = nameKey(p.name), parts = full.split(' '), ln = parts.at(-1);
     let i = t.indexOf(' ' + full + ' ');
+    // 21/12: nome colado ("YaxelLendeborg") ou com letra trocada no fim ("PoeltI" = Poeltl)
+    if (i < 0 && full.length >= 9) { const j = t.indexOf(' ' + full.replace(/ /g, '') + ' '); if (j >= 0) i = j; }
+    if (i < 0 && parts.length > 1 && /l/.test(ln)) { const f = x => x.replace(/l/g, 'i'); const j = f(t).indexOf(' ' + f(full) + ' '); if (j >= 0) i = j; }
     // OCR come letra do começo ("len McDaniels"): aceita o fim do primeiro nome + sobrenome
     if (i < 0 && parts.length > 1) { const rx = new RegExp(`[a-z]*${parts[0].slice(-2)} ${parts.slice(1).join(' ')} `); const m = rx.exec(t); if (m) i = m.index; }
     if (i < 0 && ln.length >= 5 && last.get(ln) === 1) { const j = t.indexOf(' ' + ln + ' '); if (j >= 0) i = j; }
@@ -99,11 +117,18 @@ export function findPlayers(text, players) {
    (até aparecer outro jogador). O mesmo jogador pode ter duas pernas (Criar Aposta). */
 export function parseEntry(ocr, caption, players) {
   const text = `${ocr ?? ''}\n${caption ?? ''}`;
-  const lines = text.split(/\n+/).map(x => x.trim()).filter(Boolean);
+  // 21/12: nome comprido quebra a linha antes do time ("Shai / Gilgeous-Alexander / (OKC) mais 9,5"): junta a linha do "(TIME)"
+  // com a de cima quando sozinha ela não tem o jogador inteiro
+  let lines = text.split(/\n+/).map(x => x.trim()).filter(Boolean);
+  for (let i = 1; i < lines.length; i++) {
+    const m = /\([A-Z]{2,3}\)/.exec(lines[i]); if (!m || findPlayers(lines[i], players).length) continue;
+    for (const k of [1, 2, 3]) { if (i - k < 0) break; const j = lines.slice(i - k, i + 1).join(' '); if (/\([A-Z]{2,3}\)/.test(lines[i - k])) break; if (findPlayers(j, players).length) { lines = [...lines.slice(0, i - k), j, ...lines.slice(i + 1)]; i -= k; break; } }
+  }
   const who = lines.map(l => findPlayers(l, players)[0]?.p ?? null);
   const legs = [];
   // layout do bilhete: na BR365 e no Criar Aposta novo da 99play o mercado vem ANTES do jogador; no antigo, depois
-  const acima = i => { let b = ''; for (let j = i - 1; j >= Math.max(0, i - 2) && !who[j]; j--) b = lines[j] + '\n' + b; return b; };
+  // (a linha de cima repete o mesmo jogador quando o nome quebra: "Karl-Anthony Towns — / Karl-Anthony Towns (NYK) mais 3,5")
+  const acima = i => { let b = '', j = i - 1; while (j >= 0 && who[j] && who[j] === who[i] && !marketOf(lines[j])) j--; for (const k = j; j >= Math.max(0, k - 1) && !who[j]; j--) b = lines[j] + '\n' + b; return b; };
   const first = who.findIndex(Boolean), antes = first >= 0 && !marketOf(lines[first]) && !!marketOf(acima(first));
   for (let i = 0; i < lines.length; i++) {
     const p = who[i]; if (!p) continue;
@@ -121,7 +146,9 @@ export function parseEntry(ocr, caption, players) {
   const odd = legs.length > 1 ? O.total ?? null : legs[0]?.odd ?? O.total ?? O.list[0] ?? null;
   if (legs.length === 1 && odd && !legs[0].odd) legs[0].odd = odd;
   // bilhete de múltipla em que o OCR só achou uma perna: não corrige pela metade (a odd é da múltipla inteira)
-  const multi = /m[uú]ltipla/i.test(ocr ?? '') && legs.length === 1;
+  // 21/12: "Múltipla de N seleções" com menos de N pernas lidas também não corrige pela metade
+  const nSel = +(/m[uú]ltipla\s*(?:de|-)?\s*(\d{1,2})\s*sele/i.exec(ocr ?? '')?.[1] ?? 0), criar = /criar aposta/i.test(ocr ?? '');
+  const multi = /m[uú]ltipla/i.test(ocr ?? '') && (legs.length === 1 || (nSel && !criar && legs.length < nSel));
   const faltando = [!legs.length && 'jogador/mercado', multi && 'perna da múltipla', legs.length && !odd && 'odd'].filter(Boolean);
   if (multi) return { kind: 'multipla', legs: [], odd, faltando };
   return { kind: legs.length > 1 ? 'multipla' : 'simples', legs, odd, faltando };

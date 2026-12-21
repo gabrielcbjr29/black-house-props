@@ -5,6 +5,7 @@
 //   PASSOS = JSON do contexto `steps` do GitHub Actions (só os passos com `id`)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { PAUSADOS } from '../public/ativos.js';
 const dir = resolve(process.argv[2] ?? 'public', 'data');
 const J = f => { try { return JSON.parse(readFileSync(join(dir, f), 'utf8')); } catch { return null; } };
 let passos = {}; try { passos = Object.fromEntries(Object.entries(JSON.parse(process.env.PASSOS || '{}')).map(([k, v]) => [k, v?.outcome ?? '?'])); } catch { /* fora do Actions */ }
@@ -13,6 +14,9 @@ const now = Date.now(), tips = (slate?.games ?? []).map(g => Date.parse(g.timeUT
 const fut = tips.filter(t => t > now).length;
 const out = {
   gen: new Date().toISOString(), run: process.env.GITHUB_RUN_ID ?? null, passos,
+  pausados: Object.keys(PAUSADOS),
+  // pulado sem estar na lista de pausados = passo que não rodou e ninguém pediu
+  pulados: Object.entries(passos).filter(([k, o]) => o === 'skipped' && !PAUSADOS[k]).map(([k]) => k),
   falhas: Object.entries(passos).filter(([, o]) => o === 'failure').map(([k]) => k),
   jogos: { total: tips.length, futuros: fut, primeiro: tips[0] ? new Date(tips[0]).toISOString() : null, ultimo: tips.at(-1) ? new Date(tips.at(-1)).toISOString() : null },
   fontes: {
@@ -26,4 +30,4 @@ const out = {
   avisos: (slate?.meta?.warnings ?? []).slice(0, 8),
 };
 writeFileSync(join(dir, 'saude.json'), JSON.stringify(out));
-console.log(`saúde: ${out.falhas.length ? 'falhas em ' + out.falhas.join(', ') : 'todos os passos ok'} · 99play ${out.fontes.c99.linhas} linhas em ${out.fontes.c99.jogos} jogos`);
+console.log(`saúde: ${out.falhas.length ? 'falhas em ' + out.falhas.join(', ') : 'nenhum passo falhou'}${out.pulados.length ? ' · pulados: ' + out.pulados.join(', ') : ''} · pausados: ${out.pausados.join(', ') || 'nenhum'} · 99play ${out.fontes.c99.linhas} linhas em ${out.fontes.c99.jogos} jogos`);

@@ -21,7 +21,8 @@
 //                              token por canal (o dono vê os links em /canais → canal → 📊 Resultados)
 import { updateClosing, postClv, legVerdict } from '../../public/clv.js';
 import { autorizado, safeEq } from '../_shared/auth.ts';
-import { gradeFut, findEvents } from '../../public/futebol.js';
+import { gradeBilhete, findGames, datesIn } from '../../public/futebol.js';
+import { gradeNBAjogo, placar, diasNBA } from '../../public/nbajogo.js';
 import { guarda, registraErro } from '../_shared/guarda.ts';
 import { enviarLista, emSegundoPlano } from '../_shared/webhook.ts';
 import { listasNBA, partesNBA, inicioDe, CATEGORIAS_NBA } from '../_shared/webhook-nba.js';
@@ -637,6 +638,8 @@ async function settle() {
   // 08/12: bets do dono no bot do tipster (📸) de futebol, lidas no print, também corrigem pela ESPN
   const capOf = (p: any) => { try { return JSON.parse(p.cap ?? '{}') ?? {}; } catch { return {}; } };
   const fut = await settleFut(open.filter(p => !(p.legs ?? []).length && (p.band === 'gab' || (MANB.has(p.band) && capOf(p).esporte === 'Futebol' && capOf(p).ocr)))).catch(e => { console.error('futebol', e); return 0; });
+  // 21/12: mercados de time da NBA (vencedor, handicap, total) nas entradas sem jogador
+  const jogo = await settleNBAjogo(open.filter(p => !(p.legs ?? []).length && capOf(p).ocr && capOf(p).esporte !== 'Futebol' && (p.band === 'gab' || MANB.has(p.band)))).catch(e => { console.error('nbajogo', e); return 0; });
   let n = 0; const days = new Set<string>(), listas = new Set<string>();
   const isFV = (p: any) => (p.legs ?? []).length > 0 && p.legs.every((l: any) => l.sp === 'fut');
   // 06/12: canal de futebol (ODD VIP) corrige pelo histórico do Black House Futebol (placar e 1º tempo de cada jogo)
@@ -667,7 +670,7 @@ async function settle() {
   for (const l of listas) { const [ch, msg, cid] = l.split('|'); await redesenha(ch, msg, await canalById(cid)).catch(e => console.error('lista', e)); }
   for (const d of days) { const [date, cid] = d.split('|'); await dayReport(date, cid).catch(e => console.error('resumo', e)); }
   if (AUTO_MAN.length) await avisaTipster([...AUTO_MAN]).catch(e => console.error('tipster', e));
-  return n + fut;
+  return n + fut + jogo;
   // grava o resultado de um post (st = status de cada perna), avisa no canal e marca a lista do bot e o resumo do dia
   async function fecha(p: any, st: string[]) {
     const legs = p.legs ?? [];
@@ -723,33 +726,48 @@ async function settleFut(posts: any[]) {
   const today = etDate();
   const P = posts.map(p => ({ p, c: (() => { try { return JSON.parse(p.cap ?? '{}'); } catch { return {}; } })() }))
     // futebol, e também entrada sem esporte na legenda que não virou perna de NBA (se não for futebol, não acha o jogo)
-    .filter(x => (x.c.esporte === 'Futebol' || !x.c.esporte || x.c.manual) && x.c.esporte !== 'Tênis' && x.p.date >= ymdIso(today, -4)); // até 4 dias para trás
+    .filter(x => (x.c.esporte === 'Futebol' || !x.c.esporte || x.c.manual) && !['Tênis', 'NBA'].includes(x.c.esporte) && x.p.date >= ymdIso(today, -5)); // até 4 dias para trás
   if (!P.length) return 0;
   const boards = new Map<string, any[]>(), sums = new Map<string, any>();
   const H = { 'User-Agent': 'Mozilla/5.0 (blackhouse-gabarito)', Accept: 'application/json' };
   const errs: string[] = [];
   const get = (u: string) => fetch(u, { headers: H }).then(async r => { if (!r.ok) { errs.push(`${r.status} ${u.slice(-30)}`); return null; } return r.json(); }).catch(e => { errs.push(String(e).slice(0, 80)); return null; });
-  const board = async (d: string) => { if (!boards.has(d)) boards.set(d, (await get(ESPN_FUT + 'scoreboard?dates=' + d))?.events ?? []); return boards.get(d)!; };
+  // 21/12: limit=500 (sem ele a ESPN corta em 100 jogos e sábado cheio ficava "jogo não encontrado")
+  const board = async (d: string) => { if (!boards.has(d)) boards.set(d, (await get(ESPN_FUT + 'scoreboard?limit=500&dates=' + d))?.events ?? []); return boards.get(d)!; };
   let n = 0;
   for (const { p, c } of P) {
     const text = `${c.ocr ?? ''}\n${c.t ?? ''}`;
-    // o jogo pode ser no dia do post ou no seguinte (post da véspera / jogo de madrugada em UTC)
-    const events = [...await board(ymd(p.date)), ...await board(ymd(p.date, 1))];
-    // resumo só dos jogos desta entrada que já terminaram
+    // dias: o do post, o seguinte (véspera / madrugada em UTC) e os impressos no bilhete (múltipla de dois dias)
+    const dias = [...new Set([p.date, ymdIso(p.date, 1), ...datesIn(text, p.date)])].filter(d => Math.abs(Date.parse(d) - Date.parse(p.date)) <= 4 * 864e5);
+    const events: any[] = []; const vistos = new Set<string>();
+    for (const d of dias) for (const e of await board(ymd(d))) if (!vistos.has(e.id)) { vistos.add(e.id); events.push(e); }
     const S: Record<string, any> = {};
-    for (const { ev } of findEvents(text, events)) {
+    for (const { ev } of findGames(text.split(/\n+/).map((x: string) => x.trim()).filter(Boolean), events, p.date) as any[]) {
       if (ev?.status?.type?.state !== 'post') continue;
       if (!sums.has(ev.id)) sums.set(ev.id, await get(ESPN_FUT + 'summary?event=' + ev.id));
       if (sums.get(ev.id)) S[ev.id] = sums.get(ev.id);
     }
-    const g = gradeFut(text, events, S);
-    const cap = JSON.stringify({ ...c, fut: { legs: g.legs, why: g.why ?? null, nev: events.length, err: errs.slice(-2), em: new Date().toISOString() } });
-    if (!g.status) { if (JSON.stringify(c.fut?.legs ?? null) !== JSON.stringify(g.legs) || c.fut?.why !== (g.why ?? null) || c.fut?.nev !== events.length) await sb(`channel_posts?id=eq.${p.id}`, { method: 'PATCH', body: JSON.stringify({ cap }) }); continue; }
-    const stk = +p.stake || 1, odd = +p.odd;
-    const profit = g.status === 'green' ? (odd > 1 ? Math.round(stk * (odd - 1) * 100) / 100 : 0) : g.status === 'red' ? -stk : 0;
-    await sb(`channel_posts?id=eq.${p.id}`, { method: 'PATCH', body: JSON.stringify({ status: g.status, profit, settled_at: new Date().toISOString(), cap }) });
-    if (MANB.has(p.band)) AUTO_MAN.push(p.id);
-    n++;
+    n += await gravaGab(p, c, gradeBilhete(text, events, S, p.date), { nev: events.length, err: errs.slice(-2) });
+  }
+  return n;
+}
+/* grava o resultado de uma entrada sem pernas de jogador (futebol e mercados de time da NBA); sem resultado, guarda o motivo */
+async function gravaGab(p: any, c: any, g: any, extra: any = {}) {
+  const cap = JSON.stringify({ ...c, fut: { legs: g.legs, why: g.why ?? null, ...extra, em: new Date().toISOString() } });
+  if (!g.status) { if (JSON.stringify(c.fut?.legs ?? null) !== JSON.stringify(g.legs) || (c.fut?.why ?? null) !== (g.why ?? null)) await sb(`channel_posts?id=eq.${p.id}`, { method: 'PATCH', body: JSON.stringify({ cap }) }); return 0; }
+  const stk = +p.stake || 1, odd = +p.odd, multi = /m[uú]ltipla/i.test(c.ocr ?? '');
+  const profit = g.status === 'green' ? (odd > 1 ? Math.round(stk * (odd - 1) * 100) / 100 : 0) : g.status === 'red' ? -stk : 0;
+  await sb(`channel_posts?id=eq.${p.id}`, { method: 'PATCH', body: JSON.stringify({ status: g.status, profit, settled_at: new Date().toISOString(), cap, ...(multi && p.band === 'gab' ? { kind: 'multipla' } : {}) }) });
+  if (MANB.has(p.band)) AUTO_MAN.push(p.id);
+  return 1;
+}
+async function settleNBAjogo(posts: any[]) {
+  const P = posts.map(p => ({ p, c: (() => { try { return JSON.parse(p.cap ?? '{}'); } catch { return {}; } })() })).filter(x => !x.c.aviso && x.p.date >= ymdIso(etDate(), -5));
+  const D: Record<string, any> = {}; let n = 0;
+  for (const { p, c } of P) {
+    const text = `${c.ocr ?? ''}\n${c.t ?? ''}`; if (!gradeNBAjogo(text, {}, p.date)) continue; // sem mercado de time
+    for (const d of diasNBA(text, p.date) as string[]) if (!(d in D)) D[d] = await fetch('https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=' + ymd(d)).then(r => r.ok ? r.json() : null).then(j => j ? placar(j.events) : undefined).catch(() => undefined);
+    n += await gravaGab(p, c, gradeNBAjogo(text, D, p.date));
   }
   return n;
 }

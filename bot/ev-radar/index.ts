@@ -13,6 +13,7 @@
 // da rodada do Actions (aud black-house-odds); o bot principal e o Under usam esse preço.
 import { autorizado, oidcOk, bearer } from '../_shared/auth.ts';
 import { fromTick, fairLines, topOdds, WIDE_BOOKS } from '../../public/eua.js';
+import { pausado } from '../../public/ativos.js';
 import { guarda, registraErro } from '../_shared/guarda.ts';
 
 const PAGES = 'https://gabrielcbjr29.github.io/black-house-props/data/';
@@ -101,7 +102,8 @@ async function run() {
   const teto = (pid: string, jogo: string, st: number) => { const livre = Math.max(0, Math.min(TETO.j - (EXP.j.get(pid) ?? 0), TETO.g - (EXP.g.get(jogo) ?? 0), TETO.d - EXP.d)); const f = Math.round(Math.min(st, livre) * 20) / 20; EXP.j.set(pid, (EXP.j.get(pid) ?? 0) + f); EXP.g.set(jogo, (EXP.g.get(jogo) ?? 0) + f); EXP.d += f; return f; };
   if (alvo.length) {
     const E = await fetch(PAGES + 'ev99.json?t=' + Math.floor(now / 3e5)).then(r => r.ok ? r.json() : null).catch(() => null);
-    const L99 = (E?.l ?? []).filter((x: any[]) => Date.parse(x[5]) > now + 5 * 6e4);
+    // 21/12: +EV pausado = só guarda a foto das casas dos EUA (Foco e Caça-odd usam); não grava entrada no papel
+    const L99 = pausado('ev') ? [] : (E?.l ?? []).filter((x: any[]) => Date.parse(x[5]) > now + 5 * 6e4);
     for (const e of alvo) {
       const rem0 = out.restante; if (rem0 != null && rem0 < CFG.reserva) { out.parou = 'reserva de créditos'; break; }
       // 05/12: uma leitura ampla (20 casas, top 3 de odds) por hora para os jogos das próximas 6 h; nas outras, as 4 casas de sempre

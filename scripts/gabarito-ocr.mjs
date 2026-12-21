@@ -30,6 +30,9 @@ if (process.argv.includes('--check')) { console.log(`gabarito: ${list.length} im
 const dir = mkdtempSync(join(tmpdir(), 'gab-'));
 const langs = (() => { try { return execFileSync('tesseract', ['--list-langs']).toString(); } catch { return ''; } })();
 const lang = /\bpor\b/.test(langs) ? 'por+eng' : 'eng';
+const ocr = (f, psm) => { try { return execFileSync('tesseract', [f, '-', '-l', lang, '--psm', psm], { stdio: ['ignore', 'pipe', 'ignore'] }).toString(); } catch { return ''; } };
+const versoes = f => [['-colorspace', 'Gray', '-resize', '200%', '-sharpen', '0x1'], ['-colorspace', 'Gray', '-resize', '200%', '-negate', '-normalize']].map((a, i) => { const o = `${f}-${i}.png`; try { execFileSync('convert', [f, ...a, o], { stdio: 'ignore' }); return o; } catch { return null; } }).filter(Boolean);
+const nota = t => (t.match(/(mais|menos)\s+(de\s+)?\d|handicap|vencedor|ambas equipes|total|rebotes|assist|pontos|pts|reb\.|chutes|escanteios|1x2/gi) ?? []).length;
 let ok = 0;
 for (const it of list) {
   try {
@@ -38,7 +41,9 @@ for (const it of list) {
     if (!im.ok) throw new Error('imagem ' + im.status + ' ' + (await im.text().catch(() => '')).slice(0, 120));
     const buf = Buffer.from(await im.arrayBuffer());
     const img = join(dir, `${it.id}.img`); writeFileSync(img, buf);
-    const text = execFileSync('tesseract', [img, '-', '-l', lang], { stdio: ['ignore', 'pipe', 'ignore'] }).toString();
+    // 21/12: a leitura padrão às vezes só pega o rodapé ("Aposta R$ 100,00 / Ganhos potenciais"). Se não achar seleção com
+    // mercado, tenta a imagem cinza ampliada e a invertida (print de tema escuro) e fica com a que leu mais seleções
+    let text = ocr(img, '3'); if (nota(text) < 2) for (const f of versoes(img)) for (const m of ['4', '6']) { const t = ocr(f, m); if (nota(t) > nota(text)) text = t; }
     const r = await fetch(FN + '?gab=ocr', { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: it.id, text }) }).then(r => r.json()).catch(e => ({ ok: false, erro: String(e) }));
     console.log(`  #G${it.id}: ${r.ok ? `${r.legs} perna(s)${r.odd ? ' @' + r.odd : ''}${r.falta?.length ? ' · falta ' + r.falta.join(', ') : ''}` : 'erro ' + r.erro}`);
     if (r.ok) ok++;
