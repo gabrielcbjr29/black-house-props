@@ -5,7 +5,7 @@ Este arquivo é o **estado atual e as regras**. O porquê de cada peça (datas, 
 
 ## O que está ligado (21/12/2026)
 Lista única em **`public/ativos.js`** (`PAUSADOS`), lida pelo pipeline (`scripts/ativos.mjs`), pela saúde, pelos bots e pelo site. Religar = apagar a linha do método lá, só com o "sim" do dono.
-- **Ligado:** estatísticas (site e bot de Props), 🎯 Foco (`ATIVAS` em `collector/rebuild-bot.js`), canal GREENDOG (só under de FTA e RA), 🛒 Caça-odd, bot do tipster, gabarito do canal principal, webhook externo, saúde.
+- **Ligado:** estatísticas (site e bot de Props), 🎯 Foco (`ATIVAS` em `collector/rebuild-bot.js`), canal GREENDOG (só under de FTA e RA), 🛒 Caça-odd (só "linha caiu"; "preço andou" desligado em 21/12, `CACA.motivos` em `public/caca.js`), bot do tipster, gabarito do canal principal, webhook externo, saúde.
 - **Pausado em 14/12 a pedido do dono:** Placar da verdade, Radar +EV, Under, +EV, Arbitragem, e as outras estratégias.
 - `ev/ev99.mjs` (linhas da 99play com nome e jogo) é **dado**, não método: fica ligado porque o Caça-odd lê.
 

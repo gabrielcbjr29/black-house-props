@@ -13,7 +13,10 @@
 import { nk, EUA_BOOKS } from './eua.js';
 
 export const CACA = { mks: ['PTS', 'REB', 'AST', '3PM', 'FTA'], pMin: .40, pMax: .80, desvMax: .07, polySpread: .08, kalSpread: .05,
-  mov: .03, movMix: .02, ev: .05, votos: 2, janelaH: 10, leadMin: 10, maxDia: 15 };
+  mov: .03, movMix: .02, ev: .05, votos: 2, janelaH: 10, leadMin: 10, maxDia: 15,
+  // 21/12 ("sim" do dono): só "linha caiu". "Preço andou" fechou 99 com 46,5% (preço previa 52,7%) e CLV zero; além disso, gravado antes,
+  // bloqueava o "linha caiu" do mesmo jogador no dia e gastava vaga do limite. Para religar: motivos: ['linha', 'preco'].
+  motivos: ['linha'] };
 const GAP = { PTS: 5, REB: 2, AST: 2, '3PM': 1, FTA: 2 };
 const r3 = x => Math.round(x * 1e3) / 1e3;
 const lg = p => Math.log(p / (1 - p)), ex = z => 1 / (1 + Math.exp(-z)), cl = p => Math.min(.995, Math.max(.005, p));
@@ -74,7 +77,7 @@ export function cacaDe({ k, mk, abre, agora, kal, poly, C = CACA }) {
     motivo = 'linha'; L = M.de; de = M.de; J = justoAt(F, L, mk);
     if (!J || J.votos < C.votos) { J = justoAt(F, F.main, mk); piso = true; }
   } else if (M.dP != null && (M.dP >= C.mov || (M.caiu >= 1 && M.subiu === 0 && M.dP >= C.movMix))) { motivo = 'preco'; J = justoAt(F, L, mk); }
-  if (!motivo || !J || J.votos < C.votos || J.desv > C.desvMax || J.p < C.pMin || J.p > C.pMax) return null;
+  if (!motivo || !C.motivos.includes(motivo) || !J || J.votos < C.votos || J.desv > C.desvMax || J.p < C.pMin || J.p > C.pMax) return null;
   const viz = [L - 1, L + 1].map(x => { const j = justoAt(F, x, mk); return j && j.desv <= C.desvMax ? [x, j.p, r3(1 / j.p)] : null; }).filter(Boolean);
   return { k, mk, L, p: J.p, om: r3(1 / J.p), oa: r3((1 + C.ev) / J.p), motivo, piso, de, agora: F.main, dP: M.dP, caiu: M.caiu,
     desv: J.desv, votos: J.votos, fontes: J.fontes, viz };

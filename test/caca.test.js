@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { escadaAt, justoAt, fontesDe, movimento, cacaDe, polyDe, kalDe } from '../public/caca.js';
+import { CACA, escadaAt, justoAt, fontesDe, movimento, cacaDe, polyDe, kalDe } from '../public/caca.js';
 
 const k = 'fulano|REB';
 // cada casa: [[linha, over, under]]
@@ -32,6 +32,8 @@ test('caça: linha caiu sem preço na antiga → piso pela nova', () => {
   assert.equal(c.motivo, 'linha'); assert.equal(c.L, 8.5); assert.equal(c.piso, true);
 });
 test('caça: preço andou para o under na mesma linha', () => {
+  const C = { ...CACA, motivos: ['linha', 'preco'] };
+  assert.equal(cacaDe({ k, mk: 'REB', abre: foto(7.5, 1.85, 1.95), agora: foto(7.5, 2.1, 1.72) }), null); // desligado por padrão (21/12)
   const c = cacaDe({ k, mk: 'REB', abre: foto(7.5, 1.85, 1.95), agora: foto(7.5, 2.1, 1.72) });
   assert.equal(c.motivo, 'preco'); assert.ok(c.dP >= .03);
   assert.equal(cacaDe({ k, mk: 'REB', abre: foto(7.5, 1.9, 1.9), agora: foto(7.5, 1.88, 1.92) }), null); // parado
